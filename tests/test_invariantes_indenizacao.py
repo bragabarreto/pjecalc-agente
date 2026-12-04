@@ -6184,3 +6184,43 @@ def test_inv177_periodo_da_verba_limitado_a_condenacao():
     ext = (REPO_ROOT / "modules" / "extraction_v2.py").read_text(encoding="utf-8")
     assert "PERÍODO DA VERBA = LIMITES DA CONDENAÇÃO PRINCIPAL" in ext
     assert "DIFERENÇAS REFLEXAS NÃO ALARGAM O PERÍODO" in ext
+
+
+# ─── INV-178: marco prescricional fixado na sentença (#80-EK, 0001484-16) ────
+
+
+def test_inv178_marco_prescricional_da_sentenca_desmarca_quinquenal():
+    """#80-EK: a sentença somou os 141 dias da Lei 14.010/2020 e fixou o marco
+    em 30/04/2021 (quinquênio = 18/09/2021). Com o checkbox quinquenal o
+    PJE-Calc impõe ajuizamento − 5 anos e o #78 capava tudo → 4,5 meses de
+    comissões perdidos. Com sinal da sentença: quinquenal=false + Data Inicial
+    = marco. Sem sinal, o #78 continua capando (a IA também erra datas)."""
+    from modules.json_normalizer import normalize_v2_json
+
+    def _prev():
+        return {"parametros_calculo": {
+            "estado_uf": "CE", "municipio": "X", "data_admissao": "01/06/2016",
+            "data_demissao": "03/12/2026", "data_ajuizamento": "18/09/2026",
+            "data_inicio_calculo": "30/04/2021", "data_termino_calculo": "01/02/2027",
+            "prescricao_quinquenal": True},
+            "verbas_principais": [{"id": "v", "nome_pjecalc": "COMISSÃO", "parametros": {
+                "caracteristica": "COMUM", "ocorrencia_pagamento": "MENSAL",
+                "periodo_inicio": "30/04/2021", "periodo_fim": "03/12/2026"}}]}
+
+    sent = ("PRESCRIÇÃO ... a Lei nº 14.010/2020 suspendeu os prazos prescricionais "
+            "... Assim, o marco prescricional não é 18/09/2021, mas 30/04/2021, "
+            "estando fulminadas as pretensões de exigibilidade anterior a essa data.")
+    out = normalize_v2_json(_prev(), sentenca_texto=sent)
+    pc = out["parametros_calculo"]
+    assert pc["prescricao_quinquenal"] is False
+    assert pc["data_inicio_calculo"] == "30/04/2021"
+    assert out["verbas_principais"][0]["parametros"]["periodo_inicio"] == "30/04/2021"
+
+    # sem a data perto de "prescri" na sentença → #78 capa no quinquênio
+    out2 = normalize_v2_json(_prev(), sentenca_texto="Sentença sem marco próprio.")
+    assert out2["parametros_calculo"]["prescricao_quinquenal"] is True
+    assert out2["parametros_calculo"]["data_inicio_calculo"] == "18/09/2021"
+    assert out2["verbas_principais"][0]["parametros"]["periodo_inicio"] == "18/09/2021"
+
+    ext = (REPO_ROOT / "modules" / "extraction_v2.py").read_text(encoding="utf-8")
+    assert "MARCO PRESCRICIONAL FIXADO PELA SENTENÇA" in ext

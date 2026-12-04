@@ -1669,6 +1669,63 @@ def _norm_cap_periodo_inicio_admissao(data: dict[str, Any]) -> None:
                      f"reflexo '{r.get('nome')}'")
 
 
+def _norm_prescricao_marco_fixado_na_sentenca(
+    data: dict[str, Any], sentenca_texto: str | None = None
+) -> None:
+    """Marco prescricional ANTERIOR ao quinquênio fixado na sentença (#80-EK).
+
+    0001484-16 (04/12/2026): a sentença acrescentou os 141 dias de suspensão
+    da Lei 14.010/2020 e fixou o marco em 30/04/2021 (o quinquênio seria
+    18/09/2021). A IA emitiu `data_inicio_calculo=30/04/2021` com
+    `prescricao_quinquenal=true`; o #78 capou tudo em 18/09/2021 (o PJE-Calc
+    recusa data anterior ao piso com o checkbox marcado) → comissões e
+    diferença de periculosidade de 30/04 a 17/09/2021 PERDIDAS.
+
+    Manual §5.2: "Prescrição Quinquenal — aplica [ajuizamento − 5 anos]";
+    "Data Inicial / Data Final — limita período do cálculo". Logo, com marco
+    próprio da sentença: checkbox DESMARCADO + Data Inicial = marco (as verbas
+    passam a sugerir início = max(admissão, Data Inicial)).
+
+    Só age com sinal na sentença: a data emitida em `data_inicio_calculo`
+    aparece no texto perto de "prescri". Sem isso o #78 segue capando (a IA
+    também erra datas — FRANCISCA 0001858-66).
+    """
+    import re
+    pc = data.get("parametros_calculo") or {}
+    if not isinstance(pc, dict) or not pc.get("prescricao_quinquenal"):
+        return
+    if not sentenca_texto or not str(sentenca_texto).strip():
+        return
+    ini = _fer_parse(pc.get("data_inicio_calculo"))
+    aju = _fer_parse(pc.get("data_ajuizamento"))
+    if ini is None or aju is None:
+        return
+    try:
+        piso = aju.replace(year=aju.year - 5)
+    except ValueError:
+        piso = aju.replace(year=aju.year - 5, day=28)
+    if ini >= piso:
+        return
+    texto = str(sentenca_texto)
+    alvo = pc["data_inicio_calculo"]
+    achou = False
+    for m in re.finditer(re.escape(alvo), texto):
+        janela = texto[max(0, m.start() - 400): m.end() + 400].lower()
+        if "prescri" in janela:
+            achou = True
+            break
+    if not achou:
+        return
+    import logging
+    pc["prescricao_quinquenal"] = False
+    logging.getLogger(__name__).warning(
+        "Normalizer #80-EK: sentença fixa o marco prescricional em %s (anterior "
+        "ao quinquênio %s) ⇒ prescricao_quinquenal=false + Data Inicial = marco "
+        "(o checkbox imporia ajuizamento − 5 anos)",
+        alvo, piso.strftime("%d/%m/%Y"),
+    )
+
+
 def _norm_cap_periodo_inicio_prescricao(data: dict[str, Any]) -> None:
     """Coerência período×prescrição quinquenal (PJE-Calc) — #78.
 
@@ -3546,6 +3603,9 @@ def normalize_v2_json(
     # reflexo) e data_inicio_calculo NÃO podem ser anteriores ao piso
     # prescricional (ajuizamento − 5a) — PJE-Calc rejeita o save da verba e a
     # liquidação aborta com listagem vazia. Cap no piso ANTES da prévia.
+    # #80-EK (ANTES do #78): marco prescricional próprio da sentença, anterior
+    # ao quinquênio → desmarca a quinquenal; a Data Inicial carrega o marco.
+    _norm_prescricao_marco_fixado_na_sentenca(data, sentenca_texto=sentenca_texto)
     _norm_cap_periodo_inicio_prescricao(data)
     _norm_cap_periodo_inicio_admissao(data)
     _norm_ocorrencia_desligamento_fora_do_mes(data)

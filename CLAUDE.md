@@ -311,6 +311,17 @@ playwright_pjecalc.py (Automação)
 > principal é "proporcional de AAAA"; férias com PAs listados — ignora
 > cláusulas de improcedência e de reflexos) + `_norm_13_ocorrencia_proporcional`;
 > bot inalterado. Protegido por `test_inv177` (+ inv40/42 ajustados).
+>
+> **#80-EK — marco prescricional fixado na sentença.** Mesmo caso: a sentença
+> somou os 141 dias de suspensão da Lei 14.010/2020 e fixou o marco em
+> 30/04/2021 (quinquênio = 18/09/2021). O checkbox "Prescrição Quinquenal"
+> impõe ajuizamento − 5 anos (e recusa data anterior); o #78 capava tudo e
+> 4,5 meses de comissões se perdiam. Manual §5.2: "Data Inicial — limita o
+> período do cálculo". `_norm_prescricao_marco_fixado_na_sentenca` (ANTES do
+> #78): se a `data_inicio_calculo` emitida é anterior ao piso E aparece na
+> sentença perto de "prescri" ⇒ `prescricao_quinquenal=false` (a Data Inicial
+> carrega o marco). Sem esse sinal o #78 segue capando. Prompt instrui.
+> `test_inv178`.
 
 ---
 

@@ -191,6 +191,16 @@ Correção, Liquidar) trabalham em estado degenerado e falham em cascata.
 **Razão jurídica**: prescrição quinquenal (CF art. 7º XXIX) só alcança verbas
 anteriores ao último quinquênio. Em contratos < 5 anos, não há o que prescrever.
 
+**MARCO PRESCRICIONAL FIXADO PELA SENTENÇA (#80-EK — NÃO REVERTER):** se a
+sentença fixar um marco ANTERIOR a (ajuizamento − 5 anos) — suspensão da Lei
+14.010/2020 (+141 dias), interrupção por protesto ou ação anterior etc. —,
+emita `prescricao_quinquenal = false` e `data_inicio_calculo = <marco>`, e
+inicie no marco as verbas do período imprescrito. O checkbox do PJE-Calc
+impõe sempre ajuizamento − 5 anos e recusa data anterior; a Data Inicial é
+o campo que limita o cálculo (manual §5.2). Caso 0001484-16: marco
+30/04/2021 em vez de 18/09/2021 — com o checkbox marcado, 4,5 meses de
+comissões se perderam.
+
 **Exemplos**:
 - Contrato 04/2018–10/2024, ajuizamento 03/2026 → 7 anos e 11 meses → `true` ✓
 - Contrato 04/2025–12/2025, ajuizamento 03/2026 → 10 meses → `false` (não `true`) ✓
