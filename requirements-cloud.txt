@@ -21,7 +21,10 @@ chardet>=5.2.0
 Pillow>=10.0.0
 
 # ── Interface Web (FastAPI) ──────────────────────────────────────────────────
-fastapi>=0.110.0
+# Pin (04/12/2026): fastapi 0.165.1 + opentelemetry-api 1.46 → TypeError em
+# get_logger() na telemetria nativa → 500 em TODA requisição. 0.128.8 = venv local testado.
+fastapi==0.128.8
+starlette==0.49.3
 uvicorn[standard]>=0.27.0
 python-multipart>=0.0.9
 jinja2>=3.1.0
