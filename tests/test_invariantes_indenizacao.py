@@ -6224,3 +6224,81 @@ def test_inv178_marco_prescricional_da_sentenca_desmarca_quinquenal():
 
     ext = (REPO_ROOT / "modules" / "extraction_v2.py").read_text(encoding="utf-8")
     assert "MARCO PRESCRICIONAL FIXADO PELA SENTENÇA" in ext
+
+
+def test_inv179_gozo_ferias_verificado_e_save_recusado_nao_silencioso():
+    """#80-EL (0001484-16, 04/12/2026): o início do gozo do PA 2022/23 não
+    fixou (o DOM manteve o default 02/05/2024 > fim 31/10/2023), o save da aba
+    Férias foi RECUSADO e a fase seguia "concluída" — a aba inteira ficou com
+    os gozos default e a verba gerou a ocorrência do PA 2024/25 (R$ 2.209,13
+    a maior). Gozo escrito tem de ser CONFERIDO no DOM; recusa do save tem de
+    gerar retry ×3 e, no fim, pendência explícita."""
+    src = PLAYWRIGHT_V2
+    ini = src.find("def fase_ferias")
+    corpo = src[ini:ini + 40000]
+    assert "_escrever_gozo_verificado(" in corpo, (
+        "REGRESSÃO #80-EL: gozo voltou a ser escrito sem verificação")
+    assert "_mensagens_recusa_ferias()" in corpo and "range(1, 4)" in corpo, (
+        "REGRESSÃO #80-EL: save das Férias sem leitura da recusa / retry ×3")
+    assert "_pendencias_ferias_save" in corpo and "ferias_save_recusado" in src, (
+        "REGRESSÃO #80-EL: save recusado voltou a ser silencioso")
+    assert "fallback fill+Tab NÃO confirmou" in src, (
+        "REGRESSÃO #80-EL: fallback de data volta a logar ✓ sem conferir")
+
+    # ── fluxo com página stub: 1ª escrita do início é revertida pelo A4J ──
+    pytest.importorskip("pydantic")
+    pw = pytest.importorskip("modules.playwright_v2")
+    Bot = pw.PlaywrightAutomatorV2
+
+    vals = {"g6InputDate": "02/05/2024", "f6InputDate": "31/05/2024"}
+
+    class _Loc:
+        def __init__(self, key):
+            self.k, self.buf = key, None
+        def count(self):
+            return 1 if self.k else 0
+        @property
+        def first(self):
+            return self
+        def input_value(self, timeout=None):
+            return vals[self.k]
+        def click(self, timeout=None):
+            pass
+        def press(self, key):
+            if key == "Tab" and self.buf is not None:
+                vals[self.k] = self.buf
+        def press_sequentially(self, v, delay=None):
+            self.buf = v
+
+    class _Page:
+        def locator(self, sel):
+            return _Loc(next((k for k in vals if k in sel), None))
+        def wait_for_timeout(self, ms):
+            pass
+
+    bot = Bot.__new__(Bot)
+    logs = []
+    bot.log = logs.append
+    bot._page = _Page()
+    bot._aguardar_ajax = lambda *a, **k: None
+    chamadas = []
+
+    def _preencher_revertido(dom_id, valor, obrigatorio=True):
+        chamadas.append(dom_id)
+        if dom_id.startswith("g"):
+            return  # re-render A4J restaura o default (caso real)
+        vals[dom_id] = valor
+    bot._preencher = _preencher_revertido
+
+    ok = bot._escrever_gozo_verificado("g6InputDate", "f6InputDate",
+                                       "02/10/2023", "31/10/2023", rotulo="7")
+    assert ok, logs
+    assert vals == {"g6InputDate": "02/10/2023", "f6InputDate": "31/10/2023"}
+    assert any("#80-EL" in m and "tentativa 2" in m for m in logs), logs
+
+    # nunca fixa → False + 🛑
+    vals.update({"g6InputDate": "02/05/2024"})
+    _Loc.press_sequentially = lambda self, v, delay=None: None
+    assert bot._escrever_gozo_verificado("g6InputDate", "f6InputDate",
+                                         "01/01/2023", "31/10/2023", rotulo="7") is False
+    assert any("🛑 #80-EL" in m for m in logs)

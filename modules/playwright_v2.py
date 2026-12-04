@@ -623,12 +623,21 @@ class PlaywrightAutomatorV2:
         except Exception:
             pass
 
-        # Fallback: tentar fill + Tab
+        # Fallback: tentar fill + Tab — e VERIFICAR (#80-EL: o "✓ fallback"
+        # era logado às cegas; no 0001484-16 o DOM seguiu com o default).
         try:
             locator.fill(valor)
             locator.press("Tab")
             self._aguardar_ajax(3000)
-            self.log(f"  ✓ {dom_id} = {valor} (data: fallback fill+Tab)")
+            try:
+                _apos = locator.input_value(timeout=1000)
+            except Exception:
+                _apos = None
+            if _apos == valor:
+                self.log(f"  ✓ {dom_id} = {valor} (data: fallback fill+Tab, confirmed)")
+            else:
+                self.log(f"  ⚠ data {dom_id}: fallback fill+Tab NÃO confirmou "
+                         f"(desejado={valor!r}, DOM={_apos!r})")
         except Exception as e:
             self.log(f"  ⚠ {dom_id}: fallback falhou: {e}")
 
@@ -12943,6 +12952,97 @@ class PlaywrightAutomatorV2:
             self._aguardar_ajax()
         self.log("Fase 6 concluída")
 
+    # ── #80-EL — gozo de férias escrito e VERIFICADO; recusa do save lida ──
+    def _ler_valor_input(self, dom_id: str):
+        try:
+            loc = self._page.locator(f"input[id$='{dom_id}']")
+            if loc.count() == 0:
+                return None
+            return loc.first.input_value(timeout=1000)
+        except Exception:
+            return None
+
+    def _escrever_gozo_verificado(self, id_ini: str, id_fim: str, ini: str, fim: str,
+                                  rotulo: str = "", silencioso_se_ok: bool = False) -> bool:
+        """Escreve início/fim do gozo e CONFERE no DOM (retry ×3).
+
+        #80-EL (0001484-16, 04/12/2026): o re-render A4J da linha anterior
+        restaurava o gozo DEFAULT do PJE-Calc na linha seguinte — o início
+        02/10/2023 virou 02/05/2024 > fim 31/10/2023 e o save da aba inteira
+        foi recusado em silêncio. 1ª tentativa = `_preencher` (JS+eventos);
+        demais = teclado real (press_sequentially + Tab).
+        """
+        from datetime import datetime
+
+        def _ok():
+            return (self._ler_valor_input(id_ini) == ini
+                    and (not fim or self._ler_valor_input(id_fim) == fim))
+
+        if _ok():
+            if not silencioso_se_ok:
+                self.log(f"    ⊙ gozo {rotulo} já = {ini} → {fim}")
+            return True
+        for tent in range(1, 4):
+            # ordem: se o novo início passa do fim atual, escrever o fim antes
+            _fim_atual = self._ler_valor_input(id_fim) or ""
+            try:
+                _ini_dep_fim = (fim and _fim_atual and
+                                datetime.strptime(ini, "%d/%m/%Y") > datetime.strptime(_fim_atual, "%d/%m/%Y"))
+            except Exception:
+                _ini_dep_fim = False
+            ordem = [(id_fim, fim), (id_ini, ini)] if _ini_dep_fim else [(id_ini, ini), (id_fim, fim)]
+            for _id, _v in ordem:
+                if not _v or self._ler_valor_input(_id) == _v:
+                    continue
+                if tent == 1:
+                    self._preencher(_id, _v, obrigatorio=False)
+                else:
+                    try:
+                        loc = self._page.locator(f"input[id$='{_id}']").first
+                        loc.click(timeout=3000)
+                        loc.press("ControlOrMeta+a")
+                        loc.press("Backspace")
+                        loc.press_sequentially(_v, delay=40)
+                        loc.press("Tab")
+                    except Exception as e:
+                        self.log(f"    ⚠ gozo {rotulo}: teclado falhou em {_id}: {e}")
+                self._aguardar_ajax(3000)
+                self._page.wait_for_timeout(300)
+            if _ok():
+                if tent > 1 or not silencioso_se_ok:
+                    self.log(f"    ✓ #80-EL gozo {rotulo} = {ini} → {fim} "
+                             f"(confirmado no DOM, tentativa {tent})")
+                return True
+        self.log(f"    🛑 #80-EL gozo {rotulo} NÃO fixou após 3 tentativas "
+                 f"(desejado {ini} → {fim}; DOM {self._ler_valor_input(id_ini)!r} → "
+                 f"{self._ler_valor_input(id_fim)!r}) — o save das Férias será recusado")
+        return False
+
+    def _mensagens_recusa_ferias(self) -> list:
+        """Mensagens de RECUSA visíveis após o save da aba Férias (#80-EL)."""
+        try:
+            msgs = self._page.evaluate(
+                """() => [...document.querySelectorAll(
+                        '.rich-message, .rich-messages, .rf-msgs-err, span.errorMessage, [id$=":mensagens"] *')]
+                    .filter(e => e.offsetParent !== null)
+                    .map(e => (e.textContent || '').split('new ToolTip')[0].trim())
+                    .filter(t => t)"""
+            ) or []
+        except Exception:
+            return []
+        import re as _re
+        import unicodedata
+        out = []
+        for t in msgs:
+            tn = unicodedata.normalize("NFD", t).encode("ascii", "ignore").decode().lower()
+            if "sucesso" in tn:
+                continue
+            if _re.search(r"deve |obrigat|invalid|incompativ|nao pode|erro", tn):
+                t = t[:200]
+                if t not in out:
+                    out.append(t)
+        return out
+
     def fase_ferias(self) -> None:
         """Férias — tabela auto-gerada pelo PJE-Calc a partir de admissão/desligamento.
 
@@ -13243,6 +13343,7 @@ class PlaywrightAutomatorV2:
                 self.log(f"  ✓ #80-DB linhas remapeadas por PA: {_mapa_linha}")
 
         # Editar cada período — linha por PA (#80-DB), índice como fallback
+        _gozos_declarados: list = []  # #80-EL
         for i, p in enumerate(ferias.periodos):
             self.log(
                 f"  → Período {i+1}: aquisitivo "
@@ -13443,10 +13544,14 @@ class PlaywrightAutomatorV2:
                         inicio = self._page.locator(f"input[id$='{_id_ini}']")
                     if inicio.count() > 0:
                         try:
-                            self._preencher(_id_ini, gozo.data_inicio,
-                                            obrigatorio=False)
-                            self._preencher(_id_fim, gozo.data_fim,
-                                            obrigatorio=False)
+                            # #80-EL: escrita VERIFICADA (re-render A4J da
+                            # linha anterior pode restaurar o gozo default).
+                            _gozos_declarados.append(
+                                (i + 1, j, _id_ini, _id_fim,
+                                 gozo.data_inicio, gozo.data_fim))
+                            self._escrever_gozo_verificado(
+                                _id_ini, _id_fim, gozo.data_inicio,
+                                gozo.data_fim, rotulo=f"período {i+1} gozo {j}")
                             if gozo.dobra:
                                 cb_dobra = self._page.locator(
                                     f"input[type='checkbox']"
@@ -13474,33 +13579,56 @@ class PlaywrightAutomatorV2:
         # O `isSalvarFerias` é o flag que o bean lê p/ tratar como save de
         # férias; sem ele o actionListener não faz o que se espera.
         if n_linhas > 0:
-            try:
-                clicou = self._page.evaluate(
-                    """() => {
-                        const flag = document.querySelector("[id$=':isSalvarFerias']");
-                        if (flag) flag.value = 'true';
-                        const btns = [...document.querySelectorAll(
-                            'input[type=submit],input[type=button],button')];
-                        const alvo = btns.find(b =>
-                            ((b.value || b.textContent || '').trim().toUpperCase() === 'SALVAR')
-                            && b.offsetParent !== null);
-                        if (!alvo) return false;
-                        alvo.click();
-                        return true;
-                    }"""
-                )
+            # #80-EL: save VERIFICADO, retry ×3, recusa → pendência (NÃO REVERTER).
+            _ultimo_erro: list[str] = []
+            _salvo = False
+            for _tent in range(1, 4):
+                for (_pi, _gj, _ii, _if, _di, _df) in _gozos_declarados:
+                    self._escrever_gozo_verificado(
+                        _ii, _if, _di, _df, rotulo=f"período {_pi} gozo {_gj}",
+                        silencioso_se_ok=True)
+                try:
+                    clicou = self._page.evaluate(
+                        """() => {
+                            const flag = document.querySelector("[id$=':isSalvarFerias']");
+                            if (flag) flag.value = 'true';
+                            const btns = [...document.querySelectorAll(
+                                'input[type=submit],input[type=button],button')];
+                            const alvo = btns.find(b =>
+                                ((b.value || b.textContent || '').trim().toUpperCase() === 'SALVAR')
+                                && b.offsetParent !== null);
+                            if (!alvo) return false;
+                            alvo.click();
+                            return true;
+                        }"""
+                    )
+                except Exception as e:
+                    self.log(f"  ⚠ save Férias (tentativa {_tent}/3): {e}")
+                    clicou = False
                 if not clicou:
                     self.log("  🛑 #80-CV botão 'Salvar' das Férias não encontrado — "
                              "os períodos aquisitivos NÃO serão persistidos")
-                if clicou:
-                    self._aguardar_ajax(10000)
-                    sucesso = self._aguardar_operacao_sucesso(timeout_ms=15000, bloqueante=False)
-                    if sucesso:
-                        self.log("  ✓ Férias salvas")
-                    else:
-                        self._diagnostico_pagina(contexto="pós-save Férias")
-            except Exception as e:
-                self.log(f"  ⚠ save Férias: {e}")
+                    _ultimo_erro = ["botão Salvar não encontrado"]
+                    break
+                self._aguardar_ajax(10000)
+                sucesso = self._aguardar_operacao_sucesso(timeout_ms=15000, bloqueante=False)
+                _ultimo_erro = self._mensagens_recusa_ferias()
+                if sucesso and not _ultimo_erro:
+                    self.log("  ✓ Férias salvas")
+                    _salvo = True
+                    break
+                self._diagnostico_pagina(contexto=f"pós-save Férias (tentativa {_tent}/3)")
+                self.log(f"  ⚠ #80-EL save das Férias RECUSADO (tentativa {_tent}/3): "
+                         f"{'; '.join(_ultimo_erro) or 'sem mensagem de sucesso'}")
+                self._aguardar_servidor_ocioso()
+            if not _salvo:
+                _motivo = "; ".join(_ultimo_erro) or "sem mensagem de sucesso"
+                self.log(f"  🛑 #80-EL aba Férias NÃO salva após 3 tentativas — "
+                         f"situações/gozos da prévia NÃO chegaram ao PJE-Calc "
+                         f"(a aba fica com a sugestão default): {_motivo}")
+                if not hasattr(self, "_pendencias_ferias_save"):
+                    self._pendencias_ferias_save = []
+                self._pendencias_ferias_save.append(_motivo)
         else:
             self.log("  ℹ Sem linhas de férias para salvar (página vazia)")
 
@@ -16695,6 +16823,11 @@ class PlaywrightAutomatorV2:
         if _pf:
             res["ok"] = False
             res["ferias_nao_informadas"] = _pf
+        # ── #80-EL: save da aba Férias recusado após 3 tentativas ──
+        _pfs = list(getattr(self, "_pendencias_ferias_save", []) or [])
+        if _pfs:
+            res["ok"] = False
+            res["ferias_save_recusado"] = _pfs
 
         # ── pendências acumuladas na fase de verbas (escopo não aplicado) ──
         pend = list(getattr(self, "_pendencias_escopo", []) or [])
@@ -16731,6 +16864,10 @@ class PlaywrightAutomatorV2:
                 self.log(f"      • {pv_['verba']}: período da prévia {pv_['previa']} "
                          f"NÃO chegou ao PJC (lá está {pv_['pjc']}) — save de "
                          f"parâmetros dessa verba não persistiu")
+            for _m in res.get("ferias_save_recusado", []):
+                self.log(f"      • #80-EL aba Férias NÃO salva ({_m}) — situações e "
+                         f"gozos da prévia não chegaram ao PJE-Calc; ocorrências de "
+                         f"férias seguem os gozos DEFAULT")
             for _p in res.get("ferias_nao_informadas", []):
                 self.log(f"      • período aquisitivo {_p} NÃO foi informado na seção "
                          f"Férias do PJE-Calc — as férias apuram fora do deferido")

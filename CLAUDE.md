@@ -325,6 +325,25 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Regra obrigatória — Gozo de férias VERIFICADO e save da aba nunca silencioso (#80-EL) — NÃO REVERTER
+
+> **0001484-16 (04/12/2026):** na aba Férias o início do gozo do PA 2022/23
+> (02/10/2023) não fixou — o re-render A4J da linha anterior restaurou o
+> default 02/05/2024 — e o fallback `fill+Tab` logava "✓" sem conferir. O
+> save foi RECUSADO ("Data Final do Período de Gozo 1 deve ser igual ou maior
+> que Data Inicial…"), a fase seguiu "concluída" e a aba INTEIRA ficou com os
+> gozos default: a verba gerou a ocorrência do PA 2024/25 (gozo default
+> 02/05/2026) — R$ 2.209,13 a maior.
+>
+> **Fix:** `_escrever_gozo_verificado` (escreve e relê no DOM; tentativas 2–3
+> por teclado real; ordem fim→início quando o novo início passa do fim
+> atual); antes de CADA save, re-confere todos os gozos declarados; recusa
+> lida por `_mensagens_recusa_ferias` → retry ×3 → `🛑 #80-EL` + pendência
+> `ferias_save_recusado` no gate. `_preencher_data_richfaces` só loga ✓ no
+> fallback se o valor confirmou. Protegido por `test_inv179`.
+
+---
+
 ## Regra obrigatória — Condenação SÓ de FGTS: `verbas_principais` VAZIA é válida (#80-DV)
 
 > **A prévia NÃO pode exigir "ao menos 1 verba principal".** A condenação pode
