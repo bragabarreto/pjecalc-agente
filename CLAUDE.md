@@ -275,6 +275,45 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Regra obrigatória — Período da verba = LIMITES DA CONDENAÇÃO (#80-EJ) — NÃO REVERTER
+
+> **Regra do usuário (04/12/2026):** *"o período da verba deve ser ajustado de
+> acordo com os limites da condenação e não necessariamente sempre em
+> coincidência com o período contratual ou com o período contratual limitado
+> pela prescrição"* — respeitando as particularidades de cada parcela.
+> Manual §9.2 ("Usuário pode ajustar" o período) e §9.9 (ocorrências geradas
+> "conforme Período e Ocorrência"; desmarcar as não devidas).
+>
+> **0001484-16 (04/12/2026):** dispositivo condenou só o 13º proporcional de
+> 2026 e as férias 2025/26 + 2026/27; os anos anteriores só com DIFERENÇAS
+> REFLEXAS das comissões. A IA deixou o 13º 2021→2026 e `deferido=true` nos
+> PAs gozados → PJC com 13º 2021–2025 (R$ 6.773,26) e férias 2021/22–2024/25
+> (R$ 7.465,07) a maior. Sem janela, o filtro e a guarda do 13º não agiram.
+>
+> **Particularidades:**
+> - **13º**: período = 01/01 do 1º ano deferido → dispensa, ocorrência
+>   DEZEMBRO (a do ano da rescisão cai na dispensa; a projeção do aviso vem de
+>   Dados do Cálculo — 13 avos medidos no PJC). O `_norm_13_ocorrencia_proporcional`
+>   **NÃO reexpande mais ao contrato** (#72): mantém o período estreito e grava
+>   a janela = o período como SALVAGUARDA (o filtro 14.0b inativa ocorrência
+>   stale do Expresso; a guarda pós-PJC acusa). A "refutação" do período
+>   estreito no #72 (LUCAS, 17/06) rodou ANTES do #76c, com todo Regerar no-op.
+> - **FÉRIAS**: o escopo é `ferias.periodos[].deferido`; o período é
+>   estreitado pelo #80-CY pela DATA DA OCORRÊNCIA (gozo/dispensa) — nunca pelo
+>   início do PA deferido (o gozo do PA anterior cai dentro dele: 04/08/2025
+>   no caso ⇒ início 05/08/2025).
+> - **Fim do período** = dispensa para ocorrência não-mensal (#75/#80-EG).
+>
+> **Camadas:** prompt (`PERÍODO DA VERBA = LIMITES DA CONDENAÇÃO PRINCIPAL` +
+> "DIFERENÇAS REFLEXAS NÃO ALARGAM O PERÍODO"); normalizer
+> `_norm_escopo_condenacao_pelo_dispositivo` (lê o DISPOSITIVO via
+> `sentenca_texto`; só age com sinal inequívoco: 13º cuja ÚNICA condenação
+> principal é "proporcional de AAAA"; férias com PAs listados — ignora
+> cláusulas de improcedência e de reflexos) + `_norm_13_ocorrencia_proporcional`;
+> bot inalterado. Protegido por `test_inv177` (+ inv40/42 ajustados).
+
+---
+
 ## Regra obrigatória — Condenação SÓ de FGTS: `verbas_principais` VAZIA é válida (#80-DV)
 
 > **A prévia NÃO pode exigir "ao menos 1 verba principal".** A condenação pode

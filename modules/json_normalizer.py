@@ -1109,27 +1109,35 @@ def _norm_sumula_340_multiplicador(data: dict[str, Any]) -> None:
 
 
 def _norm_13_ocorrencia_proporcional(data: dict[str, Any]) -> None:
-    """13º proporcional do ano da rescisão (#72 — LUCAS 0000610-31).
+    """13º com período ESTREITADO à condenação (#72 → #80-EJ, 04/12/2026).
 
-    Orientação do usuário (juiz, 17/06/2026, validada em run real): o 13º deve
-    apurar NATIVAMENTE a partir dos parâmetros do cálculo (admissão→demissão); o
-    PJE-Calc posiciona a ocorrência no dezembro de cada ano e aplica a regra dos
-    15 dias para os avos. Quando o 13º deferido é só o PROPORCIONAL do ano da
-    rescisão, a IA estreita o período (ex.: 01/01/2026→25/04/2026) — e como esse
-    período NÃO contém dezembro, a ocorrência nativa cai fora e a liquidação
-    trava ('ocorrências do 13º devem estar contidas no período').
+    Regra do usuário (juiz/calculista, 04/12/2026): *"o período da verba deve
+    ser ajustado de acordo com os limites da condenação e não necessariamente
+    sempre em coincidência com o período contratual"* — se a condenação do 13º
+    se limita ao proporcional de 2026, o período é 01/01/2026 → dispensa (a
+    projeção do aviso indenizado vem de Dados do Cálculo, não do período).
+    Manual §9.2: o período é sugerido pelo sistema e "Usuário pode ajustar";
+    §9.9: as ocorrências são geradas "conforme Período e Ocorrência".
 
-    Correção (só quando caracteristica=DECIMO_TERCEIRO_SALARIO + período SEM
-    dezembro):
-    - Se o CONTRATO (admissão→demissão) CONTÉM um dezembro (contrato multi-ano,
-      ex.: LUCAS adm 13/01/2025): EXPANDE o período do 13º ao contrato (apuração
-      nativa posiciona a ocorrência em dez/ano-anterior) e grava a JANELA de
-      ocorrências deferidas = período original (o bot desativa as ocorrências
-      dos anos pagos fora da janela). ocorrência volta a DEZEMBRO (nativo).
-    - Se o contrato TAMBÉM não tem dezembro (contrato de ano único, mid-year):
-      fallback DESLIGAMENTO (best-effort — posiciona na rescisão).
+    ⚠ HISTÓRICO (#72, LUCAS 0000610-31, 17–18/06/2026): o período estreito
+    travou a liquidação ("ocorrências do 13º devem estar contidas no período")
+    e a solução adotada foi REEXPANDIR ao contrato + janela + desativar anos
+    pagos. Aqueles testes rodaram ANTES do #76c (19/06/2026) — quando TODO
+    Regerar era no-op por falta de verba selecionada —, logo a ocorrência
+    STALE do Expresso (dezembro do ano anterior, gerada com o período default)
+    nunca era regenerada. A reexpansão deixava o escopo depender só do filtro;
+    quando a IA não estreitava (0001484-16, 04/12/2026) não havia janela e o
+    13º saiu com 2021–2025 valorados (R$ 6.773,26 a maior).
 
-    13º multi-ano cujo período JÁ cruza dezembros (THAÍS, inv21) fica intocado.
+    Agora (sempre que o 13º vem com período MAIS ESTREITO que o default do
+    Expresso — max(admissão, início do cálculo)):
+    - o período estreito é MANTIDO (é o que a prévia mostra e o bot aplica);
+    - a JANELA = o próprio período, como salvaguarda: se alguma ocorrência
+      stale do Expresso sobreviver ao Regerar, o filtro 14.0b (#80-CM) a
+      inativa antes do Liquidar, e a guarda pós-PJC (#80-CG) a acusa;
+    - ocorrência DEZEMBRO (nativa; o ano da rescisão ocorre na dispensa —
+      medido no PJC do 0001484-16: 13º/2026 em 03/12/2026, 13 avos com a
+      projeção). Contrato SEM dezembro algum → fallback DESLIGAMENTO.
     """
     verbas = data.get("verbas_principais")
     if not isinstance(verbas, list):
@@ -1137,8 +1145,13 @@ def _norm_13_ocorrencia_proporcional(data: dict[str, Any]) -> None:
     pc = data.get("parametros_calculo") or {}
     adm = pc.get("data_admissao") if isinstance(pc, dict) else None
     dem = pc.get("data_demissao") if isinstance(pc, dict) else None
+    ini_calc = pc.get("data_inicio_calculo") if isinstance(pc, dict) else None
     import logging
     _log = logging.getLogger(__name__)
+    default_ini = max(
+        [d for d in (_fer_parse(adm), _fer_parse(ini_calc)) if d is not None],
+        default=None,
+    )
     for v in verbas:
         if not isinstance(v, dict):
             continue
@@ -1148,28 +1161,29 @@ def _norm_13_ocorrencia_proporcional(data: dict[str, Any]) -> None:
         if p.get("caracteristica") != "DECIMO_TERCEIRO_SALARIO":
             continue
         pi, pf = p.get("periodo_inicio"), p.get("periodo_fim")
-        if not pi or not pf or _periodo_contem_dezembro(pi, pf):
-            continue  # período já contém dezembro → nativo OK (THAÍS/multi-ano)
-        # período do 13º SEM dezembro (proporcional do ano da rescisão)
-        if adm and dem and _periodo_contem_dezembro(adm, dem):
-            # contrato multi-ano com dezembro → apuração nativa + janela deferida
-            p["janela_ocorrencias_inicio"] = pi
-            p["janela_ocorrencias_fim"] = pf
-            p["periodo_inicio"] = adm
-            p["periodo_fim"] = dem
-            p["ocorrencia_pagamento"] = "DEZEMBRO"
-            _log.warning(
-                "Normalizer: 13º '%s' proporcional-rescisão — período expandido "
-                "ao contrato %s→%s (apuração nativa) + janela deferida %s→%s "
-                "(bot desativa anos pagos) — #72",
-                v.get("nome_pjecalc"), adm, dem, pi, pf,
-            )
-        else:
+        if not pi or not pf:
+            continue
+        sem_dezembro = not _periodo_contem_dezembro(pi, pf)
+        if sem_dezembro and not (adm and dem and _periodo_contem_dezembro(adm, dem)):
             # contrato de ano único mid-year (sem dezembro em lugar nenhum)
             p["ocorrencia_pagamento"] = "DESLIGAMENTO"
             _log.warning(
                 "Normalizer: 13º '%s' período %s→%s sem dezembro e contrato sem "
                 "dezembro — fallback DESLIGAMENTO (#72)",
+                v.get("nome_pjecalc"), pi, pf,
+            )
+            continue
+        pi_d = _fer_parse(pi)
+        estreito = pi_d is not None and default_ini is not None and pi_d > default_ini
+        if sem_dezembro:
+            p["ocorrencia_pagamento"] = "DEZEMBRO"
+        if estreito and not p.get("janela_ocorrencias_inicio"):
+            p["janela_ocorrencias_inicio"] = pi
+            p["janela_ocorrencias_fim"] = pf
+            _log.warning(
+                "Normalizer: 13º '%s' período estreitado à condenação %s→%s — "
+                "MANTIDO + janela de salvaguarda (filtro pré-Liquidar inativa "
+                "ocorrência stale do Expresso) — #80-EJ",
                 v.get("nome_pjecalc"), pi, pf,
             )
 
@@ -2410,6 +2424,155 @@ def _norm_gerar_diferenca_com_valor_pago(data: dict[str, Any]) -> None:
 _FER_NAO_GOZADAS_RE = None
 
 
+def _dispositivo_da_sentenca(texto: str | None) -> str | None:
+    """Trecho do DISPOSITIVO (título executivo). None se não identificável."""
+    import re
+    if not texto or not str(texto).strip():
+        return None
+    t = str(texto)
+    m = None
+    for m in re.finditer(r"\bDISPOSITIVO\b", t):
+        pass
+    if m is None:
+        for m in re.finditer(
+            r"(?i)\b(diante do exposto|ante o exposto|isto posto|pelo exposto|"
+            r"posto isso|em face do exposto)\b", t):
+            pass
+    if m is None:
+        return None
+    return t[m.start():]
+
+
+def _clausulas(disp: str) -> list[str]:
+    import re
+    return [c for c in re.split(r";|\n|\.\s", disp) if c.strip()]
+
+
+_NEGA_RE = r"improced|indefer|rejeit|n[ãa]o\s+conhe|exclu[ií]"
+
+
+def _norm_escopo_condenacao_pelo_dispositivo(
+    data: dict[str, Any], sentenca_texto: str | None = None
+) -> None:
+    """Salvaguarda #80-EJ: escopo de 13º e FÉRIAS conforme o DISPOSITIVO.
+
+    0001484-16 (04/12/2026): o dispositivo condenou só o "décimo terceiro
+    salário proporcional de 2026" e "as férias dos períodos aquisitivos
+    2025/2026 ... e 2026/2027"; os anos anteriores ficaram APENAS com
+    diferenças reflexas das comissões (reflexos da verba COMISSÃO). A IA
+    misturou as duas coisas: deixou o 13º com o período 2021→2026 e marcou
+    `deferido=true` nos PAs gozados 2021/22–2024/25 — R$ 14,2 mil a maior.
+
+    Age só com sinal INEQUÍVOCO do dispositivo (cláusulas de improcedência e
+    de reflexos são ignoradas):
+    - 13º: a ÚNICA condenação principal em 13º é "proporcional de AAAA" ⇒
+      `periodo_inicio` = 01/01/AAAA (só ESTREITA; o _norm_13 grava a janela);
+    - FÉRIAS: cláusula que lista PAs ("períodos aquisitivos 2025/2026 ... e
+      2026/2027", aceita faixa "2019/2020 a 2022/2023") ⇒ `deferido` = PA
+      listado. O período da verba é então estreitado pelo #80-CY, que usa a
+      DATA DA OCORRÊNCIA (gozo/desligamento) — não o início do PA: o PA
+      anterior, gozado dentro do PA deferido, ficaria dentro do período.
+    """
+    import re
+    import logging
+    _log = logging.getLogger(__name__)
+    disp = _dispositivo_da_sentenca(sentenca_texto)
+    if not disp:
+        return
+    verbas = data.get("verbas_principais")
+    pc = data.get("parametros_calculo") or {}
+    dem_d = _fer_parse(pc.get("data_demissao") if isinstance(pc, dict) else None)
+
+    # ── 13º ────────────────────────────────────────────────────────────────
+    r13 = r"(?:d[ée]cimo[\s-]+terceiro|\b13\s*[ºo°ª])"
+    anos_prop: set[int] = set()
+    outro_13 = False
+    for cl in _clausulas(disp):
+        low = cl.lower()
+        for m in re.finditer(r13 + r"(?:\s+sal[áa]rios?)?", low):
+            antes = low[:m.start()]
+            depois = low[m.end():m.end() + 40]
+            if re.search(_NEGA_RE, antes) or re.search(r"reflex", antes):
+                continue
+            mp = re.match(
+                r"\s*(?:\(?s\)?\s*)?proporcion\w*\s+(?:de|do\s+ano\s+de|"
+                r"referente\s+(?:a|ao\s+ano\s+de))?\s*(\d{4})", depois)
+            if mp:
+                anos_prop.add(int(mp.group(1)))
+            else:
+                # menção de 13º principal sem "proporcional de AAAA" ⇒ ambíguo
+                outro_13 = True
+    if (isinstance(verbas, list) and len(anos_prop) == 1 and not outro_13
+            and dem_d is not None):
+        ano = next(iter(anos_prop))
+        if ano in (dem_d.year, dem_d.year + 1):
+            from datetime import datetime as _dt
+            alvo = _dt(ano, 1, 1)
+            for v in verbas:
+                p = v.get("parametros") if isinstance(v, dict) else None
+                if not isinstance(p, dict):
+                    continue
+                if p.get("caracteristica") != "DECIMO_TERCEIRO_SALARIO":
+                    continue
+                pi = _fer_parse(p.get("periodo_inicio"))
+                if pi is None or pi >= alvo:
+                    continue
+                antigo = p.get("periodo_inicio")
+                p["periodo_inicio"] = alvo.strftime("%d/%m/%Y")
+                _log.warning(
+                    "Normalizer #80-EJ: 13º '%s' — dispositivo condena só o "
+                    "proporcional de %d ⇒ periodo_inicio %s → %s",
+                    v.get("nome_pjecalc"), ano, antigo, p["periodo_inicio"],
+                )
+    elif anos_prop and outro_13:
+        _log.info("Normalizer #80-EJ: 13º — dispositivo com outras condenações "
+                  "de 13º além do proporcional %s; período não alterado",
+                  sorted(anos_prop))
+
+    # ── FÉRIAS ─────────────────────────────────────────────────────────────
+    fer = data.get("ferias") or {}
+    periodos = fer.get("periodos") if isinstance(fer, dict) else None
+    if not isinstance(periodos, list) or not periodos:
+        return
+    anos_pa: set[int] = set()
+    for cl in _clausulas(disp):
+        low = cl.lower()
+        mf = re.search(r"f[ée]rias", low)
+        if not mf:
+            continue
+        antes = low[:mf.start()]
+        if re.search(_NEGA_RE, antes) or re.search(r"reflex", antes):
+            continue
+        resto = low[mf.start():]
+        if not re.search(r"aquisitiv", resto):
+            continue
+        for a1, _b1, a2, _b2 in re.findall(
+                r"(\d{4})\s*/\s*(\d{4})\s+a\s+(\d{4})\s*/\s*(\d{4})", resto):
+            anos_pa.update(range(int(a1), int(a2) + 1))
+        for a, b in re.findall(r"(\d{4})\s*/\s*(\d{4})", resto):
+            if int(b) == int(a) + 1:
+                anos_pa.add(int(a))
+    if not anos_pa:
+        return
+    mudou = []
+    for pa in periodos:
+        if not isinstance(pa, dict):
+            continue
+        ini = _fer_parse(pa.get("periodo_aquisitivo_inicio"))
+        if ini is None:
+            continue
+        novo = ini.year in anos_pa
+        if pa.get("deferido") is not novo:
+            mudou.append(f"{pa.get('periodo_aquisitivo_inicio')}:{pa.get('deferido')}→{novo}")
+            pa["deferido"] = novo
+    if mudou:
+        _log.warning(
+            "Normalizer #80-EJ: FÉRIAS — dispositivo defere os PAs %s ⇒ "
+            "deferido ajustado: %s",
+            sorted(f"{a}/{a + 1}" for a in anos_pa), mudou,
+        )
+
+
 def _sentenca_fala_de_ferias_nao_gozadas(texto: str | None) -> bool:
     """Sinal textual de férias NÃO fruídas (vencidas/dobra/indenizadas)."""
     global _FER_NAO_GOZADAS_RE
@@ -3339,6 +3502,9 @@ def normalize_v2_json(
     # Salvaguarda #72: 13º proporcional do ano da rescisão (período sem
     # dezembro) → ocorrência DESLIGAMENTO (senão a ocorrência DEZEMBRO cai fora
     # do período e a liquidação trava).
+    # #80-EJ (ANTES do _norm_13 e do #80-DC/#80-CY): escopo de 13º e férias
+    # lido do DISPOSITIVO — só com sinal inequívoco.
+    _norm_escopo_condenacao_pelo_dispositivo(data, sentenca_texto=sentenca_texto)
     _norm_13_ocorrencia_proporcional(data)
 
     # Salvaguarda #80-CH: Súmula 340 TST — HE sobre parcela variável

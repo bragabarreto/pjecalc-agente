@@ -569,15 +569,12 @@ remunerações diferentes (ex: 2023-2024-2025-2026), criar **APENAS UMA** entrad
   fração deferida abaixo — só usar a data de admissão quando a condenação
   abranger o contrato inteiro)
 - `periodo_fim` = data de demissão
-- `caracteristica = "DECIMO_TERCEIRO_SALARIO"`. **`ocorrencia_pagamento`**:
-  - `"DEZEMBRO"` quando o período DEFERIDO contém algum dezembro (13º de ano(s)
-    completo(s) — a ocorrência é colocada em dezembro de cada ano);
-  - **`"DESLIGAMENTO"`** quando o 13º deferido é SÓ o **proporcional do ano da
-    rescisão** e o contrato termina no meio do ano (período SEM dezembro —
-    ex.: 01/01/2026→25/04/2026). Com DEZEMBRO a ocorrência cairia fora do
-    período e o PJE-Calc rejeita ('Todas as ocorrências da verba 13º SALÁRIO
-    devem estar contidas no período'). DESLIGAMENTO coloca a ocorrência na
-    data da rescisão, dentro do período. (Caso LUCAS 0000610-31, #72.)
+- `caracteristica = "DECIMO_TERCEIRO_SALARIO"` e **`ocorrencia_pagamento = "DEZEMBRO"`**
+  — inclusive quando o 13º deferido é SÓ o **proporcional do ano da rescisão**
+  (período 01/01/AAAA → dispensa, sem dezembro): a ocorrência do ano da
+  rescisão cai na data da dispensa, dentro do período. `periodo_fim` = dispensa
+  (NUNCA a data projetada — a projeção do aviso indenizado é aplicada pelo
+  PJE-Calc a partir de Dados do Cálculo e já entra nos avos do ano).
 - `quantidade.tipo = "AVOS"`
 - `base_calculo.tipo = "HISTORICO_SALARIAL"` referenciando UM histórico (geralmente o mais recente,
   ex: "SALÁRIO MÍNIMO 2025-2026" ou "ÚLTIMA REMUNERAÇÃO")
@@ -673,6 +670,44 @@ Aplicação:
 - Mesma lógica vale para FÉRIAS (emitir em `ferias.periodos` SOMENTE os
   períodos aquisitivos deferidos) e qualquer verba recorrente parcialmente
   deferida.
+
+⚠️ **REGRA CRÍTICA — PERÍODO DA VERBA = LIMITES DA CONDENAÇÃO PRINCIPAL (#80-EJ — INVARIANTE PERMANENTE — NÃO REVERTER)**:
+O período de cada verba principal é o da **condenação DAQUELA verba** — não o
+período contratual, nem o contratual limitado pela prescrição. Leia o
+DISPOSITIVO: ele é o título executivo.
+
+**DIFERENÇAS REFLEXAS NÃO ALARGAM O PERÍODO DA VERBA PRINCIPAL.** Quando a
+sentença manda pagar diferenças de 13º/férias de anos anteriores **porque**
+outra parcela (comissões, HE, adicional, diferença salarial) integra a
+remuneração, essas diferenças são REFLEXOS daquela parcela — vão nos
+`reflexos` dela. A verba principal `13º SALÁRIO` / `FÉRIAS + 1/3` só cobre o
+que foi deferido **como parcela principal**.
+
+**Bug histórico (0001484-16, 04/12/2026):** dispositivo condenou o "décimo
+terceiro salário proporcional de 2026" e as "férias dos períodos aquisitivos
+2025/2026 e 2026/2027", julgando improcedentes 13º e férias "enquanto
+parcelas principais" nos anos anteriores (gozados/pagos — só diferenças pelas
+comissões). A IA deixou o 13º com período 2021→2026 e marcou `deferido=true`
+nos PAs gozados 2021/22–2024/25 → **R$ 14,2 mil a maior**.
+
+**✅ CERTO:** 13º `periodo_inicio: "01/01/2026"`, `periodo_fim:
+"03/12/2026"` (dispensa); férias: `deferido=true` SÓ nos PAs 2025/26 e
+2026/27, `deferido=false` nos gozados (cujas diferenças vêm dos reflexos de
+COMISSÃO). 
+
+Particularidades por parcela:
+- **13º**: período = 01/01 do 1º ano deferido → dispensa.
+- **FÉRIAS**: o que delimita a condenação é `ferias.periodos[].deferido`
+  (PA a PA). NÃO calcule o período da verba pelo início do PA: o PJE-Calc
+  seleciona o PA pela DATA DA OCORRÊNCIA (início do gozo, se gozadas;
+  dispensa, se indenizadas), e o gozo do PA anterior costuma cair DENTRO do
+  PA deferido. O sistema estreita o período a partir do `deferido` — acerte o
+  `deferido`.
+- **Rescisórias (saldo, aviso, multa 477)**: mês da dispensa → dispensa.
+- **Parcelas mensais**: do início ao fim do período condenado (ex.: "a partir
+  de 03/2024", "até a supressão em 10/2025").
+- Projeção do aviso indenizado: NUNCA no período da verba — vem de Dados do
+  Cálculo (`projeta_aviso_indenizado`).
 
 **❌ ERRADO** (gera 4 verbas separadas + 4 históricos separados — INSS duplicado, listagem poluída, conferência inviável):
 ```

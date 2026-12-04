@@ -1442,12 +1442,11 @@ def test_inv40_13_proporcional_ano_rescisao_desligamento():
                 "periodo_inicio": pi, "periodo_fim": pf}}]}
 
     # proporcional do ano da rescisão (sem dezembro) com CONTRATO multi-ano que
-    # cruza dezembro → período expandido ao contrato + DEZEMBRO nativo (ver
-    # inv42 para a janela). NÃO mais DESLIGAMENTO (aquela tentativa não movia a
-    # ocorrência; ver task #72).
+    # cruza dezembro → DEZEMBRO nativo e período ESTREITO mantido (#80-EJ —
+    # a reexpansão ao contrato do #72 foi substituída; ver inv42/inv177).
     p1 = normalize_v2_json(_13("01/01/2026", "25/04/2026"))["verbas_principais"][0]["parametros"]
     assert p1["ocorrencia_pagamento"] == "DEZEMBRO"
-    assert p1["periodo_inicio"] == "13/01/2025"  # contrato
+    assert p1["periodo_inicio"] == "01/01/2026"  # condenação, não o contrato
     # multi-ano (período já cruza dezembros) → preservado
     o2 = normalize_v2_json(_13("01/01/2024", "25/04/2026"))["verbas_principais"][0]["parametros"]["ocorrencia_pagamento"]
     assert o2 == "DEZEMBRO"
@@ -1489,8 +1488,9 @@ def test_inv42_13_proporcional_periodo_contrato_mais_janela():
             "caracteristica": "DECIMO_TERCEIRO_SALARIO", "ocorrencia_pagamento": "DEZEMBRO",
             "periodo_inicio": "01/01/2026", "periodo_fim": "25/04/2026"}}]}
     p = normalize_v2_json(base)["verbas_principais"][0]["parametros"]
-    # período expandido ao contrato; janela = período deferido original; DEZEMBRO nativo
-    assert p["periodo_inicio"] == "13/01/2025" and p["periodo_fim"] == "25/04/2026"
+    # #80-EJ: período ESTREITO mantido (= condenação); janela = o mesmo período
+    # (salvaguarda p/ ocorrência stale do Expresso); DEZEMBRO nativo
+    assert p["periodo_inicio"] == "01/01/2026" and p["periodo_fim"] == "25/04/2026"
     assert p["janela_ocorrencias_inicio"] == "01/01/2026"
     assert p["janela_ocorrencias_fim"] == "25/04/2026"
     assert p["ocorrencia_pagamento"] == "DEZEMBRO"
@@ -6107,3 +6107,80 @@ def test_inv176b_ultima_remuneracao_nunca_incide_cs_nem_fgts():
     import pathlib
     src = pathlib.Path("modules/playwright_v2.py").read_text()
     assert "_desmarcar_incidencias_default_historico" in src
+
+
+# ─── INV-177: período da verba = limites da condenação (#80-EJ, 0001484-16) ──
+
+
+_DISP_0001484 = (
+    "FUNDAMENTAÇÃO ... Improcedem os pedidos de férias e décimo terceiro.\n"
+    "DISPOSITIVO\nDiante do exposto, decide:\n"
+    "d) condenar a reclamada a: 1) pagar as comissões, com os reflexos em "
+    "diferenças de férias com o terço constitucional, décimo terceiro salário, "
+    "depósitos do FGTS; 3) reconhecer a rescisão indireta, com extinção em "
+    "03/12/2026, e pagar o saldo de salário, o aviso prévio indenizado, o "
+    "décimo terceiro salário proporcional de 2026 e as férias dos períodos "
+    "aquisitivos 2025/2026, na forma integral, e 2026/2027, na forma "
+    "proporcional, com o terço constitucional;\n"
+    "e) julgar improcedentes os pedidos de pagamento de férias e de décimo "
+    "terceiro salário enquanto parcelas principais;\n"
+)
+
+
+def _previa_0001484():
+    pc = {"estado_uf": "CE", "municipio": "FORTALEZA", "data_admissao": "01/06/2016",
+          "data_demissao": "03/12/2026", "data_ajuizamento": "18/09/2026",
+          "data_inicio_calculo": "18/09/2021", "data_termino_calculo": "01/02/2027"}
+    pas = []
+    for a in range(2016, 2027):
+        fim = f"31/05/{a + 1}" if a < 2026 else "03/12/2026"
+        sit = "GOZADAS" if a < 2025 else "INDENIZADAS"
+        gozo = ({"data_inicio": f"04/08/{a + 1}", "data_fim": f"02/09/{a + 1}", "dobra": False}
+                if 2020 <= a < 2025 else None)
+        pas.append({"periodo_aquisitivo_inicio": f"01/06/{a}", "periodo_aquisitivo_fim": fim,
+                    "situacao": sit, "deferido": a >= 2021, "prazo_dias": 30, "gozo_1": gozo})
+    return {"parametros_calculo": pc, "ferias": {"periodos": pas}, "verbas_principais": [
+        {"id": "v13", "nome_pjecalc": "13º SALÁRIO", "parametros": {
+            "caracteristica": "DECIMO_TERCEIRO_SALARIO", "ocorrencia_pagamento": "DEZEMBRO",
+            "periodo_inicio": "18/09/2021", "periodo_fim": "03/12/2026"}},
+        {"id": "vf", "nome_pjecalc": "FÉRIAS + 1/3", "parametros": {
+            "caracteristica": "FERIAS", "ocorrencia_pagamento": "PERIODO_AQUISITIVO",
+            "periodo_inicio": "18/09/2021", "periodo_fim": "03/12/2026"}},
+    ]}
+
+
+def test_inv177_periodo_da_verba_limitado_a_condenacao():
+    """#80-EJ (0001484-16, 04/12/2026): o dispositivo condenou só o 13º
+    proporcional de 2026 e as férias 2025/26 + 2026/27; anos anteriores só com
+    diferenças REFLEXAS (comissões). A IA manteve 13º 2021→2026 e deferido=true
+    nos PAs gozados → R$ 14,2 mil a maior. Regra do usuário: período da verba =
+    limites da condenação, observadas as particularidades (férias filtram pela
+    DATA DA OCORRÊNCIA, não pelo início do PA)."""
+    from modules.json_normalizer import normalize_v2_json
+    out = normalize_v2_json(_previa_0001484(), sentenca_texto=_DISP_0001484)
+    v13, vf = out["verbas_principais"]
+    p13 = v13["parametros"]
+    assert p13["periodo_inicio"] == "01/01/2026" and p13["periodo_fim"] == "03/12/2026"
+    assert p13["ocorrencia_pagamento"] == "DEZEMBRO"
+    assert p13["janela_ocorrencias_inicio"] == "01/01/2026"  # salvaguarda pré-Liquidar
+    defer = {pa["periodo_aquisitivo_inicio"][-4:]: pa["deferido"] for pa in out["ferias"]["periodos"]}
+    assert defer["2025"] is True and defer["2026"] is True
+    assert not any(defer[str(a)] for a in range(2016, 2025))
+    # Férias: início = dia seguinte ao último GOZO não deferido (04/08/2025),
+    # NÃO o início do PA deferido (01/06/2025 deixaria o PA 2024/25 dentro).
+    assert vf["parametros"]["periodo_inicio"] == "05/08/2025"
+
+    # Sem texto da sentença: nada de adivinhação — 13º/férias intocados.
+    out2 = normalize_v2_json(_previa_0001484())
+    assert out2["verbas_principais"][0]["parametros"]["periodo_inicio"] == "18/09/2021"
+
+    # 13º com OUTRA condenação principal além do proporcional → não estreita.
+    disp_amb = _DISP_0001484.replace(
+        "o décimo terceiro salário proporcional de 2026",
+        "o décimo terceiro salário de 2025 e o décimo terceiro salário proporcional de 2026")
+    out3 = normalize_v2_json(_previa_0001484(), sentenca_texto=disp_amb)
+    assert out3["verbas_principais"][0]["parametros"]["periodo_inicio"] == "18/09/2021"
+
+    ext = (REPO_ROOT / "modules" / "extraction_v2.py").read_text(encoding="utf-8")
+    assert "PERÍODO DA VERBA = LIMITES DA CONDENAÇÃO PRINCIPAL" in ext
+    assert "DIFERENÇAS REFLEXAS NÃO ALARGAM O PERÍODO" in ext
