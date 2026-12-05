@@ -268,6 +268,15 @@ playwright_pjecalc.py (Automação)
 > ocorrências da Contribuição Social"). Salário "por fora" com FGTS decidido
 > conta como sinal de FGTS do contrato. Protegido por `test_inv176b`.
 >
+> **#80-EQ (05/12/2026, 0001484-16):** o desmarcar do bot falhava em 6 de 8
+> execuções — abria o form por `link.click()` JS (inerte, Invariante 3) sem
+> esperar; log "incideINSS desmarcado em 0 ocorrência(s)" + "Botão não
+> encontrado: salvar" (só ⚠) e PJC com `incidenciaINSS=true`. Agora: gate
+> #80-H, linha pela célula exata da `formulario:listagem`, click NATIVO em
+> `alterarHistorico`, espera do checkbox `inss`, save verificado, retry ×3
+> pelo sidebar; falha → 🛑 + pendência `historico_default_com_cs` no gate.
+> `test_inv183`.
+>
 > ⚠️ **Deploy silencioso**: o workflow reportava sucesso com o `docker compose
 > build` FALHO e o container seguia na imagem antiga (10 dias). Playwright `>=`
 > baixou 1.65.0 (exige libatomic) → pinado em 1.64.1; o deploy agora usa

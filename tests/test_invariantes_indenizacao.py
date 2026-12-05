@@ -6403,3 +6403,25 @@ def test_inv182_exclusoes_e_proporcionalidade_aplicadas_nos_dois_sentidos():
         assert f'("{cid}",' in src, f"REGRESSÃO #80-EO: {cid} não é aplicado pelo bot"
     assert '"dobraValorDevido"' in src and '"dobrarValorDevido"' not in src, (
         "REGRESSÃO #80-EO: voltou o id inexistente dobrarValorDevido")
+
+
+def test_inv183_desmarcar_cs_historico_default_verificado():
+    """#80-EQ (0001484-16, 05/12/2026): o form de Alteração do 'ÚLTIMA
+    REMUNERAÇÃO' era aberto por link.click() JS sem espera — em 6/8 execuções
+    não abriu ("Botão não encontrado: salvar") e o PJC saiu com
+    incidenciaINSS=true (alerta da CS). Agora: linha pela célula exata, click
+    nativo, espera do checkbox inss, save verificado, retry ×3, pendência."""
+    src = (REPO_ROOT / "modules" / "playwright_v2.py").read_text(encoding="utf-8")
+    i = src.find("def _desmarcar_incidencias_default_historico(")
+    j = src.find("def _editar_default_historico_para_cs(", i)
+    corpo = src[i:j]
+    assert "#80-EQ" in corpo
+    assert ":alterarHistorico']" in corpo           # link da listagem, não layout TR
+    assert "strip(td.textContent) === alvo" in corpo  # célula exata
+    assert ".click(force=True)" in corpo              # click nativo
+    assert "link.click()" not in corpo                # nunca JS click
+    assert "wait_for_selector" in corpo and ":inss']" in corpo
+    assert "for tent in range(1, 4)" in corpo
+    assert "_aguardar_servidor_ocioso" in corpo
+    assert "_pendencias_historico_default" in corpo
+    assert 'res["historico_default_com_cs"]' in src

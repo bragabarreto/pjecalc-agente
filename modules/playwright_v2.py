@@ -3205,54 +3205,107 @@ class PlaywrightAutomatorV2:
         """Desmarca CS (inss) e FGTS do histórico default do PJE-Calc (#80-EI).
 
         O default "ÚLTIMA REMUNERAÇÃO" nasce com INSS marcado; sem valor nas
-        ocorrências de CS a liquidação é bloqueada. Aplica o que a prévia diz
-        (incidências desmarcadas) — idempotente e verificado pelo save.
+        ocorrências de CS a liquidação alerta/bloqueia. Aplica o que a prévia
+        diz (incidências desmarcadas).
+
+        #80-EQ (0001484-16, 05/12/2026 — NÃO REVERTER): o form de Alteração era
+        aberto por click JS no link (inerte em a4j:commandLink — Invariante 3)
+        logo após a navegação, sem esperar nem verificar: em 6 de 8 execuções o
+        form não abriu ("✓ incideINSS desmarcado em 0 ocorrência(s)" +
+        "Botão não encontrado: salvar") e o PJC saiu com incidenciaINSS=true —
+        alerta "ÚLTIMA REMUNERAÇÃO não possui valor cadastrado para todas as
+        ocorrências da Contribuição Social sobre Salários Devidos". Agora: gate
+        #80-H, linha casada pela CÉLULA exata da `formulario:listagem`, click
+        NATIVO no `alterarHistorico`, espera do checkbox `inss`, save
+        verificado, retry ×3 re-navegando pelo sidebar; falha → 🛑 + pendência
+        `historico_default_com_cs` no gate pós-PJC (nunca silencioso).
         """
         self.log(f"  → Desmarcar incidências do default '{nome}' (CS/FGTS)")
-        try:
-            clicou = self._page.evaluate(
-                """(nome) => {
-                    const strip = s => (s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
-                    for (const tr of document.querySelectorAll('table.rich-table tbody tr')) {
-                        if (strip(tr.textContent).includes(strip(nome))) {
-                            const link = tr.querySelector('a.linkAlterar');
-                            if (link) { link.click(); return true; }
+        ultimo = ""
+        for tent in range(1, 4):
+            try:
+                if tent > 1:
+                    self._aguardar_servidor_ocioso(f"#80-EQ retry '{nome}'")
+                    if not self._navegar_menu_via_click("li_calculo_historico_salarial"):
+                        ultimo = "sidebar Histórico Salarial não navegou"
+                        continue
+                    self._aguardar_ajax(8000)
+                    self._page.wait_for_timeout(1500)
+                self._aguardar_servidor_ocioso(f"#80-EQ pré-form '{nome}'")
+                link_id = self._page.evaluate(
+                    """(nome) => {
+                        const strip = s => (s||'').normalize('NFD')
+                            .replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
+                        const alvo = strip(nome);
+                        for (const a of document.querySelectorAll(
+                                "a[id*='listagem:'][id$=':alterarHistorico']")) {
+                            const tr = a.closest('tr');
+                            if (!tr) continue;
+                            for (const td of tr.querySelectorAll('td')) {
+                                if (strip(td.textContent) === alvo) return a.id;
+                            }
                         }
-                    }
-                    return false;
-                }""",
-                nome,
-            )
-            if not clicou:
-                self.log(f"    ℹ '{nome}': não está na listagem — nada a desmarcar")
-                return
-            self._aguardar_ajax(6000)
-            self._page.wait_for_timeout(1500)
-            self._marcar_checkbox_se_diferente("inss", False)
-            self._aguardar_ajax(2000)
-            self._marcar_checkbox_se_diferente("proporcionalizarINSS", False)
-            self._marcar_checkbox_se_diferente("fgts", bool(fgts))
-            self._aguardar_ajax(1500)
-            # Ocorrências já geradas: desmarcar incideINSS por linha
-            n = self._page.evaluate("""() => {
-                let n = 0;
-                document.querySelectorAll("input[id$=':incideINSS']").forEach(cb => {
-                    if (!cb.disabled && cb.checked) {
-                        cb.checked = false;
-                        cb.dispatchEvent(new Event('change', {bubbles: true}));
-                        n++;
-                    }
-                });
-                return n;
-            }""")
-            self.log(f"    ✓ incideINSS desmarcado em {n} ocorrência(s)")
-            self._clicar("salvar")
-            self._aguardar_ajax(8000)
-            ok = self._aguardar_operacao_sucesso(timeout_ms=15000, bloqueante=False)
-            self.log(f"    {'✓' if ok else '⚠'} '{nome}' salvo sem CS"
-                     f"{'' if ok else ' (sem confirmação de save)'}")
-        except Exception as e:
-            self.log(f"    ⚠ Erro ao desmarcar '{nome}': {e}")
+                        return null;
+                    }""",
+                    nome,
+                )
+                if not link_id:
+                    if tent == 1:
+                        self.log(f"    ℹ '{nome}': não está na listagem — nada a desmarcar")
+                        return
+                    ultimo = "linha não encontrada na listagem"
+                    continue
+                esc = link_id.replace(":", "\\:")
+                self._page.locator(f"a#{esc}").click(force=True)
+                self._aguardar_ajax(8000)
+                try:
+                    self._page.wait_for_selector(
+                        "input[type='checkbox'][id$=':inss']", state="visible", timeout=15000)
+                except Exception:
+                    ultimo = "form de Alteração não abriu"
+                    self.log(f"    ⚠ #80-EQ tentativa {tent}/3: {ultimo}")
+                    continue
+                self._marcar_checkbox_se_diferente("inss", False)
+                self._aguardar_ajax(2000)
+                self._marcar_checkbox_se_diferente("proporcionalizarINSS", False)
+                self._marcar_checkbox_se_diferente("fgts", bool(fgts))
+                self._aguardar_ajax(1500)
+                # Ocorrências já geradas: desmarcar incideINSS por linha (o
+                # Salvar full-form envia o estado dos checkboxes).
+                n = self._page.evaluate("""() => {
+                    let n = 0;
+                    document.querySelectorAll("input[id$=':incideINSS']").forEach(cb => {
+                        if (!cb.disabled && cb.checked) {
+                            cb.checked = false;
+                            cb.dispatchEvent(new Event('change', {bubbles: true}));
+                            n++;
+                        }
+                    });
+                    return n;
+                }""")
+                self.log(f"    ✓ incideINSS desmarcado em {n} ocorrência(s)")
+                inss_on = self._page.locator(
+                    "input[type='checkbox'][id$=':inss']").first.is_checked()
+                if inss_on:
+                    ultimo = "checkbox CS (inss) não desmarcou"
+                    self.log(f"    ⚠ #80-EQ tentativa {tent}/3: {ultimo}")
+                    continue
+                self._clicar("salvar")
+                self._aguardar_ajax(8000)
+                if self._aguardar_operacao_sucesso(timeout_ms=15000, bloqueante=False):
+                    self.log(f"    ✓ #80-EQ '{nome}' salvo sem CS (tentativa {tent})")
+                    return
+                ultimo = "save sem confirmação"
+                self.log(f"    ⚠ #80-EQ tentativa {tent}/3: {ultimo}")
+            except Exception as e:
+                ultimo = str(e)[:160]
+                self.log(f"    ⚠ #80-EQ tentativa {tent}/3 '{nome}': {ultimo}")
+        self.log(f"    🛑 #80-EQ '{nome}' NÃO desmarcado após 3 tentativas ({ultimo}) — "
+                 f"CS segue marcada no histórico default; a liquidação acusará "
+                 f"'não possui valor cadastrado ... Contribuição Social'")
+        if not hasattr(self, "_pendencias_historico_default"):
+            self._pendencias_historico_default = []
+        self._pendencias_historico_default.append(f"{nome}: {ultimo}")
 
     def _editar_default_historico_para_cs(self, nome: str, valor_brl: float | None = None,
                                             competencia_inicial: str | None = None,
@@ -16904,6 +16957,12 @@ class PlaywrightAutomatorV2:
             res["ok"] = False
             res["ferias_save_recusado"] = _pfs
 
+        # ── #80-EQ: histórico default (ÚLTIMA REMUNERAÇÃO) com CS marcada ──
+        _phd = list(getattr(self, "_pendencias_historico_default", []) or [])
+        if _phd:
+            res["ok"] = False
+            res["historico_default_com_cs"] = _phd
+
         # ── pendências acumuladas na fase de verbas (escopo não aplicado) ──
         pend = list(getattr(self, "_pendencias_escopo", []) or [])
         if pend:
@@ -16943,6 +17002,9 @@ class PlaywrightAutomatorV2:
                 self.log(f"      • #80-EL aba Férias NÃO salva ({_m}) — situações e "
                          f"gozos da prévia não chegaram ao PJE-Calc; ocorrências de "
                          f"férias seguem os gozos DEFAULT")
+            for _m in res.get("historico_default_com_cs", []):
+                self.log(f"      • #80-EQ histórico default com CS marcada ({_m}) — "
+                         f"desmarque 'Contribuição Social' no histórico no PJE-Calc")
             for _p in res.get("ferias_nao_informadas", []):
                 self.log(f"      • período aquisitivo {_p} NÃO foi informado na seção "
                          f"Férias do PJE-Calc — as férias apuram fora do deferido")
