@@ -1689,10 +1689,20 @@ def _norm_prescricao_marco_fixado_na_sentenca(
     Só age com sinal na sentença: a data emitida em `data_inicio_calculo`
     aparece no texto perto de "prescri". Sem isso o #78 segue capando (a IA
     também erra datas — FRANCISCA 0001858-66).
+
+    #80-EP — o checkbox "Prescrição do FGTS" faz o MESMO corte (ajuizamento −
+    5 anos) nos depósitos: no 0001484-16 o FGTS começou em 18/09/2021 com a
+    Data Inicial em 30/04/2021 (alerta "As ocorrências do FGTS iniciam em data
+    diferente da Data Inicial…") e o FGTS + 40% das diferenças de 30/04 a
+    17/09/2021 sumiu (~R$ 890). Com marco próprio, os DOIS checkboxes são
+    desmarcados — a Data Inicial limita verbas e FGTS. Também age em prévia já
+    normalizada (quinquenal já false, FGTS ainda true).
     """
     import re
     pc = data.get("parametros_calculo") or {}
-    if not isinstance(pc, dict) or not pc.get("prescricao_quinquenal"):
+    if not isinstance(pc, dict) or not (
+        pc.get("prescricao_quinquenal") or pc.get("prescricao_fgts")
+    ):
         return
     if not sentenca_texto or not str(sentenca_texto).strip():
         return
@@ -1718,10 +1728,11 @@ def _norm_prescricao_marco_fixado_na_sentenca(
         return
     import logging
     pc["prescricao_quinquenal"] = False
+    pc["prescricao_fgts"] = False  # #80-EP
     logging.getLogger(__name__).warning(
-        "Normalizer #80-EK: sentença fixa o marco prescricional em %s (anterior "
-        "ao quinquênio %s) ⇒ prescricao_quinquenal=false + Data Inicial = marco "
-        "(o checkbox imporia ajuizamento − 5 anos)",
+        "Normalizer #80-EK/EP: sentença fixa o marco prescricional em %s (anterior "
+        "ao quinquênio %s) ⇒ prescricao_quinquenal=false + prescricao_fgts=false "
+        "+ Data Inicial = marco (os checkboxes imporiam ajuizamento − 5 anos)",
         alvo, piso.strftime("%d/%m/%Y"),
     )
 

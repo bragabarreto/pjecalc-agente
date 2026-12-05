@@ -6202,7 +6202,7 @@ def test_inv178_marco_prescricional_da_sentenca_desmarca_quinquenal():
             "estado_uf": "CE", "municipio": "X", "data_admissao": "01/06/2016",
             "data_demissao": "03/12/2026", "data_ajuizamento": "18/09/2026",
             "data_inicio_calculo": "30/04/2021", "data_termino_calculo": "01/02/2027",
-            "prescricao_quinquenal": True},
+            "prescricao_quinquenal": True, "prescricao_fgts": True},
             "verbas_principais": [{"id": "v", "nome_pjecalc": "COMISSÃO", "parametros": {
                 "caracteristica": "COMUM", "ocorrencia_pagamento": "MENSAL",
                 "periodo_inicio": "30/04/2021", "periodo_fim": "03/12/2026"}}]}
@@ -6215,15 +6215,25 @@ def test_inv178_marco_prescricional_da_sentenca_desmarca_quinquenal():
     assert pc["prescricao_quinquenal"] is False
     assert pc["data_inicio_calculo"] == "30/04/2021"
     assert out["verbas_principais"][0]["parametros"]["periodo_inicio"] == "30/04/2021"
+    # #80-EP: o checkbox do FGTS faria o mesmo corte (18/09/2021) nos depósitos
+    assert pc["prescricao_fgts"] is False
+
+    # #80-EP: prévia já normalizada (quinquenal false, FGTS ainda true) é corrigida
+    _p3 = _prev()
+    _p3["parametros_calculo"].update(prescricao_quinquenal=False, prescricao_fgts=True)
+    out3 = normalize_v2_json(_p3, sentenca_texto=sent)
+    assert out3["parametros_calculo"]["prescricao_fgts"] is False
 
     # sem a data perto de "prescri" na sentença → #78 capa no quinquênio
     out2 = normalize_v2_json(_prev(), sentenca_texto="Sentença sem marco próprio.")
     assert out2["parametros_calculo"]["prescricao_quinquenal"] is True
+    assert out2["parametros_calculo"]["prescricao_fgts"] is True
     assert out2["parametros_calculo"]["data_inicio_calculo"] == "18/09/2021"
     assert out2["verbas_principais"][0]["parametros"]["periodo_inicio"] == "18/09/2021"
 
     ext = (REPO_ROOT / "modules" / "extraction_v2.py").read_text(encoding="utf-8")
     assert "MARCO PRESCRICIONAL FIXADO PELA SENTENÇA" in ext
+    assert "prescricao_fgts = false" in ext
 
 
 def test_inv179_gozo_ferias_verificado_e_save_recusado_nao_silencioso():

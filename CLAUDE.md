@@ -322,6 +322,13 @@ playwright_pjecalc.py (Automação)
 > sentença perto de "prescri" ⇒ `prescricao_quinquenal=false` (a Data Inicial
 > carrega o marco). Sem esse sinal o #78 segue capando. Prompt instrui.
 > `test_inv178`.
+>
+> **#80-EP (05/12/2026):** o checkbox "Prescrição do FGTS" faz o MESMO corte
+> nos depósitos — o FGTS começava em 18/09/2021 com Data Inicial 30/04/2021
+> (alerta "As ocorrências do FGTS iniciam em data diferente da Data
+> Inicial…"; ~R$ 890 de FGTS + 40% a menos). Com o marco da sentença,
+> `prescricao_fgts=false` também (inclusive em prévia já normalizada).
+> `test_inv178` estendido.
 
 ---
 
