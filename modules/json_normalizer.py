@@ -3432,6 +3432,73 @@ def _norm_historico_incidencias(
 
 
 
+
+# ── #80-EO — Exclusões nascem com o PADRÃO do PJE-Calc (TBVERBA) ──────────
+# Extraído do H2 do PJE-Calc Cidadão (tabela TBVERBA, 05/12/2026):
+# (faltas justificadas, faltas não justificadas, férias gozadas). Verbas
+# Expresso fora desta tabela e verbas Manual (construtor de VerbaDeCalculo)
+# nascem com as três DESMARCADAS.
+_EXCLUSOES_PADRAO_EXPRESSO = {
+    **{n: (True, True, True) for n in (
+        "ADICIONAL DE HORAS EXTRAS 50%", "ADICIONAL DE SOBREAVISO",
+        "ADICIONAL NOTURNO 20%", "COMISSAO", "GORJETA", "HORAS EXTRAS 100%",
+        "HORAS EXTRAS 50%", "HORAS IN ITINERE", "INTERVALO INTERJORNADAS",
+        "INTERVALO INTRAJORNADA", "VALE TRANSPORTE")},
+    **{n: (False, True, True) for n in (
+        "ADICIONAL DE INSALUBRIDADE 10%", "ADICIONAL DE INSALUBRIDADE 20%",
+        "ADICIONAL DE INSALUBRIDADE 40%", "ADICIONAL DE PERICULOSIDADE 30%",
+        "ADICIONAL DE PRODUTIVIDADE 30%", "ADICIONAL DE RISCO 40%",
+        "ADICIONAL DE TRANSFERENCIA 25%", "DIFERENCA SALARIAL",
+        "GRATIFICACAO DE FUNCAO", "GRATIFICACAO POR TEMPO DE SERVICO",
+        "SALDO DE SALARIO", "SALARIO RETIDO", "FERIADO EM DOBRO",
+        "REPOUSO SEMANAL REMUNERADO EM DOBRO")},
+}
+
+
+def _norm_exclusoes_padrao_pjecalc(data: dict) -> None:
+    """#80-EO (0001484-16, 05/12/2026): a prévia mostrava as Exclusões
+    DESMARCADAS (default do schema) enquanto o PJE-Calc as cria MARCADAS no
+    Expresso — e o bot só marcava, nunca desmarcava. A prévia passa a nascer
+    com o padrão do PJE-Calc da verba (fidelidade), e o bot aplica o que a
+    prévia disser nos dois sentidos.
+
+    Só age UMA vez por verba (marcador `padrao_pjecalc_aplicado`): depois
+    disso o valor é decisão do revisor. Só preenche o padrão quando a IA não
+    marcou exclusão nenhuma (padrão de não-decisão: 2.137/2.161 no corpus);
+    se a IA marcou alguma, preserva a escolha dela."""
+    import logging
+    import unicodedata as _ud
+    _log = logging.getLogger(__name__)
+
+    def _n(s):
+        s = _ud.normalize("NFD", str(s or "")).encode("ascii", "ignore").decode()
+        return " ".join(s.upper().split())
+
+    for v in data.get("verbas_principais") or []:
+        if not isinstance(v, dict):
+            continue
+        par = v.get("parametros")
+        if not isinstance(par, dict) or str(par.get("tipo") or "").upper() == "REFLEXO":
+            continue
+        exc = par.get("exclusoes")
+        if not isinstance(exc, dict):
+            exc = {}
+            par["exclusoes"] = exc
+        if exc.get("padrao_pjecalc_aplicado"):
+            continue
+        chaves = ("faltas_justificadas", "faltas_nao_justificadas", "ferias_gozadas")
+        estr = str(v.get("estrategia_preenchimento") or "").lower()
+        if estr.startswith("expresso") and not any(bool(exc.get(k)) for k in chaves):
+            padrao = _EXCLUSOES_PADRAO_EXPRESSO.get(_n(v.get("expresso_alvo") or v.get("nome_pjecalc")))
+            if padrao:
+                for k, val in zip(chaves, padrao):
+                    exc[k] = val
+                _log.info(
+                    "#80-EO exclusões de '%s' = padrão PJE-Calc %s",
+                    v.get("nome_pjecalc"), dict(zip(chaves, padrao)))
+        exc["padrao_pjecalc_aplicado"] = True
+
+
 def normalize_v2_json(
     payload: dict[str, Any], *, sentenca_texto: str | None = None
 ) -> dict[str, Any]:
@@ -3563,6 +3630,7 @@ def normalize_v2_json(
     # lido do DISPOSITIVO — só com sinal inequívoco.
     _norm_escopo_condenacao_pelo_dispositivo(data, sentenca_texto=sentenca_texto)
     _norm_13_ocorrencia_proporcional(data)
+    _norm_exclusoes_padrao_pjecalc(data)
 
     # Salvaguarda #80-CH: Súmula 340 TST — HE sobre parcela variável
     # (comissionista/produtividade/peça) condena SÓ o adicional: multiplicador

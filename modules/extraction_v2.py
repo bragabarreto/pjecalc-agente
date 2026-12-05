@@ -1300,6 +1300,7 @@ liquidou R$ 280 mil contra R$ 31 mil. Sem valor pago, DEVIDO ≡ DIFERENÇA.
 - `parametros.periodo_inicio` / `periodo_fim`: DD/MM/YYYY
 - `parametros.exclusoes`: `{faltas_justificadas, faltas_nao_justificadas, ferias_gozadas, dobrar_valor_devido}` (booleans)
   - `dobrar_valor_devido`: só fica disponível quando `valor=CALCULADO` no PJE-Calc; marcar quando a sentença determinar (ex.: feriado em dobro, RSR em dobro)
+  - Exclusões (#80-EO): deixe as três `false` quando a sentença nada disser — o sistema preenche o PADRÃO do PJE-Calc da verba Expresso (ex.: COMISSÃO/HE/intervalos = as três; adicionais/diferença salarial/saldo = faltas não justificadas + férias gozadas; rescisórias/13º/férias/indenizações = nenhuma). Só marque/desmarque quando a sentença determinar expressamente a inclusão ou exclusão desses períodos.
 - Se `valor=INFORMADO`:
   - `parametros.valor_devido`: `{tipo: "INFORMADO", valor_informado_brl: float > 0, proporcionalizar: bool}`
   - `proporcionalizar`: true se o valor informado é INTEGRAL e o PJE-Calc deve proporcionalizar meses incompletos (admissão/demissão no meio do mês)

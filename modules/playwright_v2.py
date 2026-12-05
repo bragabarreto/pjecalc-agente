@@ -6977,10 +6977,14 @@ class PlaywrightAutomatorV2:
                     )
                 # Quantidade (helper especializado — pula APURADA/AVOS, vincula cartão IMPORTADA_DO_CARTAO)
                 self._configurar_quantidade_radio(f.quantidade.tipo.value, f.quantidade, v=v)
-            # Dobrar Valor Devido
+            # Dobrar Valor Devido — #80-EO: o id REAL é `dobraValorDevido`
+            # (verba-calculo.xhtml); `dobrarValorDevido` não casava com nada.
             try:
-                if getattr(p.exclusoes, "dobrar_valor_devido", False):
-                    self._marcar_checkbox_se_diferente("dobrarValorDevido", True)
+                if getattr(p.exclusoes, "padrao_pjecalc_aplicado", False) or \
+                        getattr(p.exclusoes, "dobrar_valor_devido", False):
+                    self._marcar_checkbox_se_diferente(
+                        "dobraValorDevido",
+                        bool(getattr(p.exclusoes, "dobrar_valor_devido", False)))
             except Exception:
                 pass
 
@@ -7111,8 +7115,13 @@ class PlaywrightAutomatorV2:
         if p.valor == TipoValor.INFORMADO:
             if p.valor_devido and p.valor_devido.valor_informado_brl is not None:
                 self._preencher_valor_informado_devido(p.valor_devido.valor_informado_brl)
-            if p.valor_devido and getattr(p.valor_devido, "proporcionalizar", False):
-                self._marcar_checkbox_se_diferente("aplicarProporcionalidadeAoValorDevido", True)
+            # #80-EO: aplicar o que a prévia diz nos DOIS sentidos — o Expresso
+            # do SALDO nasce com Proporcionalizar MARCADO e o bot só marcava:
+            # 0001484-16 saiu R$ 49,63 (496,30 × 3/30) em vez de R$ 496,30.
+            if p.valor_devido is not None:
+                self._marcar_checkbox_se_diferente(
+                    "aplicarProporcionalidadeAoValorDevido",
+                    bool(getattr(p.valor_devido, "proporcionalizar", False)))
 
         # Bloco CALCULADO — sub-inputs text (outroValorDoDivisor, multiplicador)
         # ⚠ FIDELIDADE PRÉVIA↔AUTOMAÇÃO (CLAUDE.md): bot APENAS APLICA o que
@@ -7148,6 +7157,22 @@ class PlaywrightAutomatorV2:
                     self._marcar_checkbox_se_diferente("aplicarProporcionalidadeValorPago", True)
             except Exception as e:
                 self.log(f"    ⚠ Valor Pago inputs: {e}")
+
+        # ─── 5b. EXCLUSÕES (#80-EO) — nos DOIS sentidos, só com o padrão do
+        # PJE-Calc já aplicado na prévia (normalizer). 0001484-16: prévia com
+        # as três desmarcadas, PJC com as três marcadas (default do Expresso) —
+        # comissões dos meses de gozo cortadas sem o revisor ver.
+        try:
+            _exc = getattr(p, "exclusoes", None)
+            if _exc is not None and getattr(_exc, "padrao_pjecalc_aplicado", False) \
+                    and str(getattr(p.tipo, "value", p.tipo) or "").upper() != "REFLEXO":
+                for _cid, _campo in (("excluirFaltaJustificada", "faltas_justificadas"),
+                                     ("excluirFaltaNaoJustificada", "faltas_nao_justificadas"),
+                                     ("excluirFeriasGozadas", "ferias_gozadas")):
+                    if self._marcar_checkbox_se_diferente(_cid, bool(getattr(_exc, _campo, False))):
+                        self.log(f"    ✓ #80-EO {_cid} = {bool(getattr(_exc, _campo, False))}")
+        except Exception as e:
+            self.log(f"    ⚠ Exclusões: {e}")
 
         # ─── 6. INCIDÊNCIAS (checkboxes, sem AJAX) ───
         try:

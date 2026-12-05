@@ -325,6 +325,35 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Regra obrigatória — Exclusões e Proporcionalizar: prévia nasce com o padrão do PJE-Calc; bot aplica nos DOIS sentidos (#80-EO) — NÃO REVERTER
+
+> **0001484-16 (05/12/2026):** o bot só MARCAVA `aplicarProporcionalidadeAoValorDevido`
+> e não aplicava as Exclusões (`excluirFaltaJustificada` /
+> `excluirFaltaNaoJustificada` / `excluirFeriasGozadas`). O Expresso nasce com
+> elas marcadas conforme a verba, então o default do PJE-Calc vencia a prévia
+> em silêncio: SALDO INFORMADO 496,30 sem proporcionalidade saiu **R$ 49,63**
+> (alerta "divergência entre valor devido e marcações"); COMISSÃO teve os meses
+> de gozo cortados com a prévia mostrando as exclusões desmarcadas.
+>
+> **Padrão real (H2 `TBVERBA`):** COMISSÃO/HE/intervalos/adicional noturno/
+> sobreaviso/in itinere/gorjeta/vale transporte = as três; adicionais
+> (insalubridade/periculosidade/transferência…)/diferença salarial/
+> gratificações/saldo/salário retido/feriado e RSR em dobro = faltas não
+> justificadas + férias gozadas; demais (rescisórias, 13º, férias,
+> indenizações) = nenhuma. Verba **Manual** nasce com as três desmarcadas
+> (construtor de `VerbaDeCalculo`). Corpus: a IA deixa as três `false` em
+> 2.137/2.161 verbas — é não-decisão, não escolha.
+>
+> **Fix:** `_norm_exclusoes_padrao_pjecalc` preenche o padrão da verba Expresso
+> (só quando a IA não marcou nenhuma) e grava `padrao_pjecalc_aplicado=true`
+> (campo novo em `VerbaExclusoes`) — depois disso o valor é decisão do revisor
+> e a re-normalização da execução não o sobrescreve. O bot aplica Exclusões
+> (só com o marcador) e Proporcionalizar nos dois sentidos; o id real de
+> "Dobrar valor devido" é `dobraValorDevido` (o antigo `dobrarValorDevido` não
+> casava com nada). Protegido por `test_inv182`.
+
+---
+
 ## Regra obrigatória — Gozo de férias VERIFICADO e save da aba nunca silencioso (#80-EL) — NÃO REVERTER
 
 > **0001484-16 (04/12/2026):** na aba Férias o início do gozo do PA 2022/23

@@ -6343,3 +6343,53 @@ def test_inv181_reflexo_de_principal_com_sobre_no_nome_nao_duplica():
     assert alvo.upper().endswith(suf)
     assert alvo[: len(alvo) - len(suf)] + " SOBRE ADICIONAL DE PERICULOSIDADE 30%" == \
         "FÉRIAS + 1/3 SOBRE ADICIONAL DE PERICULOSIDADE 30%"
+
+
+def test_inv182_exclusoes_e_proporcionalidade_aplicadas_nos_dois_sentidos():
+    """#80-EO (0001484-16, 05/12/2026): o bot só MARCAVA Proporcionalizar e
+    Exclusões. SALDO (Expresso nasce com Proporcionalizar marcado) saiu
+    R$ 49,63 em vez de R$ 496,30; COMISSÃO teve os meses de gozo cortados com
+    a prévia mostrando as exclusões desmarcadas. A prévia nasce com o padrão
+    do PJE-Calc (TBVERBA) e o bot aplica nos dois sentidos."""
+    pytest.importorskip("pydantic")
+    from modules.json_normalizer import normalize_v2_json
+
+    def verba(nome, alvo, estr="expresso_direto", exc=None):
+        return {"nome_pjecalc": nome, "expresso_alvo": alvo,
+                "estrategia_preenchimento": estr,
+                "parametros": {"tipo": "PRINCIPAL", "exclusoes": exc or {}}}
+
+    data = {"verbas_principais": [
+        verba("COMISSÃO", "COMISSÃO"),
+        verba("DIFERENÇA DE ADICIONAL DE PERICULOSIDADE 30% SOBRE COMISSÕES",
+              "ADICIONAL DE PERICULOSIDADE 30%", "expresso_adaptado"),
+        verba("SALDO DE SALÁRIO", "SALDO DE SALÁRIO"),
+        verba("AVISO PRÉVIO", "AVISO PRÉVIO"),
+        verba("VERBA MANUAL X", None, "manual"),
+        verba("HORAS EXTRAS 50%", "HORAS EXTRAS 50%",
+              exc={"faltas_nao_justificadas": True}),
+    ]}
+    n = normalize_v2_json(data)
+    ex = [v["parametros"]["exclusoes"] for v in n["verbas_principais"]]
+    t = lambda e: (bool(e.get("faltas_justificadas")), bool(e.get("faltas_nao_justificadas")),
+                   bool(e.get("ferias_gozadas")))
+    assert t(ex[0]) == (True, True, True)
+    assert t(ex[1]) == (False, True, True)
+    assert t(ex[2]) == (False, True, True)
+    assert t(ex[3]) == (False, False, False)
+    assert not any(ex[4].get(k) for k in ("faltas_justificadas", "faltas_nao_justificadas", "ferias_gozadas"))
+    assert ex[5].get("faltas_nao_justificadas") is True and not ex[5].get("ferias_gozadas"), (
+        "escolha explícita da IA não pode ser sobrescrita pelo padrão")
+    assert all(e.get("padrao_pjecalc_aplicado") for e in ex)
+    # revisor desmarca → re-normalização da execução NÃO remarca
+    n["verbas_principais"][0]["parametros"]["exclusoes"]["ferias_gozadas"] = False
+    n2 = normalize_v2_json(n)
+    assert n2["verbas_principais"][0]["parametros"]["exclusoes"]["ferias_gozadas"] is False
+
+    src = PLAYWRIGHT_V2
+    assert '"aplicarProporcionalidadeAoValorDevido",\n                    bool(' in src, (
+        "REGRESSÃO #80-EO: Proporcionalizar voltou a ser só marcado (nunca desmarcado)")
+    for cid in ("excluirFaltaJustificada", "excluirFaltaNaoJustificada", "excluirFeriasGozadas"):
+        assert f'("{cid}",' in src, f"REGRESSÃO #80-EO: {cid} não é aplicado pelo bot"
+    assert '"dobraValorDevido"' in src and '"dobrarValorDevido"' not in src, (
+        "REGRESSÃO #80-EO: voltou o id inexistente dobrarValorDevido")

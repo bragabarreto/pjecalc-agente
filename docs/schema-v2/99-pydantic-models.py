@@ -378,6 +378,10 @@ class VerbaExclusoes(BaseModel):
     faltas_nao_justificadas: bool = False
     ferias_gozadas: bool = False
     dobrar_valor_devido: bool = False
+    # #80-EO: marcador — o normalizer já aplicou o PADRÃO do PJE-Calc
+    # (TBVERBA do Expresso). Depois disso o valor é a decisão do revisor e
+    # a re-normalização da execução NÃO o sobrescreve.
+    padrao_pjecalc_aplicado: bool = False
 
 
 class ValorDevidoInformado(BaseModel):
