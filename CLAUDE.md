@@ -341,6 +341,19 @@ playwright_pjecalc.py (Automação)
 > lida por `_mensagens_recusa_ferias` → retry ×3 → `🛑 #80-EL` + pendência
 > `ferias_save_recusado` no gate. `_preencher_data_richfaces` só loga ✓ no
 > fallback se o valor confirmou. Protegido por `test_inv179`.
+>
+> **Mesmo caso, 05/12/2026:**
+> - **#80-EM — gate de férias casa o PA também pelo INÍCIO.** O fim do PA
+>   proporcional é estendido pela projeção do aviso (03/12/2026 → 01/02/2027,
+>   60 dias > 45) e o painel mandava zerar a ocorrência DEFERIDA. `test_inv180`.
+> - **#80-EN — principal com " SOBRE " no nome não duplica reflexos.**
+>   "DIFERENÇA DE ADICIONAL DE PERICULOSIDADE 30% SOBRE COMISSÕES" (adaptada de
+>   ADICIONAL DE PERICULOSIDADE 30%): o prefixo do reflexo era cortado no
+>   ÚLTIMO " SOBRE " → checkbox não casava → Manual deferido; o #80-BK depois
+>   ativava o checkbox (rótulo já renomeado) e o Manual era criado mesmo assim
+>   → Férias/13º/Aviso ×2. Agora o prefixo é o alvo sem " SOBRE <nome da
+>   principal>" e o Manual deferido pula o que o #80-BK confirmou ativo.
+>   `test_inv181`.
 
 ---
 

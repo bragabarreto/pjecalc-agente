@@ -6302,3 +6302,44 @@ def test_inv179_gozo_ferias_verificado_e_save_recusado_nao_silencioso():
     assert bot._escrever_gozo_verificado("g6InputDate", "f6InputDate",
                                          "01/01/2023", "31/10/2023", rotulo="7") is False
     assert any("🛑 #80-EL" in m for m in logs)
+
+
+def test_inv180_gate_ferias_casa_pa_pelo_inicio():
+    """#80-EM (0001484-16, 05/12/2026): o fim do PA PROPORCIONAL é estendido
+    pela projeção do aviso (declarado 03/12/2026, apurado 01/02/2027 = 60 dias
+    > 45) e o gate pós-PJC mandava ZERAR a ocorrência DEFERIDA (R$ 1.472,75).
+    O início do PA (derivado da admissão) não se desloca — casar também por ele."""
+    src = PLAYWRIGHT_V2
+    ini = src.find("#80-CT: casar por PERÍODO AQUISITIVO")
+    bloco = src[ini:ini + 4000]
+    assert "#80-EM" in bloco and 'o["pa_ini"] - i' in bloco, (
+        "REGRESSÃO #80-EM: gate de férias voltou a casar só pelo FIM do PA")
+    assert 'o["pa_fim"] - f' in bloco and "<= 45" in bloco, (
+        "REGRESSÃO #80-CT: casamento pelo fim do PA (tolerância 45) removido")
+
+
+def test_inv181_reflexo_de_principal_com_sobre_no_nome_nao_duplica():
+    """#80-EN (0001484-16, 05/12/2026): principal renomeada "DIFERENÇA DE
+    ADICIONAL DE PERICULOSIDADE 30% SOBRE COMISSÕES" (Expresso adaptado de
+    ADICIONAL DE PERICULOSIDADE 30%). O prefixo do reflexo era cortado no
+    ÚLTIMO " SOBRE " → candidato sem sentido → reflexo deferido como Manual;
+    o #80-BK depois ativou o checkbox (rótulo já renomeado) e o Manual foi
+    criado ASSIM MESMO → Férias/13º/Aviso sobre a diferença ×2 no PJC."""
+    src = PLAYWRIGHT_V2
+    i = src.find("def _configurar_reflexo")
+    corpo = src[i:i + 9000]
+    assert "#80-EN" in corpo and '_AU.endswith(_suf)' in corpo, (
+        "REGRESSÃO #80-EN: prefixo do reflexo voltou a ser cortado só no último ' SOBRE '")
+    assert "_reflexos_checkbox_ativos" in src[src.find("def _verificar_reflexos_pos_save"):], (
+        "REGRESSÃO #80-EN: #80-BK deixou de registrar os reflexos ativos por checkbox")
+    j = src.find("criando {len(_manuais_deferidos)}")
+    assert "_reflexos_checkbox_ativos" in src[j - 2500:j], (
+        "REGRESSÃO #80-EN: Manual deferido volta a recriar reflexo já ativo (duplica)")
+
+    # o prefixo correto reconstrói o rótulo do painel (nome ORIGINAL do Expresso)
+    alvo = "FÉRIAS + 1/3 SOBRE DIFERENÇA DE ADICIONAL DE PERICULOSIDADE 30% SOBRE COMISSÕES"
+    nome = "DIFERENÇA DE ADICIONAL DE PERICULOSIDADE 30% SOBRE COMISSÕES"
+    suf = f" SOBRE {nome.upper()}"
+    assert alvo.upper().endswith(suf)
+    assert alvo[: len(alvo) - len(suf)] + " SOBRE ADICIONAL DE PERICULOSIDADE 30%" == \
+        "FÉRIAS + 1/3 SOBRE ADICIONAL DE PERICULOSIDADE 30%"

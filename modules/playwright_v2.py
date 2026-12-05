@@ -8537,6 +8537,22 @@ class PlaywrightAutomatorV2:
             # re-ancorada. Cada Manual navega p/ o form do reflexo (Incluir),
             # mas isso não afeta mais o principal (já está pronto). Gate de
             # servidor ocioso + garantir listagem antes.
+            # #80-EN (0001484-16): reflexo deferido como Manual por "sem
+            # checkbox" que o #80-BK ACABOU de ativar no painel (o rótulo muda
+            # p/ o nome renomeado após o save) NÃO é recriado como Manual —
+            # senão sai DUPLICADO no PJC (dupla contagem de valor).
+            _ja_cb = getattr(self, "_reflexos_checkbox_ativos", set())
+            if _manuais_deferidos and _ja_cb:
+                _antes = len(_manuais_deferidos)
+                _manuais_deferidos = [
+                    _rm for _rm in _manuais_deferidos
+                    if (v.nome_pjecalc, (getattr(_rm, "nome", "") or
+                        getattr(_rm, "expresso_reflex_alvo", "") or "").strip()) not in _ja_cb
+                    or getattr(_rm, "estrategia_reflexa", None) == EstrategiaReflexa.MANUAL]
+                if len(_manuais_deferidos) < _antes:
+                    self.log(f"    ↷ #80-EN {_antes - len(_manuais_deferidos)} reflexo(s) de "
+                             f"{v.nome_pjecalc} já ATIVOS via checkbox (#80-BK) — "
+                             f"NÃO recriados como Manual (evita duplicar)")
             if _manuais_deferidos:
                 self.log(
                     f"    ↪ #80-J criando {len(_manuais_deferidos)} reflexo(s) "
@@ -10014,15 +10030,29 @@ class PlaywrightAutomatorV2:
         # "{tipo do reflexo} SOBRE {expresso_alvo}" E "...SOBRE {nome_pjecalc}".
         alvo_cands = [alvo]
         if " SOBRE " in alvo.upper():
-            _pref = alvo[: alvo.upper().rindex(" SOBRE ")]
-            for _y in (
-                getattr(verba_principal, "expresso_alvo", None),
-                verba_principal.nome_pjecalc,
-            ):
-                if _y:
-                    _c = f"{_pref} SOBRE {_y}"
-                    if _c not in alvo_cands:
-                        alvo_cands.append(_c)
+            # #80-EN (0001484-16): o NOME da principal pode conter " SOBRE "
+            # ("DIFERENÇA DE ADICIONAL DE PERICULOSIDADE 30% SOBRE COMISSÕES")
+            # — cortar no ÚLTIMO " SOBRE " gerava candidato sem sentido e o
+            # reflexo caía no Manual (duplicado depois pelo #80-BK). Prefixo =
+            # alvo sem o sufixo " SOBRE <nome da principal>"; rindex/index
+            # ficam como fallback.
+            _AU = alvo.upper()
+            _prefs = []
+            for _nm in (verba_principal.nome_pjecalc,
+                        getattr(verba_principal, "expresso_alvo", None)):
+                _suf = f" SOBRE {(_nm or '').upper()}"
+                if _nm and _AU.endswith(_suf):
+                    _prefs.append(alvo[: len(alvo) - len(_suf)])
+            _prefs += [alvo[: _AU.index(" SOBRE ")], alvo[: _AU.rindex(" SOBRE ")]]
+            for _pref in dict.fromkeys(_prefs):
+                for _y in (
+                    getattr(verba_principal, "expresso_alvo", None),
+                    verba_principal.nome_pjecalc,
+                ):
+                    if _y:
+                        _c = f"{_pref} SOBRE {_y}"
+                        if _c not in alvo_cands:
+                            alvo_cands.append(_c)
         # #80-AJ (RODRIGO 0000905-05): a IA às vezes qualifica o alvo com
         # "(COMISSIONISTA)" etc. — "REPOUSO SEMANAL REMUNERADO (COMISSIONISTA)
         # SOBRE HORAS EXTRAS 50%" — mas o rótulo do checkbox no painel NÃO tem
@@ -10582,11 +10612,13 @@ class PlaywrightAutomatorV2:
                     return False
 
                 faltantes = []
+                _presentes = []
                 for nome in alvos:
                     t_alvo = _toks(nome)
                     linha = next((l for l in linhas if t_alvo <= _toks(l.get("txt", ""))), None)
                     if linha is None:
                         continue  # sem checkbox (reflexo via Manual) — fora do escopo
+                    _presentes.append(nome)
                     if _h2_toks is not None:
                         ativo_gt = _ativo_no_h2(t_alvo)
                     else:
@@ -10595,6 +10627,11 @@ class PlaywrightAutomatorV2:
                         faltantes.append((nome, linha["id"]))
                 if not faltantes:
                     self.log(f"    ✓ #80-BK reflexos de '{v.nome_pjecalc}' VERIFICADOS no bean pós-save")
+                    # #80-EN: o Manual deferido não pode recriar estes.
+                    if not hasattr(self, "_reflexos_checkbox_ativos"):
+                        self._reflexos_checkbox_ativos = set()
+                    self._reflexos_checkbox_ativos.update(
+                        (v.nome_pjecalc, n) for n in _presentes)
                     return
                 if rodada == 3:
                     self.log(
@@ -16688,20 +16725,33 @@ class PlaywrightAutomatorV2:
                 # a data declarada pela IA diverge da apurada pelo PJE-Calc
                 # (0000772-26: declarado 01/05/2026, apurado 08/06/2026) —
                 # 45 dias não alcança o PA vizinho, que dista um ano.
+                # #80-EM: casa também pelo INÍCIO do PA (derivado da admissão,
+                # não se desloca). O FIM do PA proporcional é estendido pela
+                # projeção do aviso (0001484-16: declarado 03/12/2026, apurado
+                # 01/02/2027 = 60 dias) e o gate acusava a ocorrência DEFERIDA.
                 _pa_decl = []
                 for _pa in pas:
                     if str(getattr(_pa, "situacao", "") or "").upper() == "GOZADAS":
                         continue
                     _pf = getattr(_pa, "periodo_aquisitivo_fim", None)
-                    if _pf:
-                        try:
-                            _pa_decl.append(_dtm.datetime.strptime(_pf, "%d/%m/%Y"))
-                        except Exception:
-                            pass
+                    _pi_d = getattr(_pa, "periodo_aquisitivo_inicio", None)
+                    try:
+                        _f = _dtm.datetime.strptime(_pf, "%d/%m/%Y") if _pf else None
+                    except Exception:
+                        _f = None
+                    try:
+                        _i = _dtm.datetime.strptime(_pi_d, "%d/%m/%Y") if _pi_d else None
+                    except Exception:
+                        _i = None
+                    if _f or _i:
+                        _pa_decl.append((_i, _f))
                 _fora_pa = None
                 if _pa_decl and all(o.get("pa_fim") for o in valoradas):
                     _casa = lambda o: any(
-                        abs((o["pa_fim"] - d).days) <= 45 for d in _pa_decl)
+                        (f is not None and abs((o["pa_fim"] - f).days) <= 45)
+                        or (i is not None and o.get("pa_ini") is not None
+                            and abs((o["pa_ini"] - i).days) <= 45)
+                        for (i, f) in _pa_decl)
                     _dentro = [o for o in valoradas if _casa(o)]
                     # se NADA casou, a declaração não corresponde ao apurado —
                     # reportar como inconclusivo em vez de acusar tudo
