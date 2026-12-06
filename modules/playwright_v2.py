@@ -80,6 +80,13 @@ def _split_cnj(numero_processo: str) -> dict:
 # ─── Classe principal ──────────────────────────────────────────────────────
 
 
+class FeriasPaginaMortaError(RuntimeError):
+    """#80-ES (0001484-16, 06/12/2026): a página Férias virou "Erro Interno"
+    no meio da edição (A4J da situação → 500 "row is unavailable"). A fase
+    seguia editando uma página sem campos e não salvava nada. Agora a edição
+    é interrompida e `_ferias_com_recuperacao` reabre a aba e refaz."""
+
+
 class ParametrosVerbaAbortadosError(RuntimeError):
     """#80-BY (MARCELA 0000852-87, 23/07/2026) — NÃO REVERTER PARA `return`.
 
@@ -355,7 +362,7 @@ class PlaywrightAutomatorV2:
         # Recentes APÓS verbas para restaurar conv estável com tudo populado.
         # #80-DH: Faltas e Férias ANTES do Histórico/Verbas (manual §"Sequência")
         _run_fase("Fase 2a (Faltas)", self.fase_faltas, bool(self.previa.faltas))
-        _run_fase("Fase 2b (Férias)", self.fase_ferias,
+        _run_fase("Fase 2b (Férias)", self._ferias_com_recuperacao,
                   bool(self.previa.ferias.periodos))
         _run_fase("Fase 3 (Histórico)", self.fase_historico_salarial)
         # CARTÃO DE PONTO ANTES DE VERBAS (reordenação 18/05/2026):
@@ -13158,6 +13165,32 @@ class PlaywrightAutomatorV2:
                     out.append(t)
         return out
 
+    def _ferias_com_recuperacao(self) -> None:
+        """#80-ES — NÃO REVERTER. Refaz a fase de Férias (até 3×) quando a
+        página morre no meio da edição; `fase_ferias` reabre a aba por clique
+        no sidebar a cada chamada e é idempotente. Esgotadas as tentativas,
+        vira pendência (mesmo canal do #80-EL), nunca silêncio."""
+        for _t in range(1, 4):
+            try:
+                self.fase_ferias()
+                return
+            except FeriasPaginaMortaError as e:
+                self.log(f"  🛑 #80-ES página Férias morreu durante a edição "
+                         f"(tentativa {_t}/3): {e}")
+                if _t == 3:
+                    break
+                self._aguardar_servidor_ocioso("#80-ES Férias")
+                try:
+                    self._fechar_e_reabrir_calculo("#80-ES Férias morta")
+                except Exception as _e:
+                    self.log(f"      ⚠ F+R: {str(_e)[:100]}")
+        self.log("  🛑 #80-ES aba Férias NÃO salva após 3 tentativas — situações/gozos "
+                 "da prévia NÃO chegaram ao PJE-Calc (a aba fica com a sugestão default)")
+        if not hasattr(self, "_pendencias_ferias_save"):
+            self._pendencias_ferias_save = []
+        self._pendencias_ferias_save.append("página Férias com erro interno durante a edição")
+        self.log("Fase 2b concluída")
+
     def fase_ferias(self) -> None:
         """Férias — tabela auto-gerada pelo PJE-Calc a partir de admissão/desligamento.
 
@@ -13276,7 +13309,14 @@ class PlaywrightAutomatorV2:
         # forçar o sistema a gerar as linhas auto-populadas a partir de
         # admissão/desligamento. Sem isso, a tabela pode vir vazia quando
         # esta fase roda antes da Fase 4 (Verbas).
-        regerou = self._page.evaluate(
+        # #80-ES: o botão tem `confirma(MSG0034)` no onclick — o click só abre
+        # o jConfirm (`#popup_ok`); sem confirmar, nada é regerado e o overlay
+        # fica aberto sobre a página. Com a tabela JÁ populada o Regerar é
+        # dispensado; com ela vazia, clica e CONFIRMA.
+        _tabela_populada = self._page.locator("select[id$=':situacao']").count() > 0
+        if _tabela_populada:
+            self.log("  ℹ Tabela de férias já populada — 'Regerar Férias' dispensado")
+        regerou = None if _tabela_populada else self._page.evaluate(
             """() => {
                 const norm = s => (s||'').trim().toUpperCase();
                 // Tentar por sufixo de id primeiro
@@ -13296,9 +13336,15 @@ class PlaywrightAutomatorV2:
         )
         if regerou:
             self.log(f"  ✓ Regerar Férias acionado: {regerou}")
+            try:
+                self._page.wait_for_selector("#popup_ok", state="visible", timeout=4000)
+                self._page.locator("#popup_ok").first.click(timeout=3000)
+                self.log("  ✓ Regerar Férias confirmado (jConfirm OK)")
+            except Exception:
+                self.log("  ℹ jConfirm do Regerar Férias não apareceu — seguindo")
             self._aguardar_ajax(8000)
             self._page.wait_for_timeout(2000)
-        else:
+        elif not _tabela_populada:
             self.log("  ℹ Botão 'Regerar Férias' não encontrado — prosseguindo com diagnóstico DOM")
 
         # Diagnóstico DOM: descobrir id real das linhas auto-geradas
@@ -13548,8 +13594,25 @@ class PlaywrightAutomatorV2:
                 for _rp in row_prefix_candidates:
                     for _suf in ("situacaoFerias", "situacao", "tipoSituacao"):
                         _full_sit = _rp + _suf
-                        if self._page.locator(f"select[id$='{_full_sit}']").count() > 0:
-                            self._selecionar(_full_sit, p.situacao, obrigatorio=False)
+                        _loc_sit = self._page.locator(f"select[id$='{_full_sit}']")
+                        if _loc_sit.count() > 0:
+                            # #80-ES: cada troca dispara um A4J (`mudarSituacao`).
+                            # Trocar o que já está certo só multiplica POSTs —
+                            # 5 em 1s derrubaram a página (500 "row is
+                            # unavailable"). Só troca se difere e ESPERA a
+                            # resposta antes da próxima linha.
+                            if str(_loc_sit.first.input_value()) == str(p.situacao):
+                                self.log(f"  ✓ {_full_sit} já = {p.situacao}")
+                            else:
+                                try:
+                                    with self._page.expect_response(
+                                            lambda r: "ferias.jsf" in r.url
+                                            and r.request.method == "POST", timeout=10000):
+                                        self._selecionar(_full_sit, p.situacao, obrigatorio=False)
+                                except FeriasPaginaMortaError:
+                                    raise
+                                except Exception:
+                                    pass  # sem resposta em 10s: o networkidle abaixo cobre
                             _sit_ok = True
                             break
                         if self._page.locator(f"input[type='radio'][id*='{_full_sit}']").count() > 0:
@@ -13564,6 +13627,11 @@ class PlaywrightAutomatorV2:
                 self.log(f"    ⚠ situacao período {i+1}: {e}")
 
             self._aguardar_ajax(2000)
+            # #80-ES: a página tinha linhas e não tem mais = "Erro Interno"
+            # (o A4J devolveu 500). Não adianta seguir editando.
+            if n_linhas > 0 and self._page.locator("select[id$=':situacao']").count() == 0:
+                raise FeriasPaginaMortaError(
+                    f"sem campos após a situação do período {i+1} — {self._page.url[-60:]}")
 
             # Dobra (checkbox)
             try:

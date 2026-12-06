@@ -402,6 +402,29 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Regra obrigatória — Página Férias morta no meio da edição refaz a fase (#80-ES) — NÃO REVERTER
+
+> **0001484-16 (06/12/2026, teste do conector):** o bot re-selecionava a
+> situação de TODAS as linhas, inclusive as que já estavam certas; cada troca
+> dispara o A4J `mudarSituacao`. Access log: 5 POSTs em `ferias.jsf` no mesmo
+> segundo, o 5º com **500** — `IllegalArgumentException: row is unavailable`
+> (`SetDataModel`, "Error Rendering View ferias.xhtml"). A página virou erro
+> interno e a fase seguiu: "situacao … campo não localizado" ×5, "#80-EL gozo
+> NÃO fixou (DOM None)", "#80-CV botão Salvar não encontrado". A aba ficou com
+> a sugestão default e a verba gerou a ocorrência do PA 2024/25 (gozo default
+> 02/05/2026), que o #80-CX não conseguiu zerar. A mesma prévia tinha rodado
+> sem erro na véspera — é intermitente.
+>
+> **Fix:** a situação só é trocada quando difere da tela, e o bot espera a
+> resposta do POST antes da linha seguinte; se a página perde os campos,
+> `FeriasPaginaMortaError` → `_ferias_com_recuperacao` faz F+R e refaz a fase
+> (×3) → pendência `ferias_save_recusado`. O "Regerar Férias" tem
+> `confirma()` no onclick: o click só abria o jConfirm (`#popup_ok`), nunca
+> confirmado — agora é dispensado com a tabela populada e confirmado quando
+> ela vem vazia. Protegido por `test_inv184`.
+
+---
+
 ## Regra obrigatória — Confirmação e execução normalizam COM o texto da sentença (#80-ER) — NÃO REVERTER
 
 > **06/12/2026 (0001484-16, teste do conector):** a prévia nasce na Etapa 2 com

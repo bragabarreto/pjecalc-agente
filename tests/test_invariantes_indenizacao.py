@@ -6425,3 +6425,47 @@ def test_inv183_desmarcar_cs_historico_default_verificado():
     assert "_aguardar_servidor_ocioso" in corpo
     assert "_pendencias_historico_default" in corpo
     assert 'res["historico_default_com_cs"]' in src
+
+
+def test_inv184_ferias_pagina_morta_refaz_a_fase():
+    """#80-ES (0001484-16, 06/12/2026): o A4J da situação devolveu 500 ("row
+    is unavailable") na 5ª linha — 5 POSTs em 1s, todos de linhas que JÁ
+    estavam em GOZADAS. A fase seguiu editando a página de erro ("campo não
+    localizado" ×5, gozo "não fixou", "botão Salvar não encontrado") e a aba
+    ficou com a sugestão default. Além disso o 'Regerar Férias' só abria o
+    jConfirm, nunca confirmado."""
+    src = PLAYWRIGHT_V2
+    ini = src.find("def fase_ferias")
+    corpo = src[ini:ini + 45000]
+    assert "já = {p.situacao}" in corpo and "expect_response(" in corpo, (
+        "REGRESSÃO #80-ES: situação voltou a ser re-selecionada sem necessidade / sem esperar o A4J")
+    assert "raise FeriasPaginaMortaError(" in corpo, (
+        "REGRESSÃO #80-ES: página morta no meio da edição voltou a ser ignorada")
+    assert "_tabela_populada" in corpo and "#popup_ok" in corpo, (
+        "REGRESSÃO #80-ES: Regerar Férias sem confirmar o jConfirm / com a tabela já populada")
+    assert "self._ferias_com_recuperacao," in src, (
+        "REGRESSÃO #80-ES: a fase voltou a ser chamada sem a recuperação")
+
+    pytest.importorskip("pydantic")
+    pw = pytest.importorskip("modules.playwright_v2")
+    Bot = pw.PlaywrightAutomatorV2
+
+    class Stub:
+        def __init__(self, falhas):
+            self.falhas, self.chamadas, self.reaberturas, self.logs = falhas, 0, 0, []
+        log = lambda self, m: self.logs.append(m)
+        _aguardar_servidor_ocioso = lambda self, *a, **k: None
+        def _fechar_e_reabrir_calculo(self, *a, **k):
+            self.reaberturas += 1
+        def fase_ferias(self):
+            self.chamadas += 1
+            if self.chamadas <= self.falhas:
+                raise pw.FeriasPaginaMortaError("sem campos")
+
+    ok = Stub(falhas=1)
+    Bot._ferias_com_recuperacao(ok)
+    assert ok.chamadas == 2 and ok.reaberturas == 1 and not hasattr(ok, "_pendencias_ferias_save")
+    ruim = Stub(falhas=9)
+    Bot._ferias_com_recuperacao(ruim)
+    assert ruim.chamadas == 3 and ruim._pendencias_ferias_save, (
+        "REGRESSÃO #80-ES: esgotadas as tentativas, tem de virar pendência")
