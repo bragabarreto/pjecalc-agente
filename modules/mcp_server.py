@@ -313,7 +313,15 @@ async def token(request: Request):
 
 _INSTRUCOES = """Conector do Agente PJE-Calc: liquidação de sentenças trabalhistas até o arquivo .PJC do PJE-Calc.
 
-Fluxo (sempre nesta ordem):
+Há DOIS modos de extração. Use o modo B (o app extrai) por padrão; use o modo A (você extrai) quando o usuário pedir, ou quando a sentença já estiver na conversa e ele quiser que você mesmo monte o cálculo.
+
+MODO A — você extrai:
+A1. pjecalc_guia → índice dos temas e o fluxo. Leia o tema "geral" e TODOS os temas das seções que o caso tiver com pjecalc_regras, e o tema "aprendizado" passando as verbas do caso.
+A2. Apresente ao usuário o resumo de validação (formato dado no guia) e espere a aprovação dele.
+A3. Monte o JSON e chame pjecalc_validar; corrija o que for apontado e repita até validar.
+A4. pjecalc_criar_previa → entregue o link da prévia. Daí em diante siga os passos 4 a 6 abaixo.
+
+MODO B — o app extrai (sempre nesta ordem):
 1. pjecalc_extrair_iniciar com o TEXTO INTEGRAL da sentença → devolve a sessão.
 2. pjecalc_extrair_estado até a fase "resumo_pronto" (a extração leva de 1 a 3 minutos; consulte no máximo a cada 20 segundos). Mostre o resumo INTEIRO ao usuário, sem resumir.
 3. Se o usuário apontar erro, pjecalc_extrair_corrigir com as palavras dele; volte ao passo 2. Quando ele aprovar, pjecalc_extrair_confirmar.
@@ -347,6 +355,28 @@ FERRAMENTAS = [
     _ferramenta("pjecalc_extrair_confirmar",
                 "O usuário aprovou o resumo: gera a prévia do cálculo (1 a 3 minutos).",
                 _SESSAO, ["sessao"]),
+    _ferramenta("pjecalc_guia",
+                "Modo A (você extrai): índice dos temas das regras de montagem do cálculo e o "
+                "fluxo a seguir. Chame antes de montar qualquer JSON.",
+                {}, []),
+    _ferramenta("pjecalc_regras",
+                "Modo A: texto integral das regras de um tema do guia. O tema 'aprendizado' "
+                "devolve as correções aprendidas com calculistas para as verbas do caso.",
+                {"tema": {"type": "string", "description": "Id do tema, como listado em pjecalc_guia"},
+                 "verbas_do_caso": {"type": "string", "description": "Só para o tema 'aprendizado': nomes das verbas e pontos do caso (ou o resumo de validação)"}},
+                ["tema"]),
+    _ferramenta("pjecalc_validar",
+                "Modo A: confere o JSON do cálculo sem gravar nada. Devolve os erros em "
+                "linguagem natural ou confirma que está válido. Pode ser chamada quantas vezes for preciso.",
+                {"dados": {"type": "object", "description": "JSON completo do cálculo, conforme o guia"},
+                 "texto_sentenca": {"type": "string", "description": "Texto da sentença (melhora a conferência; opcional)"}},
+                ["dados"]),
+    _ferramenta("pjecalc_criar_previa",
+                "Modo A: grava a prévia do cálculo a partir do JSON validado e devolve o link "
+                "para o usuário revisar e confirmar no site.",
+                {"dados": {"type": "object", "description": "JSON completo do cálculo, já validado"},
+                 "texto_sentenca": {"type": "string", "description": "Texto da sentença (opcional)"}},
+                ["dados"]),
     _ferramenta("pjecalc_executar",
                 "Coloca na fila a automação do PJE-Calc. Só funciona depois que o usuário "
                 "confirmou a prévia no site. Use reexecutar=true apenas a pedido expresso do usuário.",
@@ -468,6 +498,95 @@ def _t_extrair_confirmar(args: dict, base: str) -> str:
     return "Resumo confirmado. A prévia está sendo gerada — consulte pjecalc_extrair_estado em 20 segundos."
 
 
+# ── modo A: a IA do usuário extrai ───────────────────────────────────────────
+
+def _t_guia(args: dict, base: str) -> str:
+    from modules import guia_temas as G
+    from modules.extraction_v2 import _FLUXO_2_ETAPAS
+    linhas = [f"- {i['tema']} — {i['titulo']} (~{i['caracteres'] // 4} tokens)" for i in G.indice()]
+    return (
+        "GUIA DE MONTAGEM DO CÁLCULO — leia os temas com pjecalc_regras(tema).\n\n"
+        "Obrigatórios em todo cálculo: geral, processo, parametros, historico_salarial, "
+        "verbas, verbas_estrategia, verbas_incidencias, verbas_valor, "
+        "fgts_inss_ir_honorarios, checklist. Leia também reflexos, cartao_de_ponto, "
+        "faltas_ferias e opcionais quando o caso tiver essas matérias. Por fim, "
+        "pjecalc_regras(tema='aprendizado', verbas_do_caso=...) traz as correções que "
+        "calculistas já fizeram em casos com as mesmas verbas.\n\n"
+        "TEMAS\n" + "\n".join(linhas) + "\n- aprendizado — Correções aprendidas para as verbas do caso\n\n"
+        "Não monte o JSON de memória: as regras mudam e só o texto dos temas vale.\n\n"
+        "Ao final da Etapa 2, em vez de responder com o JSON, chame pjecalc_validar e, "
+        "validado, pjecalc_criar_previa.\n\n" + _FLUXO_2_ETAPAS)
+
+
+def _t_regras(args: dict, base: str) -> str:
+    from modules import guia_temas as G
+    tema = str(args.get("tema") or "").strip().lower()
+    if tema == "aprendizado":
+        from modules.webapp_extracao import _bloco_aprendizado
+        ctx = str(args.get("verbas_do_caso") or "").strip()
+        if not ctx:
+            raise ErroFerramenta("Informe em verbas_do_caso as verbas e os pontos do caso.")
+        return (_bloco_aprendizado(ctx, registrar_aplicacao=True)
+                or "Não há correção aprendida para as verbas deste caso.")
+    texto = G.texto_do_tema(tema)
+    if texto is None:
+        raise ErroFerramenta("Tema inexistente. Temas: "
+                             + ", ".join(i["tema"] for i in G.indice()) + ", aprendizado.")
+    return texto
+
+
+def _normalizar_e_validar(args: dict):
+    """Mesmo caminho do site: normalizer → validação. Devolve a prévia ou
+    levanta ErroFerramenta com a explicação em linguagem natural."""
+    from modules.json_normalizer import normalize_v2_json
+    from modules.webapp_extracao import _explicacao_deterministica
+    from modules.webapp_v2 import PreviaCalculoV2
+    dados = args.get("dados")
+    if isinstance(dados, str):
+        try:
+            dados = json.loads(dados)
+        except json.JSONDecodeError as e:
+            raise ErroFerramenta(f"`dados` não é JSON válido: {e}")
+    if not isinstance(dados, dict):
+        raise ErroFerramenta("`dados` deve ser o objeto JSON do cálculo.")
+    sent = str(args.get("texto_sentenca") or "").strip() or None
+    try:
+        return PreviaCalculoV2.model_validate(normalize_v2_json(dados, sentenca_texto=sent))
+    except Exception as e:  # noqa: BLE001
+        raise ErroFerramenta(_explicacao_deterministica(e, dados))
+
+
+def _avisos(previa) -> str:
+    v = previa.meta.validacao
+    partes = [f"completude: {v.completude}"]
+    if v.campos_faltantes:
+        partes.append("Campos faltantes:\n" + "\n".join(f"- {c}" for c in v.campos_faltantes))
+    if v.avisos:
+        partes.append("Avisos:\n" + "\n".join(f"- {a}" for a in v.avisos))
+    return "\n".join(partes)
+
+
+def _t_validar(args: dict, base: str) -> str:
+    previa = _normalizar_e_validar(args)
+    return ("JSON válido — nada foi gravado.\n" + _avisos(previa)
+            + "\nQuando o usuário aprovar, chame pjecalc_criar_previa com o mesmo JSON.")
+
+
+def _t_criar_previa(args: dict, base: str) -> str:
+    from modules.acesso import registrar_dono, usuario_atual
+    from modules.webapp_v2 import _save_previa, registrar_calculo_db, salvar_previa_original
+    previa = _normalizar_e_validar(args)
+    sid = str(uuid.uuid4())
+    registrar_dono(sid, (usuario_atual() or {"id": 0})["id"])
+    dump = previa.model_dump()
+    _save_previa(sid, dump)
+    salvar_previa_original(sid, dump)
+    registrar_calculo_db(sid, dump, status="previa_gerada")
+    return (f"Prévia gravada. sessao: {sid}\n{_avisos(previa)}\n"
+            f"Revisão e confirmação NO SITE: {base}/previa/v2/{sid}\n"
+            "O usuário revisa os campos e clica em Confirmar. Só depois use pjecalc_executar.")
+
+
 def _previa(sid: str) -> dict | None:
     from modules.webapp_v2 import _load_previa
     return _load_previa(sid)
@@ -574,6 +693,10 @@ _EXEC = {
     "pjecalc_extrair_estado": _t_extrair_estado,
     "pjecalc_extrair_corrigir": _t_extrair_corrigir,
     "pjecalc_extrair_confirmar": _t_extrair_confirmar,
+    "pjecalc_guia": _t_guia,
+    "pjecalc_regras": _t_regras,
+    "pjecalc_validar": _t_validar,
+    "pjecalc_criar_previa": _t_criar_previa,
     "pjecalc_executar": _t_executar,
     "pjecalc_status": _t_status,
     "pjecalc_resultado": _t_resultado,

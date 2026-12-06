@@ -2,8 +2,9 @@
 
 > Status: **em execução** (06/12/2026). Fase 0 implementada localmente
 > (contas, liberação pelo administrador, dados por dono) em produção; fase 1
-> (fila única) em produção; fase 3 iniciada pelo modo B no endereço
-> provisório; fases 2 e 4 pendentes.
+> (fila única) em produção; fase 3 com o modo B em produção no endereço
+> provisório; fase 2 e modo A implementados localmente (ainda não
+> publicados); fase 4 pendente.
 > Origem: análise do conector Calc Machine Connect (Ensino Plus) e da API atual do app.
 
 ## Objetivo
@@ -144,6 +145,16 @@ Critério: `tests/test_reexecucao_exige_clique.py` e o cálculo de referência.
 **Pronto quando:** cada tema é servível isoladamente e o prompt em uso é
 idêntico ao de antes.
 
+**Como ficou (06/12/2026):** `modules/guia_temas.py` corta o prompt nos
+títulos `# ` e, dentro da seção 4 (verbas), nos `## `. São 14 temas: geral,
+processo, parametros, historico_salarial, verbas, verbas_estrategia,
+verbas_incidencias, verbas_valor, reflexos, cartao_de_ponto, faltas_ferias,
+fgts_inss_ir_honorarios, opcionais, checklist. `tests/test_guia_temas.py`
+prova que a concatenação é o prompt original, caractere a caractere. Um
+título novo no prompt, sem entrada no mapa, fica no tema anterior (nada se
+perde). O maior tema
+(`verbas_valor`) tem ~33 mil caracteres.
+
 ## Fase 3 — Servidor MCP (dois modos de extração)
 
 Sub-aplicação do mesmo FastAPI, registrada só com `MCP_ENABLED`.
@@ -203,8 +214,16 @@ Depende da fase 2. Não gera custo de API para o app.
 | `pjecalc_validar(dados)` | Normaliza e valida; erros em linguagem natural | `normalize_v2_json` + `_explicacao_deterministica` |
 | `pjecalc_criar_previa(dados)` | Grava a prévia e devolve o link | `/processar/v2` |
 
-As regras aprendidas (Planos 2 e 3) são acrescentadas ao texto de
-`pjecalc_regras`, lendo o mesmo `_bloco_aprendizado` que a Etapa 2 já usa.
+As regras aprendidas são um tema à parte: `pjecalc_regras(tema="aprendizado",
+verbas_do_caso=...)` devolve o mesmo `_bloco_aprendizado` que a extração do
+app usa, selecionado pelas verbas do caso.
+
+**Como ficou (06/12/2026, ainda não publicado):** as quatro ferramentas estão
+em `modules/mcp_server.py`. `pjecalc_guia` devolve o índice de temas e o fluxo
+de duas etapas; `pjecalc_validar` nada grava; `pjecalc_criar_previa` valida de
+novo, grava a prévia com dono e a cópia original (para o aprendizado da
+revisão) e devolve o link — a confirmação continua sendo do usuário, no site.
+Sem custo de API para o app. Não testado com um assistente real.
 
 ### Skill
 

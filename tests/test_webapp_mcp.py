@@ -215,3 +215,67 @@ def test_conector_desligado_por_padrao():
     src = open("webapp.py", encoding="utf-8").read()
     assert 'os.environ.get("MCP_ENABLED", "")' in src
     assert "from modules.mcp_server import router_mcp" in src
+
+
+# ── modo A: a IA do usuário extrai (fase 2 + ferramentas) ────────────────────
+
+def test_modo_a_guia_e_regras_vem_do_prompt(amb, monkeypatch):
+    A, D, M, WE, app, _ = amb
+    from modules.extraction_v2 import SYSTEM_PROMPT_V2
+    nav = _cli(app); nav.post("/login", data={"senha": SENHA})
+    ia, _, _, tk = _autorizar(app, nav)
+    t = tk["access_token"]
+    guia, erro = _chamar(ia, t, "pjecalc_guia")
+    assert not erro and "verbas_valor" in guia and "ETAPA 1" in guia
+    txt, erro = _chamar(ia, t, "pjecalc_regras", tema="verbas_valor")
+    assert not erro and txt in SYSTEM_PROMPT_V2 and "SALDO DE SALÁRIO" in txt
+    assert _chamar(ia, t, "pjecalc_regras", tema="nao_existe")[1]
+    # aprendizado: mesmo bloco que a extração do app usa, selecionado pelo caso
+    vistos = []
+    monkeypatch.setattr(WE, "_bloco_aprendizado",
+                        lambda ctx=None, registrar_aplicacao=True: vistos.append(ctx) or "REGRA-APRENDIDA")
+    txt, erro = _chamar(ia, t, "pjecalc_regras", tema="aprendizado", verbas_do_caso="horas extras 50%")
+    assert not erro and txt == "REGRA-APRENDIDA" and vistos == ["horas extras 50%"]
+    assert _chamar(ia, t, "pjecalc_regras", tema="aprendizado")[1]
+
+
+def test_modo_a_validar_explica_o_erro_e_nao_grava(amb):
+    A, D, M, WE, app, _ = amb
+    nav = _cli(app); nav.post("/login", data={"senha": SENHA})
+    ia, _, _, tk = _autorizar(app, nav)
+    ruim = {"processo": {}, "parametros_calculo": {}, "verbas_principais": [{
+        "id": "v01", "nome_sentenca": "horas extras", "nome_pjecalc": "HORAS EXTRAS 50%",
+        "estrategia_preenchimento": "expresso_direto", "parametros": {}}]}
+    txt, erro = _chamar(ia, tk["access_token"], "pjecalc_validar", dados=ruim)
+    assert erro and "Dados do processo" in txt and "obrigatória ausente" in txt
+    assert "pydantic" not in txt.lower() and "Traceback" not in txt
+    txt, erro = _chamar(ia, tk["access_token"], "pjecalc_criar_previa", dados=ruim)
+    assert erro
+    db = D.SessionLocal()
+    assert db.query(D.SessaoDono).count() == 0      # nada foi criado
+    db.close()
+
+
+def test_modo_a_criar_previa_grava_com_dono_e_devolve_o_link(amb, monkeypatch):
+    A, D, M, WE, app, _ = amb
+    import types
+    import modules.webapp_v2 as W2
+    nav = _cli(app); nav.post("/login", data={"senha": SENHA})
+    ia, _, _, tk = _autorizar(app, nav)
+    previa = types.SimpleNamespace(
+        meta=types.SimpleNamespace(validacao=types.SimpleNamespace(
+            completude="OK", campos_faltantes=[], avisos=["conferir período"])),
+        model_dump=lambda: {"processo": {"numero_processo": "0000001-00.2026.5.07.0003"}})
+    monkeypatch.setattr(M, "_normalizar_e_validar", lambda args: previa)
+    gravados = []
+    monkeypatch.setattr(W2, "_save_previa", lambda sid, d: gravados.append(("previa", sid)))
+    monkeypatch.setattr(W2, "salvar_previa_original", lambda sid, d: gravados.append(("original", sid)))
+    monkeypatch.setattr(W2, "registrar_calculo_db",
+                        lambda sid, d, status="x": gravados.append((status, sid)))
+    txt, erro = _chamar(ia, tk["access_token"], "pjecalc_validar", dados={})
+    assert not erro and "nada foi gravado" in txt and gravados == []
+    txt, erro = _chamar(ia, tk["access_token"], "pjecalc_criar_previa", dados={})
+    assert not erro and "conferir período" in txt
+    sid = gravados[0][1]
+    assert [g[0] for g in gravados] == ["previa", "original", "previa_gerada"]
+    assert f"https://calc.example/previa/v2/{sid}" in txt and A.dono_da_sessao(sid) == 0
