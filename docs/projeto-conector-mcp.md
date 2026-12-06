@@ -1,6 +1,7 @@
 # Projeto: conector MCP do pjecalc-agente
 
-> Status: **proposta em revisão** (06/12/2026). Nada implementado.
+> Status: **em execução** (06/12/2026). Fase 0 implementada localmente
+> (contas, liberação pelo administrador, dados por dono); fases 1 a 4 pendentes.
 > Origem: análise do conector Calc Machine Connect (Ensino Plus) e da API atual do app.
 
 ## Objetivo
@@ -55,7 +56,10 @@ prévia↔PJC com guardas pós-PJC, e aprendizado pelo PJC definitivo (Plano 3).
 
 ## Situação atual do app (06/12/2026)
 
-- Sem autenticação; porta 8000 em IP puro e porta 9257 (PJE-Calc) publicada.
+- Senha única para todo o app desde 30/10/2026 (`modules/acesso.py`); HTTPS
+  pelo Caddy em endereço provisório (`<IP>.sslip.io`) e um túnel Cloudflare
+  avulso. O firewall da VM abre 80, 443 e 8000 (a 9257 do PJE-Calc não está
+  aberta para fora). Falta: domínio próprio e fechar a 8000.
 - Automação nasce na requisição SSE; runners e cache de prévias em memória.
 - Uma instância de PJE-Calc/H2 numa VM de 5,5 GB: um cálculo por vez.
 - Prévias, PJCs e logs em diretórios globais por `sessao_id`, sem dono.
@@ -81,6 +85,23 @@ prévia↔PJC com guardas pós-PJC, e aprendizado pelo PJC definitivo (Plano 3).
 
 **Pronto quando:** duas contas fazem cálculos pelo site e nenhuma vê os dados
 da outra; nada responde sem login; o cálculo de referência sai igual.
+
+**Como ficou (06/12/2026):**
+
+- A senha atual virou a **conta principal** (administrador, id 0) e continua
+  funcionando sem mudança: no login, o campo de e-mail fica em branco.
+- Contas novas: `/cadastro` → pendente → liberação em `/admin/usuarios`
+  (liberar, bloquear, tornar administrador). Tabela `usuarios`.
+- Dono de cada sessão na tabela `sessao_dono`. Tudo o que existia é atribuído à
+  conta principal na primeira subida. Sessão nova fica com quem a abre primeiro.
+- Isolamento em dois pontos centrais, sem tocar nas rotas: o middleware barra
+  qualquer endereço com sessão alheia (404) e as rotas de diagnóstico e de
+  aprendizado para quem não é administrador (403); um filtro global do ORM
+  esconde os `Calculo` alheios em toda consulta. Administrador vê tudo.
+- Não coberto: rota que receba a sessão no corpo ou na query (não no
+  endereço), e arquivos servidos por número de processo — conferir caso a caso
+  antes de abrir o app a terceiros.
+- Testes: `tests/test_contas.py`.
 
 ## Fase 1 — Fila única de execução
 

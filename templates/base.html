@@ -73,7 +73,9 @@
     <div class="nav-links">
       <a href="/">Processos</a>
       <a href="/novo">Novo Cálculo</a>
+      {% if conta_admin %}<a href="/admin/usuarios">Contas{% if contas_pendentes %} ({{ contas_pendentes }} a liberar){% endif %}</a>{% endif %}
       <a href="/senha">Alterar senha</a>
+      <a href="/logout">Sair{% if conta and conta.id %} ({{ conta.nome }}){% endif %}</a>
     </div>
   </nav>
   <div class="container">

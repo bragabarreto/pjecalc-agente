@@ -333,6 +333,28 @@ def _startup_criar_tabelas():
         logger.info("Tabelas do banco criadas/verificadas com sucesso")
     except Exception as e:
         logger.error(f"Falha ao criar tabelas: {e} — app continuará, mas DB pode falhar")
+    try:
+        from modules.acesso import migrar_donos_iniciais
+        migrar_donos_iniciais()
+    except Exception as e:
+        logger.error(f"Falha ao atribuir donos às sessões anteriores: {e}")
+
+
+def _processos_visiveis(processos: list) -> list:
+    """Conta comum: o filtro global já esconde os cálculos alheios; aqui saem
+    da lista os processos que ficaram sem nenhum cálculo visível."""
+    from modules.acesso import eh_admin
+    if eh_admin():
+        return processos
+    return [p for p in processos if p.calculos]
+
+
+def _contexto_conta() -> dict:
+    from modules.acesso import ADMIN_PRINCIPAL, contas_pendentes, eh_admin, usuario_atual
+    u = usuario_atual() or ADMIN_PRINCIPAL
+    adm = eh_admin()
+    return {"conta": u, "conta_admin": adm,
+            "contas_pendentes": contas_pendentes() if adm else 0}
 
 
 # ── Rotas principais ──────────────────────────────────────────────────────────
@@ -348,7 +370,7 @@ async def pagina_inicial(request: Request, db: Session = Depends(get_db)):
     /previas-pendentes/{numero}.
     """
     repo = RepositorioCalculo(db)
-    processos_todos = repo.listar_processos(limit=100000)
+    processos_todos = _processos_visiveis(repo.listar_processos(limit=100000))
     processos = processos_todos[:10]
     n_antigos = max(0, len(processos_todos) - 10)
 
@@ -382,7 +404,9 @@ async def pagina_inicial(request: Request, db: Session = Depends(get_db)):
     conflitos_aprendizado: list = []
     try:
         from learning.pjc_conflito import listar_conflitos
-        conflitos_aprendizado = listar_conflitos()
+        from modules.acesso import eh_admin as _adm2
+        # o aprendizado é compartilhado; decidir contradições cabe ao administrador
+        conflitos_aprendizado = listar_conflitos() if _adm2() else []
     except Exception as _e:
         logger.warning("home: falha ao listar conflitos de aprendizado: %s", _e)
 
@@ -393,7 +417,8 @@ async def pagina_inicial(request: Request, db: Session = Depends(get_db)):
          "previas_pendentes": previas_pendentes,
          "previas_agrupadas": previas_agrupadas,
          "total_pendentes": len(previas_pendentes),
-         "conflitos_aprendizado": conflitos_aprendizado},
+         "conflitos_aprendizado": conflitos_aprendizado,
+         **_contexto_conta()},
     )
 
 
@@ -408,7 +433,7 @@ async def pagina_processos_antigos(request: Request, db: Session = Depends(get_d
     partial da home, incluindo Download .PJC, Ver Prévia, Histórico e o upload
     do PJC definitivo)."""
     repo = RepositorioCalculo(db)
-    todos = repo.listar_processos(limit=100000)
+    todos = _processos_visiveis(repo.listar_processos(limit=100000))
     antigos = todos[10:]
     grupos: list = []
     _idx: dict = {}
@@ -3080,7 +3105,7 @@ async def api_listar_processos(
 ):
     """API REST — lista processos com paginação."""
     repo = RepositorioCalculo(db)
-    processos = repo.listar_processos(limit=limit, offset=offset)
+    processos = _processos_visiveis(repo.listar_processos(limit=limit, offset=offset))
     return [
         {
             "numero": p.numero_processo,

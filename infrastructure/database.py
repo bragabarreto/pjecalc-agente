@@ -509,6 +509,63 @@ class EstrategiaParametrizacaoVerba(Base):
         )
 
 
+# ── Contas de usuário (fase 0 do projeto do conector MCP, 06/12/2026) ─────────
+
+class Usuario(Base):
+    """Conta de acesso. A conta PRINCIPAL (administrador original, id 0) não
+    vive aqui: continua em `acesso.json` (modules/acesso.py). Contas novas
+    nascem `pendente` e só entram depois de liberadas por um administrador."""
+    __tablename__ = "usuarios"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    login = Column(String(120), unique=True, nullable=False, index=True)  # e-mail, minúsculo
+    nome = Column(String(120), nullable=False)
+    sal = Column(String(64), nullable=False)
+    senha_hash = Column(String(128), nullable=False)
+    perfil = Column(String(20), default="usuario")    # usuario | admin
+    status = Column(String(20), default="pendente")   # pendente | ativo | bloqueado
+    criado_em = Column(DateTime, default=datetime.utcnow)
+    liberado_em = Column(DateTime)
+
+
+class SessaoDono(Base):
+    """Dono de cada sessão de cálculo/extração/prévia (usuario_id 0 = conta
+    principal). É por aqui que cada conta enxerga só o que é seu."""
+    __tablename__ = "sessao_dono"
+
+    sessao_id = Column(String(36), primary_key=True)
+    usuario_id = Column(Integer, nullable=False, index=True)
+    criado_em = Column(DateTime, default=datetime.utcnow)
+
+
+def _filtro_por_dono(execute_state):
+    """Conta comum só enxerga os próprios `Calculo` — em QUALQUER consulta do
+    ORM (listas, detalhe, relacionamentos). Administrador, tarefas em
+    background e chamadas internas (sem usuário no contexto) veem tudo."""
+    if not execute_state.is_select:
+        return
+    try:
+        from modules.acesso import usuario_atual
+        u = usuario_atual()
+    except Exception:
+        return
+    if u is None or u.get("perfil") == "admin":
+        return
+    from sqlalchemy import select
+    from sqlalchemy.orm import with_loader_criteria
+    proprias = select(SessaoDono.sessao_id).where(SessaoDono.usuario_id == u["id"])
+    execute_state.statement = execute_state.statement.options(
+        with_loader_criteria(Calculo, Calculo.sessao_id.in_(proprias),
+                             include_aliases=True))
+
+
+try:
+    from sqlalchemy import event as _event
+    _event.listen(SessionLocal, "do_orm_execute", _filtro_por_dono)
+except Exception:  # pragma: no cover
+    pass
+
+
 # ── Criar tabelas ─────────────────────────────────────────────────────────────
 
 def criar_tabelas() -> None:

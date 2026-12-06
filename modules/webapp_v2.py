@@ -208,6 +208,14 @@ def listar_previas_pendentes(sessao_ids_confirmados: set | None = None,
     """
     confirmados = sessao_ids_confirmados or set()
     pend: list[dict] = []
+    # conta comum só vê as próprias prévias (administrador vê todas)
+    minhas = None
+    try:
+        from modules.acesso import eh_admin, sessoes_do_usuario, usuario_atual
+        if not eh_admin():
+            minhas = sessoes_do_usuario(usuario_atual()["id"])
+    except Exception:
+        minhas = None
     try:
         arquivos = sorted(
             [p for p in _STORE_DIR.glob("*.json")
@@ -218,7 +226,7 @@ def listar_previas_pendentes(sessao_ids_confirmados: set | None = None,
         return []
     for p in arquivos:
         sid = p.stem
-        if sid in confirmados:
+        if sid in confirmados or (minhas is not None and sid not in minhas):
             continue
         try:
             d = json.loads(p.read_text(encoding="utf-8"))
