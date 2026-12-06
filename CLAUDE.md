@@ -402,6 +402,26 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Regra obrigatória — Confirmação e execução normalizam COM o texto da sentença (#80-ER) — NÃO REVERTER
+
+> **06/12/2026 (0001484-16, teste do conector):** a prévia nasce na Etapa 2 com
+> `normalize_v2_json(..., sentenca_texto=...)`, mas a confirmação
+> (`confirmar_previa`) e a execução (`executar_v2_como_generator`)
+> re-normalizavam SEM o texto. Tudo que o normalizer decide pela sentença
+> (FGTS do histórico #80-EI, Súmula 340 expressa #80-DR, marco prescricional
+> #80-EK, escopo do dispositivo #80-EJ) podia ser desfeito em silêncio — a
+> prévia mostrava FGTS no histórico COMISSÕES e o bot recebia `false`.
+> Violação direta da fidelidade prévia↔automação.
+>
+> **Fix:** `texto_sentenca_da_sessao(sessao_id)` em `modules/webapp_v2.py`
+> guarda o texto em `previa_v2/sentencas/<sessao>.txt` (a sessão de extração
+> expira em 7 dias) e é passado ao normalizer na confirmação, na execução e na
+> alteração pelo conector. Prévia vinda de JSON colado (`/processar/v2`) não tem
+> texto: comportamento anterior. Protegido por
+> `tests/test_webapp_mcp.py::test_confirmacao_e_execucao_normalizam_com_o_texto_da_sentenca`.
+
+---
+
 ## Regra obrigatória — Condenação SÓ de FGTS: `verbas_principais` VAZIA é válida (#80-DV)
 
 > **A prévia NÃO pode exigir "ao menos 1 verba principal".** A condenação pode

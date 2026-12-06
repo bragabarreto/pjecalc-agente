@@ -195,7 +195,7 @@ border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.1);width:400px">
 <p><strong>{cliente}</strong> quer usar o Agente PJE-Calc em nome da conta
 <strong>{conta}</strong>.</p>
 <p style="color:#6c757d;font-size:.9em">Ele poderá enviar sentenças para extração, ver os
-resumos e as prévias desta conta, colocar na fila cálculos cuja prévia você já tenha
+resumos e as prévias desta conta, alterar dados das prévias, colocar na fila cálculos cuja prévia você já tenha
 confirmado no site e consultar o resultado. Não poderá confirmar prévias.</p>
 {campos}
 <button name="decisao" value="permitir" style="width:100%;padding:10px;background:#1a3a6b;
@@ -327,6 +327,7 @@ MODO B — o app extrai (sempre nesta ordem):
 2. pjecalc_extrair_estado até a fase "resumo_pronto" (a extração leva de 1 a 3 minutos; consulte no máximo a cada 20 segundos). Mostre o resumo INTEIRO ao usuário, sem resumir.
 3. Se o usuário apontar erro ou trouxer documento novo, pjecalc_extrair_corrigir com as palavras dele (e o envio, se houver arquivo); volte ao passo 2. Quando ele aprovar, pjecalc_extrair_confirmar.
 4. pjecalc_extrair_estado até a fase "previa_pronta" e entregue o link da prévia. A prévia é revisada e CONFIRMADA PELO USUÁRIO NO SITE — você não confirma, e não deve dizer que o cálculo está pronto antes disso.
+4b. Com a prévia pronta (em qualquer dos modos), faça a conferência de conformidade: pjecalc_conferir_previa devolve a prévia, a sentença e o roteiro. Apresente os achados (divergência, falta, sobra, dúvida) com o trecho da sentença e o campo a corrigir; as correções podem ser feitas pelo usuário na tela da prévia ou por você, com pjecalc_alterar_previa, DEPOIS de ele aprovar cada uma. Confira de novo após alterar. Só então ele confirma no site — você nunca confirma.
 5. Depois que o usuário disser que confirmou a prévia, pjecalc_executar. O cálculo entra numa fila (um por vez) e leva de 10 a 40 minutos.
 6. pjecalc_status para acompanhar (no máximo a cada 60 segundos) e pjecalc_resultado para o link do .PJC e as pendências.
 
@@ -389,6 +390,30 @@ FERRAMENTAS = [
                 {"dados": {"type": "object", "description": "JSON completo do cálculo, já validado"},
                  "texto_sentenca": {"type": "string", "description": "Texto da sentença (opcional)"}},
                 ["dados"]),
+    _ferramenta("pjecalc_conferir_previa",
+                "Conferência de conformidade: devolve a prévia atual do cálculo, o texto da sentença "
+                "e o roteiro para você verificar se a prévia é 100% fiel à condenação. Só leitura. "
+                "Use sempre que a prévia ficar pronta, antes de o usuário confirmar, e quando ele pedir.",
+                _SESSAO, ["sessao"]),
+    _ferramenta("pjecalc_alterar_previa",
+                "Altera qualquer dado ou parâmetro da prévia do cálculo (é o que a automação vai "
+                "seguir). Leia antes a prévia com pjecalc_conferir_previa e use os caminhos dela. "
+                "As alterações de uma chamada são aplicadas em ordem e gravadas todas ou nenhuma; a "
+                "prévia é validada pelas regras do sistema antes de gravar. Não confirma a prévia: "
+                "depois de alterar, o usuário revisa e confirma no site. Altere só o que o usuário "
+                "aprovou.",
+                {**_SESSAO,
+                 "alteracoes": {"type": "array", "description":
+                     "Lista de alterações. Definir campo: {\"caminho\": \"verbas_principais[2].parametros.periodo_inicio\", "
+                     "\"valor\": \"01/01/2026\"}. Acrescentar item a uma lista: caminho terminado em [+] "
+                     "(ex.: \"verbas_principais[+]\") com o item completo em valor. Remover item ou limpar campo: "
+                     "{\"caminho\": ..., \"remover\": true}. Índices começam em 0 e valem para o estado "
+                     "após as alterações anteriores da mesma chamada (remova do maior índice para o menor).",
+                     "items": {"type": "object", "properties": {
+                         "caminho": {"type": "string"}, "valor": {}, "remover": {"type": "boolean"}},
+                         "required": ["caminho"]}},
+                 "reabrir": {"type": "boolean", "description": "Só a pedido expresso do usuário: alterar uma prévia que ele já confirmou (a confirmação é desfeita)"}},
+                ["sessao", "alteracoes"]),
     _ferramenta("pjecalc_executar",
                 "Coloca na fila a automação do PJE-Calc. Só funciona depois que o usuário "
                 "confirmou a prévia no site. Use reexecutar=true apenas a pedido expresso do usuário.",
@@ -767,6 +792,8 @@ def _t_criar_previa(args: dict, base: str) -> str:
     dump = previa.model_dump()
     _save_previa(sid, dump)
     salvar_previa_original(sid, dump)
+    from modules.webapp_v2 import texto_sentenca_da_sessao
+    texto_sentenca_da_sessao(sid, str(args.get("texto_sentenca") or ""))
     registrar_calculo_db(sid, dump, status="previa_gerada")
     return (f"Prévia gravada. sessao: {sid}\n{_avisos(previa)}\n"
             f"Revisão e confirmação NO SITE: {base}/previa/v2/{sid}\n"
@@ -776,6 +803,268 @@ def _t_criar_previa(args: dict, base: str) -> str:
 def _previa(sid: str) -> dict | None:
     from modules.webapp_v2 import _load_previa
     return _load_previa(sid)
+
+
+# ── conferência da prévia contra a sentença ──────────────────────────────────
+
+_ROTEIRO_CONFERENCIA = """CONFERÊNCIA DE CONFORMIDADE — prévia × sentença
+
+Objetivo: cálculo 100% fiel à condenação. Confira a PRÉVIA abaixo contra a SENTENÇA, capítulo por capítulo do dispositivo e da fundamentação. Você só LÊ: nada é alterado por esta ferramenta.
+
+Percorra, nesta ordem:
+1. Partes, número do processo, datas (admissão, dispensa, ajuizamento), início e término do cálculo, prescrição (inclusive marco fixado na sentença) e projeção do aviso.
+2. Histórico salarial: valores e períodos que a sentença reconheceu ou que os documentos provam.
+3. Cada parcela DEFERIDA: existe verba correspondente? Confira período (limites da condenação, não o contrato inteiro), base de cálculo, divisor, multiplicador, quantidade, valor informado, dedução de valores pagos e incidências (FGTS, INSS, IR).
+4. Reflexos: só os que o dispositivo deferiu, na verba certa.
+5. Férias: períodos aquisitivos, situação (gozadas/indenizadas), gozo, dobra, e quais estão marcados como deferidos.
+6. Cartão de ponto e jornada, faltas, se a sentença os fixou.
+7. FGTS (depositar ou pagar, multa de 40%, saldos a deduzir), contribuição social, imposto de renda.
+8. Honorários (devedor, percentual, base, justiça gratuita), custas, correção monetária e juros.
+9. O que foi INDEFERIDO ou não pedido não pode estar na prévia.
+
+Classifique cada achado:
+- DIVERGÊNCIA — a prévia contraria a sentença (cite o trecho da sentença e o campo da prévia, com o valor atual e o correto).
+- FALTA — parcela ou parâmetro deferido que não está na prévia.
+- SOBRA — item na prévia sem amparo na condenação.
+- DÚVIDA — a sentença é ambígua; diga as leituras possíveis e pergunte ao usuário.
+
+Regras:
+- Antes de apontar como erro uma escolha de MONTAGEM (estratégia, divisor, forma de lançar uma parcela), consulte pjecalc_regras do tema correspondente: várias escolhas são regras do sistema, não desvio da sentença. Aponte apenas o que altera o resultado da condenação.
+- Não invente dados: o que não está na sentença nem nos documentos é DÚVIDA, não DIVERGÊNCIA.
+- Se não houver achados, diga expressamente que a prévia está conforme, item por item do roteiro.
+- Para cada achado diga o campo (caminho na prévia), o valor atual e o correto. O usuário decide: ele mesmo corrige na tela da prévia, ou você aplica com pjecalc_alterar_previa o que ele aprovar. Depois de corrigir, confira de novo."""
+
+
+def _limpar(o):
+    """Remove nulos e vazios (a prévia tem muitos campos sem uso)."""
+    if isinstance(o, dict):
+        r = {k: _limpar(v) for k, v in o.items()}
+        return {k: v for k, v in r.items() if v not in (None, "", [], {})}
+    if isinstance(o, list):
+        return [_limpar(x) for x in o]
+    return o
+
+
+_MAX_SENTENCA = 150_000
+
+
+def _t_conferir_previa(args: dict, base: str) -> str:
+    from modules import webapp_extracao as WE
+    sid = _exigir_sessao(args)
+    previa = _previa(sid)
+    if previa is None:
+        raise ErroFerramenta("Este cálculo ainda não tem prévia.")
+    confirmada = bool((previa.get("meta") or {}).get("confirmada"))
+    partes = [_ROTEIRO_CONFERENCIA,
+              f"Situação: prévia {'JÁ CONFIRMADA pelo usuário' if confirmada else 'ainda não confirmada'}. "
+              f"Tela da prévia: {base}/previa/v2/{sid}"]
+    estado = WE._load_estado(sid) or {}
+    from modules.webapp_v2 import texto_sentenca_da_sessao
+    sentenca = texto_sentenca_da_sessao(sid)
+    if sentenca:
+        if len(sentenca) > _MAX_SENTENCA:
+            sentenca = sentenca[:_MAX_SENTENCA] + "\n[... texto cortado: use também a sentença que está na conversa ...]"
+        partes.append("--- SENTENÇA (texto guardado na extração) ---\n" + sentenca)
+    else:
+        partes.append("--- SENTENÇA ---\nO app não tem o texto desta sentença (enviada como imagem, "
+                      "extração expirada ou prévia criada por outro caminho). Use a sentença que está "
+                      "na conversa; se não houver, peça ao usuário antes de conferir.")
+    correcoes = [str(t.get("texto_original") or "").strip() for t in estado.get("conversa") or []
+                 if t.get("role") == "user" and not t.get("auto")]
+    correcoes = [c for c in correcoes if c and c.lower() not in ("confirmar", "ok")]
+    if correcoes:
+        partes.append("--- ORIENTAÇÕES DO USUÁRIO NA EXTRAÇÃO (valem como complemento da sentença) ---\n"
+                      + "\n".join(f"- {c}" for c in correcoes))
+    outros = [m.get("nome") for m in WE._todos_arquivos(estado)
+              if "senten" not in str(m.get("contexto") or "").lower()] if estado else []
+    if outros:
+        partes.append("Documentos que o usuário enviou na extração (não reproduzidos aqui): "
+                      + ", ".join(str(n) for n in outros))
+    partes.append("--- PRÉVIA ATUAL (como está gravada, com as edições do usuário; campos vazios omitidos) ---\n"
+                  + json.dumps(_limpar(previa), ensure_ascii=False, separators=(",", ":")))
+    return "\n\n".join(partes)
+
+
+# ── alteração da prévia pela IA do usuário ───────────────────────────────────
+# A prévia é o que a automação segue: a IA do usuário pode alterar QUALQUER
+# dado dela. O que ela não pode é CONFIRMAR — toda alteração deixa a prévia
+# como não confirmada, e a confirmação continua sendo do usuário, no site.
+
+_RE_PASSO = __import__("re").compile(r"([^.\[\]]+)|\[(\d+|\+)\]")
+
+
+def _passos(caminho: str) -> list:
+    caminho = str(caminho or "").strip()
+    passos, pos = [], 0
+    for m in _RE_PASSO.finditer(caminho):
+        if caminho[pos:m.start()].strip("."):
+            raise ErroFerramenta(f"Caminho inválido: {caminho!r}")
+        pos = m.end()
+        passos.append(m.group(1) if m.group(1) is not None
+                      else ("+" if m.group(2) == "+" else int(m.group(2))))
+    if not passos or caminho[pos:].strip("."):
+        raise ErroFerramenta(f"Caminho inválido: {caminho!r}. Exemplo: "
+                             "verbas_principais[2].parametros.periodo_inicio")
+    return passos
+
+
+def _descer(obj, passos: list, caminho: str, criar: bool = False):
+    for i, p in enumerate(passos):
+        if isinstance(p, int):
+            if not isinstance(obj, list) or p >= len(obj):
+                raise ErroFerramenta(f"{caminho}: não existe o item [{p}] "
+                                     f"(a lista tem {len(obj) if isinstance(obj, list) else 0}).")
+            obj = obj[p]
+        elif p == "+":
+            raise ErroFerramenta(f"{caminho}: [+] só pode ser o último passo do caminho.")
+        else:
+            if not isinstance(obj, dict):
+                raise ErroFerramenta(f"{caminho}: '{p}' não é um campo desse ponto da prévia.")
+            if obj.get(p) is None:
+                if not criar:
+                    raise ErroFerramenta(f"{caminho}: o campo '{p}' não existe ou está vazio.")
+                obj[p] = [] if (i + 1 < len(passos) and passos[i + 1] in ("+",)) else {}
+            obj = obj[p]
+    return obj
+
+
+def _ler_caminho(obj, passos: list):
+    for p in passos:
+        try:
+            obj = obj[p]
+        except (KeyError, IndexError, TypeError):
+            return None
+    return obj
+
+
+def _curto(v) -> str:
+    t = json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else v
+    return t if len(t) <= 160 else t[:157] + "…"
+
+
+def _aplicar_alteracao(previa: dict, alt: dict) -> dict:
+    """Aplica UMA alteração e devolve o registro {caminho, op, antes, pedido, passos}."""
+    if not isinstance(alt, dict) or not alt.get("caminho"):
+        raise ErroFerramenta("Cada alteração precisa de `caminho`.")
+    caminho = str(alt["caminho"]).strip()
+    passos = _passos(caminho)
+    if passos[0] == "meta":
+        raise ErroFerramenta("A seção `meta` (situação e confirmação da prévia) não é alterável pelo conector.")
+    pai = _descer(previa, passos[:-1], caminho, criar=not alt.get("remover"))
+    ult = passos[-1]
+    if alt.get("remover"):
+        if isinstance(ult, int) and isinstance(pai, list) and ult < len(pai):
+            antes = pai.pop(ult)
+        elif isinstance(ult, str) and isinstance(pai, dict) and ult in pai:
+            antes, pai[ult] = pai[ult], None
+        else:
+            raise ErroFerramenta(f"{caminho}: nada a remover nesse caminho.")
+        return {"caminho": caminho, "op": "removido", "antes": antes}
+    if "valor" not in alt:
+        raise ErroFerramenta(f"{caminho}: informe `valor` (ou `remover: true`).")
+    valor = alt["valor"]
+    if ult == "+":
+        if not isinstance(pai, list):
+            raise ErroFerramenta(f"{caminho}: [+] só acrescenta a listas.")
+        pai.append(valor)
+        return {"caminho": caminho, "op": "acrescentado", "pedido": valor}
+    if isinstance(ult, int):
+        if not isinstance(pai, list) or ult >= len(pai):
+            raise ErroFerramenta(f"{caminho}: não existe o item [{ult}]. Para acrescentar use [+].")
+        antes, pai[ult] = pai[ult], valor
+    else:
+        if not isinstance(pai, dict):
+            raise ErroFerramenta(f"{caminho}: '{ult}' não é um campo desse ponto da prévia.")
+        antes, pai[ult] = pai.get(ult), valor
+    return {"caminho": caminho, "op": "alterado", "antes": antes, "pedido": valor, "passos": passos}
+
+
+def _plano(o, pre=""):
+    if isinstance(o, dict):
+        for k, v in o.items():
+            yield from _plano(v, f"{pre}.{k}" if pre else k)
+    elif isinstance(o, list):
+        for i, v in enumerate(o):
+            yield from _plano(v, f"{pre}[{i}]")
+    else:
+        yield pre, o
+
+
+def _ajustes_do_sistema(pedida: dict, gravada: dict, limite: int = 15) -> list[str]:
+    """Campos que a normalização mudou ALÉM do que foi pedido (transparência)."""
+    a, b = dict(_plano(pedida)), dict(_plano(gravada))
+    vazio = (None, "", [], {})
+    difs = [k for k in sorted(set(a) | set(b))
+            if not k.startswith("meta") and a.get(k) != b.get(k)
+            and not (a.get(k) in vazio and b.get(k) in vazio)
+            and str(a.get(k)) != str(b.get(k))]
+    linhas = [f"- {k}: {_curto(a.get(k))} → {_curto(b.get(k))}" for k in difs[:limite]]
+    if len(difs) > limite:
+        linhas.append(f"- … e mais {len(difs) - limite} campo(s)")
+    return linhas
+
+
+def _t_alterar_previa(args: dict, base: str) -> str:
+    import copy
+
+    import webapp
+    from modules.webapp_v2 import _save_previa
+    sid = _exigir_sessao(args)
+    atual = _previa(sid)
+    if atual is None:
+        raise ErroFerramenta("Este cálculo ainda não tem prévia.")
+    alteracoes = args.get("alteracoes")
+    if isinstance(alteracoes, str):
+        try:
+            alteracoes = json.loads(alteracoes)
+        except json.JSONDecodeError as e:
+            raise ErroFerramenta(f"`alteracoes` não é JSON válido: {e}")
+    if not isinstance(alteracoes, list) or not alteracoes:
+        raise ErroFerramenta("Informe `alteracoes`: lista de {caminho, valor} ou {caminho, remover: true}.")
+    runner = webapp._automacao_runners.get(sid)
+    if runner is not None and not runner.done:
+        raise ErroFerramenta("Este cálculo está na fila ou em execução no PJE-Calc. "
+                             "A prévia só pode ser alterada depois que a execução terminar.")
+    estava_confirmada = bool((atual.get("meta") or {}).get("confirmada"))
+    if estava_confirmada and not args.get("reabrir"):
+        raise ErroFerramenta(
+            "Esta prévia já foi CONFIRMADA pelo usuário. Alterá-la desfaz a confirmação: ele terá "
+            "de revisar e confirmar de novo no site (e pedir a reexecução, se o cálculo já rodou). "
+            "Se for isso que o usuário quer, repita a chamada com reabrir=true.")
+    nova = copy.deepcopy(atual)
+    feitas = [_aplicar_alteracao(nova, a) for a in alteracoes]      # tudo ou nada
+    from modules.webapp_v2 import texto_sentenca_da_sessao
+    try:
+        previa = _normalizar_e_validar({"dados": copy.deepcopy(nova),
+                                        "texto_sentenca": texto_sentenca_da_sessao(sid)})
+    except ErroFerramenta as e:
+        raise ErroFerramenta("Nada foi gravado: com essas alterações a prévia deixa de ser válida.\n\n"
+                             + str(e))
+    dump = previa.model_dump()
+    dump.setdefault("meta", {})["confirmada"] = False
+    _save_previa(sid, dump)
+    linhas = []
+    for f in feitas:
+        if f["op"] == "removido":
+            linhas.append(f"- {f['caminho']}: removido (era {_curto(f['antes'])})")
+        elif f["op"] == "acrescentado":
+            linhas.append(f"- {f['caminho']}: acrescentado {_curto(f['pedido'])}")
+        else:
+            linha = f"- {f['caminho']}: {_curto(f['antes'])} → {_curto(f['pedido'])}"
+            gravado = _ler_caminho(dump, f["passos"])
+            if not isinstance(f["pedido"], (dict, list)) and gravado != f["pedido"] \
+                    and str(gravado) != str(f["pedido"]):
+                linha += (f"\n  ⚠ ficou gravado {_curto(gravado)}: uma regra do sistema ajustou este "
+                          "campo (ou a ordem da lista mudou). Confira com pjecalc_conferir_previa.")
+            linhas.append(linha)
+    outros = _ajustes_do_sistema(nova, dump)
+    if outros:
+        linhas.append("\nAo validar, as regras do sistema também ajustaram (confira se está de acordo "
+                      "com a sentença):\n" + "\n".join(outros))
+    logger.info("mcp: prévia %s alterada pelo conector (%d alteração(ões))", sid, len(feitas))
+    return ("Prévia alterada e gravada.\n" + "\n".join(linhas) + "\n\n" + _avisos(previa) + "\n\n"
+            + ("A confirmação anterior foi DESFEITA. " if estava_confirmada else "")
+            + f"O usuário precisa revisar e confirmar no site: {base}/previa/v2/{sid}")
 
 
 def _t_executar(args: dict, base: str) -> str:
@@ -884,6 +1173,8 @@ _EXEC = {
     "pjecalc_regras": _t_regras,
     "pjecalc_validar": _t_validar,
     "pjecalc_criar_previa": _t_criar_previa,
+    "pjecalc_conferir_previa": _t_conferir_previa,
+    "pjecalc_alterar_previa": _t_alterar_previa,
     "pjecalc_executar": _t_executar,
     "pjecalc_status": _t_status,
     "pjecalc_resultado": _t_resultado,

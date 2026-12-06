@@ -109,6 +109,38 @@ def salvar_previa_original(sessao_id: str, data: dict) -> None:
         logging.getLogger(__name__).warning(f"prévia original não gravada: {e}")
 
 
+def texto_sentenca_da_sessao(sessao_id: str, texto: str | None = None) -> str | None:
+    """Texto da sentença do cálculo, guardado JUNTO da prévia.
+
+    O normalizer decide vários pontos pelo texto da sentença (FGTS do
+    histórico, Súmula 340 expressa, marco prescricional, escopo do
+    dispositivo). A prévia nasce com o texto (Etapa 2), mas a confirmação e a
+    execução re-normalizavam SEM ele — e desfaziam em silêncio o que o revisor
+    viu (0001484-16, 06/12/2026: FGTS do histórico COMISSÕES true → false).
+    A sessão de extração expira em 7 dias; por isso o texto é copiado para
+    `sentencas/<sessao>.txt` na primeira vez. Com `texto`, grava; sem, lê.
+    Best-effort: qualquer falha devolve None (comportamento anterior)."""
+    try:
+        d = _STORE_DIR / "sentencas"
+        f = d / f"{sessao_id}.txt"
+        if texto and texto.strip():
+            d.mkdir(exist_ok=True)
+            f.write_text(texto, encoding="utf-8")
+            return texto
+        if f.exists():
+            return f.read_text(encoding="utf-8") or None
+        from modules import webapp_extracao as _we
+        estado = _we._load_estado(sessao_id)
+        texto = _we._texto_sentenca_para_normalizer(estado) if estado else None
+        if texto:
+            d.mkdir(exist_ok=True)
+            f.write_text(texto, encoding="utf-8")
+        return texto
+    except Exception as e:  # noqa: BLE001
+        logging.getLogger(__name__).warning(f"texto da sentença da sessão: {e}")
+        return None
+
+
 def registrar_calculo_db(sessao_id: str, data: dict, status: str = "previa_gerada",
                          confirmar: bool = False) -> bool:
     """#80-AI — registra a prévia na LISTA PRINCIPAL desde a GERAÇÃO.
@@ -867,7 +899,7 @@ async def confirmar_previa(sessao_id: str, payload: dict):
     # marcada quando período <5 anos, causando erro de save Fase 2 e
     # propagando falhas para todas as fases subsequentes).
     from modules.json_normalizer import normalize_v2_json
-    payload = normalize_v2_json(payload)
+    payload = normalize_v2_json(payload, sentenca_texto=texto_sentenca_da_sessao(sessao_id))
     payload = _limpar_cartao_ponto_vazio(payload)
     try:
         previa = PreviaCalculoV2.model_validate(payload)
@@ -967,7 +999,7 @@ def executar_v2_como_generator(sessao_id: str):
     # valide exatamente como a confirmação — re-execuções sempre coerentes.
     try:
         from modules.json_normalizer import normalize_v2_json
-        data = normalize_v2_json(data)
+        data = normalize_v2_json(data, sentenca_texto=texto_sentenca_da_sessao(sessao_id))
     except Exception as _e:
         yield f"  ⚠ normalize_v2_json (não-fatal): {_e}"
     data = _limpar_cartao_ponto_vazio(data)

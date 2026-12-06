@@ -238,6 +238,44 @@ credencial) em que o usuário escolhe a sentença e os documentos no navegador
 pertencer à sessão de extração (mesmo tratamento dos anexos do site). No modo
 A não há envio: a IA do usuário lê os anexos da própria conversa.
 
+### Conferência de conformidade (prévia × sentença)
+
+**Como ficou (06/12/2026, ainda não publicado):** pedido do usuário — a IA do
+usuário confere se a prévia é 100% fiel à condenação. `pjecalc_conferir_previa`
+é só leitura e devolve: o roteiro de conferência (achados classificados em
+divergência, falta, sobra e dúvida, com trecho da sentença e campo a corrigir),
+o texto da sentença guardado na extração, as orientações que o usuário escreveu
+nas correções, os nomes dos documentos enviados e a prévia atual (com as
+edições do usuário, campos vazios omitidos). Vale para os dois modos e pode ser
+repetida depois de cada correção. As correções continuam sendo do usuário, na
+tela da prévia ou, com a aprovação dele, pela IA (abaixo).
+
+### Alteração da prévia pela IA do usuário
+
+**Como ficou (06/12/2026, ainda não publicado):** pedido do usuário — a prévia
+é o que a automação segue, então a IA do usuário pode alterar qualquer dado
+dela. `pjecalc_alterar_previa(sessao, alteracoes, reabrir?)` recebe uma lista
+de `{caminho, valor}` (definir), caminho terminado em `[+]` (acrescentar a uma
+lista) ou `{caminho, remover: true}`. Regras:
+
+- tudo ou nada: as alterações de uma chamada são aplicadas em ordem e só
+  gravadas se a prévia resultante passar pelo normalizer e pela validação (os
+  mesmos do site); o erro volta em linguagem natural;
+- a resposta mostra antes → depois de cada campo e lista o que as regras do
+  sistema ajustaram além do pedido;
+- **o conector continua sem confirmar**: a seção `meta` não é alterável, toda
+  alteração deixa a prévia como não confirmada, e `pjecalc_executar` só anda
+  depois de o usuário confirmar no site;
+- prévia já confirmada só é alterada com `reabrir=true` (pedido expresso do
+  usuário), e a confirmação é desfeita; cálculo na fila ou em execução não é
+  alterável.
+
+**Defeito anterior corrigido junto:** a confirmação e a execução
+re-normalizavam a prévia sem o texto da sentença e desfaziam em silêncio
+decisões que dependem dele (medido no 0001484-16: FGTS do histórico COMISSÕES
+passava de true a false). O texto agora é guardado junto da prévia
+(`previa_v2/sentencas/<sessao>.txt`) e usado nos três momentos.
+
 ### Skill
 
 Um `SKILL.md` que orquestra a conversa e escolhe o modo: sentença colada e

@@ -34,6 +34,9 @@ def amb(monkeypatch, tmp_path):
     A._gravar(SENHA, provisoria=False)
     monkeypatch.setattr(WE, "_STORE_DIR", tmp_path / "ext")
     (tmp_path / "ext").mkdir()
+    import modules.webapp_v2 as W2
+    monkeypatch.setattr(W2, "_STORE_DIR", tmp_path / "previas")
+    (tmp_path / "previas").mkdir()
     disparos = []
     monkeypatch.setattr(WE, "_disparar", lambda w, *a: disparos.append((w.__name__, a)))
     app = FastAPI()
@@ -351,3 +354,145 @@ def test_envio_vencido_ou_de_outra_conta_nao_vale(amb):
     assert _chamar(ia, t, "pjecalc_extrair_iniciar", envio=codigo)[1]
     # texto curto sem envio continua recusado
     assert _chamar(ia, t, "pjecalc_extrair_iniciar", texto_sentenca="curto")[1]
+
+
+# ── conferência da prévia contra a sentença ──────────────────────────────────
+
+def test_conferir_previa_devolve_previa_sentenca_e_roteiro(amb, monkeypatch):
+    A, D, M, WE, app, _ = amb
+    nav = _cli(app); nav.post("/login", data={"senha": SENHA})
+    ia, _, _, tk = _autorizar(app, nav)
+    t = tk["access_token"]
+    sid = "11111111-2222-3333-4444-555555555555"
+    A.registrar_dono(sid, 0)
+    gravada = {"meta": {"confirmada": False}, "processo": {"numero_processo": "0000001-00", "x": None},
+               "verbas_principais": [{"nome_pjecalc": "AVISO PRÉVIO", "comentarios": ""}], "faltas": []}
+    monkeypatch.setattr(M, "_previa", lambda s: gravada if s == sid else None)
+    WE._sessao_dir(sid)
+    WE._save_estado(sid, {"fase": "previa_pronta", "texto_colado": "CONDENO ao aviso prévio de 60 dias.",
+                          "arquivos": [{"nome": "holerite.pdf", "contexto": "contracheques", "caminho": "/x"}],
+                          "conversa": [{"role": "user", "texto_original": "o salário era 2.000"},
+                                       {"role": "user", "texto_original": "explique", "auto": True},
+                                       {"role": "user", "texto_original": "confirmar"}]})
+    txt, erro = _chamar(ia, t, "pjecalc_conferir_previa", sessao=sid)
+    assert not erro
+    assert "DIVERGÊNCIA" in txt and "ainda não confirmada" in txt
+    assert "CONDENO ao aviso prévio de 60 dias." in txt
+    assert "- o salário era 2.000" in txt and "- explique" not in txt and "- confirmar" not in txt
+    assert "holerite.pdf" in txt
+    assert '"nome_pjecalc":"AVISO PRÉVIO"' in txt
+    assert '"x"' not in txt and "comentarios" not in txt and '"faltas"' not in txt   # vazios omitidos
+    assert gravada["processo"]["x"] is None                                        # só leitura
+    # sem texto guardado: orienta a usar a sentença da conversa
+    sid2 = "22222222-2222-3333-4444-555555555555"
+    A.registrar_dono(sid2, 0)
+    monkeypatch.setattr(M, "_previa", lambda s: gravada)
+    txt, erro = _chamar(ia, t, "pjecalc_conferir_previa", sessao=sid2)
+    assert not erro and "não tem o texto desta sentença" in txt
+    monkeypatch.setattr(M, "_previa", lambda s: gravada if s == sid else None)
+    # sessão de outra conta / sem prévia
+    assert _chamar(ia, t, "pjecalc_conferir_previa", sessao="99999999-2222-3333-4444-555555555555")[1]
+
+
+# ── alteração da prévia pela IA do usuário ───────────────────────────────────
+
+def _amb_alterar(amb, monkeypatch, previa):
+    """Prévia em memória + validação simulada (devolve o que recebeu)."""
+    import types
+    A, D, M, WE, app, _ = amb
+    import modules.webapp_v2 as W2
+    import webapp
+    sid = "11111111-2222-3333-4444-555555555555"
+    A.registrar_dono(sid, 0)
+    loja = {sid: previa}
+    monkeypatch.setattr(M, "_previa", lambda s: loja.get(s))
+    monkeypatch.setattr(W2, "_save_previa", lambda s, d: loja.__setitem__(s, d))
+    monkeypatch.setattr(webapp, "_automacao_runners", {})
+
+    def validar(args):
+        d = args["dados"]
+        if d.get("invalida"):
+            raise M.ErroFerramenta("A verba «X» está sem período.")
+        return types.SimpleNamespace(
+            meta=types.SimpleNamespace(validacao=types.SimpleNamespace(
+                completude="OK", campos_faltantes=[], avisos=[])),
+            model_dump=lambda: d)
+    monkeypatch.setattr(M, "_normalizar_e_validar", validar)
+    nav = _cli(app); nav.post("/login", data={"senha": SENHA})
+    ia, _, _, tk = _autorizar(app, nav)
+    return ia, tk["access_token"], sid, loja, webapp
+
+
+def test_alterar_previa_altera_acrescenta_remove_e_nao_confirma(amb, monkeypatch):
+    previa = {"meta": {"confirmada": False},
+              "parametros_calculo": {"data_demissao": "01/01/2026"},
+              "verbas_principais": [{"nome_pjecalc": "A", "parametros": {"periodo_inicio": "01/01/2020"}},
+                                    {"nome_pjecalc": "B"}],
+              "fgts": None}
+    ia, t, sid, loja, _ = _amb_alterar(amb, monkeypatch, previa)
+    txt, erro = _chamar(ia, t, "pjecalc_alterar_previa", sessao=sid, alteracoes=[
+        {"caminho": "verbas_principais[0].parametros.periodo_inicio", "valor": "01/06/2021"},
+        {"caminho": "verbas_principais[+]", "valor": {"nome_pjecalc": "C"}},
+        {"caminho": "verbas_principais[1]", "remover": True},
+        {"caminho": "fgts.multa.ativa", "valor": True},
+        {"caminho": "parametros_calculo.data_demissao", "remover": True}])
+    assert not erro, txt
+    g = loja[sid]
+    assert g["verbas_principais"][0]["parametros"]["periodo_inicio"] == "01/06/2021"
+    assert [v["nome_pjecalc"] for v in g["verbas_principais"]] == ["A", "C"]
+    assert g["fgts"] == {"multa": {"ativa": True}} and g["parametros_calculo"]["data_demissao"] is None
+    assert g["meta"]["confirmada"] is False
+    assert "01/01/2020 → 01/06/2021" in txt and "confirmar no site" in txt
+    assert previa["verbas_principais"][0]["parametros"]["periodo_inicio"] == "01/01/2020"  # original intacto
+
+
+def test_alterar_previa_tudo_ou_nada_e_protecoes(amb, monkeypatch):
+    previa = {"meta": {"confirmada": False}, "verbas_principais": [{"nome_pjecalc": "A"}]}
+    ia, t, sid, loja, webapp = _amb_alterar(amb, monkeypatch, previa)
+    alt = lambda **k: _chamar(ia, t, "pjecalc_alterar_previa", sessao=sid, **k)
+    # caminho inexistente na 2ª alteração: a 1ª também não é gravada
+    txt, erro = alt(alteracoes=[{"caminho": "verbas_principais[0].nome_pjecalc", "valor": "Z"},
+                                {"caminho": "verbas_principais[7].nome_pjecalc", "valor": "Y"}])
+    assert erro and "[7]" in txt and loja[sid] is previa
+    # validação do sistema recusa: nada gravado, erro em linguagem natural
+    txt, erro = alt(alteracoes=[{"caminho": "invalida", "valor": True}])
+    assert erro and "Nada foi gravado" in txt and "sem período" in txt and loja[sid] is previa
+    # meta (confirmação) não é alterável
+    txt, erro = alt(alteracoes=[{"caminho": "meta.confirmada", "valor": True}])
+    assert erro and loja[sid] is previa
+    assert alt(alteracoes=[])[1] and alt(alteracoes=[{"caminho": "a..b[", "valor": 1}])[1]
+    # prévia já confirmada: exige reabrir, e a confirmação é desfeita
+    loja[sid] = {"meta": {"confirmada": True}, "verbas_principais": [{"nome_pjecalc": "A"}]}
+    um = [{"caminho": "verbas_principais[0].nome_pjecalc", "valor": "Z"}]
+    txt, erro = alt(alteracoes=um)
+    assert erro and "reabrir=true" in txt and loja[sid]["meta"]["confirmada"] is True
+    txt, erro = alt(alteracoes=um, reabrir=True)
+    assert not erro and "DESFEITA" in txt
+    assert loja[sid]["meta"]["confirmada"] is False and loja[sid]["verbas_principais"][0]["nome_pjecalc"] == "Z"
+    # depois de alterada, não executa sem nova confirmação
+    assert _chamar(ia, t, "pjecalc_executar", sessao=sid)[1]
+    # em execução: não altera
+    import types
+    webapp._automacao_runners[sid] = types.SimpleNamespace(done=False)
+    txt, erro = alt(alteracoes=um)
+    assert erro and "execução" in txt
+
+
+def test_confirmacao_e_execucao_normalizam_com_o_texto_da_sentenca(amb, monkeypatch, tmp_path):
+    """0001484-16: a prévia nasce com o texto da sentença; confirmar/executar
+    re-normalizavam SEM ele e desfaziam o FGTS do histórico em silêncio."""
+    import inspect
+    A, D, M, WE, app, _ = amb
+    import modules.webapp_v2 as W2
+    sid = "11111111-2222-3333-4444-555555555555"
+    assert W2.texto_sentenca_da_sessao(sid) is None
+    WE._sessao_dir(sid)
+    WE._save_estado(sid, {"fase": "previa_pronta", "texto_colado": "CONDENO ao FGTS do contrato.",
+                          "arquivos": [], "conversa": []})
+    assert W2.texto_sentenca_da_sessao(sid) == "CONDENO ao FGTS do contrato."
+    # a extração expira: o texto continua disponível junto da prévia
+    import shutil
+    shutil.rmtree(WE._STORE_DIR / sid)
+    assert W2.texto_sentenca_da_sessao(sid) == "CONDENO ao FGTS do contrato."
+    for fn in (W2.confirmar_previa, W2.executar_v2_como_generator):
+        assert "sentenca_texto=texto_sentenca_da_sessao(sessao_id)" in inspect.getsource(fn)
