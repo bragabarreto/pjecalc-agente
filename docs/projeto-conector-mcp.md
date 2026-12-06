@@ -1,7 +1,8 @@
 # Projeto: conector MCP do pjecalc-agente
 
 > Status: **em execução** (06/12/2026). Fase 0 implementada localmente
-> (contas, liberação pelo administrador, dados por dono); fases 1 a 4 pendentes.
+> (contas, liberação pelo administrador, dados por dono) em produção; fase 1
+> (fila única) implementada; fases 2 a 4 pendentes.
 > Origem: análise do conector Calc Machine Connect (Ensino Plus) e da API atual do app.
 
 ## Objetivo
@@ -117,6 +118,17 @@ A VM roda um cálculo por vez; com mais de uma conta, isso precisa ser explícit
 
 **Pronto quando:** duas contas pedem cálculo ao mesmo tempo, o segundo espera
 e ambos terminam corretos; um restart não inicia nada sozinho.
+
+**Como ficou (06/12/2026):** a execução v2 não tinha trava alguma — dois
+pedidos simultâneos abririam dois navegadores sobre o mesmo PJE-Calc. Agora o
+runner espera a vez numa fila única por ordem de chegada (`_fila_exec` em
+`webapp.py`), avisa a posição no próprio log da tela de execução, respeita a
+trava global usada pelos caminhos v1/v3 e sai da fila se for cancelado.
+A fila fica em memória de propósito: após um restart nada recomeça sozinho
+(#80-DW); quem não chegou a começar volta à fila quando a página reconecta.
+Ficaram de fora, por não serem necessários hoje: persistir a fila no banco e
+remover o cálculo do PJE-Calc após exportar (o H2 já é zerado a cada restart
+e a porta do PJE-Calc não é exposta). Testes: `tests/test_webapp_fila_execucao.py`.
 
 **Risco principal:** é a fase que mais toca em código estável (o runner).
 Critério: `tests/test_reexecucao_exige_clique.py` e o cálculo de referência.

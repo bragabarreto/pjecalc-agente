@@ -90,6 +90,30 @@ _LOCK_TIMEOUT_S = 900  # 15 minutos — automação não deve levar mais que iss
 # Lock GLOBAL — apenas uma automação por vez (compartilha Firefox headless)
 _automacao_global_lock: dict[str, float | str] = {}  # "ts" → timestamp, "sessao" → sessao_id
 
+# ── Fila única de execução (fase 1 do conector MCP, 06/12/2026) ───────────────
+# A VM roda UM cálculo por vez (uma instância de PJE-Calc + um Firefox). Com
+# mais de uma conta, o segundo pedido ESPERA a vez em vez de abrir um segundo
+# navegador sobre o mesmo PJE-Calc. Ordem de chegada; o item 0 é o que está
+# rodando. A fila vive em memória de propósito: depois de um restart nada
+# recomeça sozinho (#80-DW) — quem não chegou a começar volta à fila quando a
+# página de execução reconecta, e quem foi interrompido exige ▶ Re-executar.
+_fila_exec: list[str] = []
+_fila_cond = __import__("threading").Condition()
+
+
+def _lock_de_outro(sessao_id: str) -> bool:
+    """Há automação de OUTRA sessão em curso (v1/v3 usam só a trava global)?"""
+    ts = _automacao_global_lock.get("ts")
+    return (bool(ts) and __import__("time").time() - ts < _LOCK_TIMEOUT_S
+            and _automacao_global_lock.get("sessao") != sessao_id)
+
+
+def posicao_na_fila(sessao_id: str) -> int | None:
+    """0 = em execução; N = há N cálculo(s) na frente; None = fora da fila."""
+    with _fila_cond:
+        return _fila_exec.index(sessao_id) if sessao_id in _fila_exec else None
+
+
 # ── Runners de automação desacoplados do SSE ──────────────────────────────────
 # Cada runner vive independente da conexão SSE. Reconexões fazem "follow" do runner existente.
 import threading as _threading_mod
@@ -115,6 +139,10 @@ class _AutomacaoRunner:
     def _append(self, msg: str):
         """Append thread-safe com notificação a todos os readers."""
         self.logs.append(msg)
+        # cada linha de log renova a trava global: um cálculo longo (> 15 min)
+        # não pode ser dado como "trava expirada" por outro caminho de execução
+        if _automacao_global_lock.get("sessao") == self._sessao_id:
+            _automacao_global_lock["ts"] = __import__("time").time()
         with self._cond:
             self._cond.notify_all()
 
@@ -123,12 +151,54 @@ class _AutomacaoRunner:
         with self._cond:
             return self._cond.wait(timeout=timeout)
 
-    def start_thread(self, gen):
-        """Inicia thread de automação que roda independente do SSE."""
+    def _aguardar_vez(self) -> bool:
+        """Entra na fila e bloqueia até ser a vez desta sessão. Devolve False
+        se a execução foi cancelada (⏹) enquanto esperava."""
+        import time as _t
+        sid = self._sessao_id
+        with _fila_cond:
+            if sid not in _fila_exec:
+                _fila_exec.append(sid)
+        avisado = None
+        while True:
+            with _fila_cond:
+                if self.done:                       # cancelada na espera
+                    if sid in _fila_exec:
+                        _fila_exec.remove(sid)
+                    _fila_cond.notify_all()
+                    return False
+                pos = _fila_exec.index(sid)
+                if pos == 0 and not _lock_de_outro(sid):
+                    _automacao_global_lock["ts"] = _t.time()
+                    _automacao_global_lock["sessao"] = sid
+                    self.started_at = _t.time()
+                    if avisado is not None:
+                        self._append("▶ Chegou a vez deste cálculo — iniciando.")
+                    return True
+                if pos != avisado:
+                    avisado = pos
+                    self._append(
+                        "⏳ Há outro cálculo em execução no PJE-Calc. Este entra "
+                        "assim que ele terminar." if pos <= 1 else
+                        f"⏳ Na fila de execução: {pos} cálculo(s) na frente. "
+                        "Este começa sozinho quando chegar a vez.")
+                _fila_cond.wait(timeout=5)
+
+    def _sair_da_fila(self):
+        with _fila_cond:
+            if self._sessao_id in _fila_exec:
+                _fila_exec.remove(self._sessao_id)
+            _fila_cond.notify_all()
+
+    def start_thread(self, gen, na_fila: bool = False):
+        """Inicia thread de automação que roda independente do SSE.
+        `na_fila=True`: espera a vez na fila única antes de começar."""
         self._gen = gen
         self.started_at = __import__("time").time()
 
         def _run():
+            if na_fila and not self._aguardar_vez():
+                return
             try:
                 while True:
                     try:
@@ -166,9 +236,11 @@ class _AutomacaoRunner:
             except Exception:
                 pass
 
-        # Liberar locks
+        # Liberar locks (só a trava que é DESTA sessão) e dar a vez ao próximo
         _sessoes_automacao.pop(sid, None)
-        _automacao_global_lock.clear()
+        if _automacao_global_lock.get("sessao") in (sid, None):
+            _automacao_global_lock.clear()
+        self._sair_da_fila()
 
         # Atualizar status no DB
         _db = SessionLocal()
@@ -246,6 +318,8 @@ class _AutomacaoRunner:
         # Sem isso, o runner fica em cache indefinidamente e novos /api/executar
         # entram em "follow mode" do runner morto, retornando logs antigos.
         self.done = True
+        with _fila_cond:          # se estava esperando a vez, sai da fila já
+            _fila_cond.notify_all()
 
 _automacao_runners: dict[str, _AutomacaoRunner] = {}  # sessao_id → runner
 
@@ -4385,7 +4459,7 @@ async def executar_automacao_v2_sse(sessao_id: str, request: Request, rerun: boo
 
         runner = _AutomacaoRunner(sessao_id)
         _automacao_runners[sessao_id] = runner
-        runner.start_thread(gen)
+        runner.start_thread(gen, na_fila=True)
 
         async for chunk in _sse_follow_runner(runner, sessao_id):
             yield chunk
