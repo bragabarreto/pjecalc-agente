@@ -1308,3 +1308,76 @@ async def mcp_get(request: Request):
                      f'"{_base(request)}/.well-known/oauth-protected-resource"'})
     # sem canal de eventos do servidor: o transporte permite responder 405
     return Response(status_code=405, headers={"Allow": "POST"})
+
+
+# ── página do conector: endereço, skill e instruções para outros assistentes ──
+# Fonte única: docs/conector/SKILL.md. A skill do Claude é esse arquivo num
+# .zip; as instruções para ChatGPT, Gemini e outros são o MESMO texto, sem o
+# cabeçalho de skill.
+
+def _skill_md() -> str:
+    from pathlib import Path
+    return (Path(__file__).resolve().parent.parent / "docs" / "conector" / "SKILL.md").read_text(encoding="utf-8")
+
+
+def instrucoes_outros_assistentes() -> str:
+    corpo = _skill_md().split("\n---\n", 1)[1].lstrip()
+    return ("INSTRUÇÕES PARA O ASSISTENTE — conector do Agente PJE-Calc\n"
+            "(cole este texto nas instruções personalizadas do projeto, GPT ou gem que usa o conector)\n\n"
+            + corpo)
+
+
+@router_mcp.get("/conector/skill.zip")
+async def conector_skill_zip():
+    import io
+    import zipfile
+    from fastapi.responses import Response
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("liquidacao-pjecalc/SKILL.md", _skill_md())
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="liquidacao-pjecalc.zip"'})
+
+
+@router_mcp.get("/conector/instrucoes.txt")
+async def conector_instrucoes():
+    from fastapi.responses import PlainTextResponse
+    return PlainTextResponse(instrucoes_outros_assistentes())
+
+
+@router_mcp.get("/conector")
+async def conector_pagina(request: Request):
+    import html as _html
+    from fastapi.responses import HTMLResponse
+    url = _base(request) + "/mcp"
+    txt = _html.escape(instrucoes_outros_assistentes())
+    return HTMLResponse(f"""<!doctype html><html lang="pt-br"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Conector — Agente PJE-Calc</title>
+<style>body{{font-family:system-ui,sans-serif;background:#f4f6f9;margin:0;color:#212529}}
+main{{max-width:820px;margin:32px auto;padding:0 16px}}section{{background:#fff;border-radius:8px;
+box-shadow:0 2px 8px rgba(0,0,0,.08);padding:24px;margin-bottom:20px}}h1,h2{{color:#1a3a6b;margin-top:0}}
+code,textarea{{font-family:ui-monospace,monospace;font-size:.9em}}code{{background:#eef1f5;padding:3px 6px;border-radius:4px}}
+textarea{{width:100%;height:260px;box-sizing:border-box;padding:10px;border:1px solid #ced4da;border-radius:6px}}
+a.b,button{{display:inline-block;padding:9px 16px;background:#1a3a6b;color:#fff;border:0;border-radius:6px;
+font-weight:600;text-decoration:none;cursor:pointer;font-size:.95em}}li{{margin-bottom:6px}}</style></head><body><main>
+<p><a href="/">← Voltar</a></p>
+<h1>Usar o Agente PJE-Calc no seu assistente</h1>
+<section><h2>1. Conectar</h2>
+<p>Endereço do conector: <code id="u">{url}</code>
+<button onclick="navigator.clipboard.writeText(document.getElementById('u').textContent)">Copiar</button></p>
+<ul><li><strong>Claude:</strong> Configurações → Conectores → Adicionar conector personalizado → cole o endereço.</li>
+<li><strong>ChatGPT e outros:</strong> adicione um conector (servidor MCP) personalizado com o mesmo endereço,
+onde o aplicativo oferecer essa opção.</li></ul>
+<p>Na primeira vez o assistente abre esta página de login e pede a sua autorização.</p></section>
+<section><h2>2. Ensinar o assistente a conduzir o cálculo</h2>
+<p><strong>Claude:</strong> baixe a skill e envie em Configurações → Capacidades → Skills.</p>
+<p><a class="b" href="/conector/skill.zip">Baixar a skill (.zip)</a></p>
+<p><strong>ChatGPT, Gemini e outros:</strong> copie o texto abaixo e cole nas instruções personalizadas
+do projeto, GPT ou gem em que o conector está ligado.</p>
+<textarea id="t" readonly>{txt}</textarea>
+<p><button onclick="navigator.clipboard.writeText(document.getElementById('t').value)">Copiar as instruções</button>
+&nbsp;<a href="/conector/instrucoes.txt">abrir como texto</a></p></section>
+<section><h2>3. Pedir o cálculo</h2>
+<p>Exemplo: <em>"Faça a liquidação desta sentença pelo PJE-Calc"</em>, com a sentença colada ou em anexo.
+O assistente pede os documentos, mostra o resumo, confere a prévia com a sentença e só confirma e executa
+quando você mandar.</p></section></main></body></html>""")

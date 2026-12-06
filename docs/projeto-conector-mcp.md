@@ -307,6 +307,23 @@ fraco no cliente → modo B. O usuário pode fixar um modo por preferência.
 **Pronto quando:** da sentença até o PJC baixado, passando pela prévia, em
 cada um dos dois modos, no Claude; e o critério de não regressão atendido.
 
+**Como ficou (06/12/2026):** fonte única em `docs/conector/SKILL.md`, servida
+pelo app em dois formatos — pedido do usuário: "para todos: Claude, ChatGPT e
+os outros".
+
+- `/conector` (link "Conector" no menu, exige login): endereço do conector,
+  como conectar, botão da skill e o texto para copiar;
+- `/conector/skill.zip`: a skill do Claude (`liquidacao-pjecalc/SKILL.md`);
+- `/conector/instrucoes.txt`: o MESMO texto sem o cabeçalho de skill, para
+  colar nas instruções personalizadas do ChatGPT, Gemini e outros.
+
+A skill fixa três regras (fidelidade à condenação; a prévia é o que a
+automação lança; confirmar e executar só a pedido do usuário), escolhe o modo
+(B por padrão), traz o passo a passo, o roteiro da conferência e os cuidados
+ao alterar a prévia. O teste garante que ela só cita ferramentas que o
+conector tem. Ainda não testada dentro do ChatGPT, do Gemini nem do Grok
+(fase 4).
+
 ## Fase 4 — Distribuição e paridade
 
 - Testar e documentar a instalação no ChatGPT, no Gemini e no Grok (suporte

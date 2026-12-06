@@ -544,3 +544,25 @@ def test_saldo_fgts_sem_deducao_so_quando_a_base_da_multa_usa_o_saldo():
     assert _norm_fgts({"saldos_a_deduzir": s, "deduzir_do_fgts": False,
                        "incidencia": "SOBRE_TOTAL_DEVIDO_MAIS_SAQUE_E_OU_SALDO"})["deduzir_do_fgts"] is False
     assert _norm_fgts({"saldos_a_deduzir": [], "deduzir_do_fgts": False})["deduzir_do_fgts"] is False
+
+
+def test_pagina_do_conector_skill_e_instrucoes(amb):
+    import io, zipfile
+    A, D, M, WE, app, _ = amb
+    anon = _cli(app)
+    assert anon.get("/conector", follow_redirects=False).status_code in (302, 303, 307, 401)  # exige login
+    nav = _cli(app); nav.post("/login", data={"senha": SENHA})
+    pag = nav.get("/conector")
+    assert pag.status_code == 200 and "/mcp</code>" in pag.text and "skill.zip" in pag.text
+    z = zipfile.ZipFile(io.BytesIO(nav.get("/conector/skill.zip").content))
+    assert z.namelist() == ["liquidacao-pjecalc/SKILL.md"]
+    skill = z.read("liquidacao-pjecalc/SKILL.md").decode()
+    assert skill.startswith("---\nname: liquidacao-pjecalc\n") and "description:" in skill
+    txt = nav.get("/conector/instrucoes.txt").text
+    assert "name: liquidacao-pjecalc" not in txt and "Três regras que não cedem" in txt
+    # a skill só cita ferramentas que o conector tem
+    import re
+    citadas = set(re.findall(r"pjecalc_[a-z_]+", skill)) - {"pjecalc_"}
+    assert citadas and citadas <= set(M._EXEC), citadas - set(M._EXEC)
+    for regra in ("pjecalc_conferir_previa", "pjecalc_confirmar_previa", "só o que o usuário aprovou"):
+        assert regra in skill
