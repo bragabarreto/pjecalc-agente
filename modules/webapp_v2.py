@@ -663,7 +663,7 @@ ligarSSE(es);
 // Durante uma nova execução, a conferência e o arquivo da execução ANTERIOR
 // saem da tela (não são deste run); ao concluir, um link recarrega a página.
 let andamentoTimer = null, viuExecucao = false;
-const ROTULO_ESTADO = {{fila: '⏳ na fila', executando: '⏳ executando', concluido: '✓ concluído', erro: '❌ erro', interrompido: '⚠ interrompida'}};
+const ROTULO_ESTADO = {{fila: '⏳ na fila', executando: '⏳ executando', concluido: '✓ concluído', erro: '❌ parou', interrompido: '⚠ interrompida'}};
 function atualizarAndamento() {{
   fetch('/api/progresso/v2/{sessao_id}').then(r => r.ok ? r.json() : null).then(d => {{
     if (!d) return;
@@ -679,9 +679,11 @@ function atualizarAndamento() {{
       anterior.innerHTML = '<p>Execução concluída. <a href="/instrucoes/v2/{sessao_id}">Ver a conferência de fidelidade</a></p>';
       anterior.style.display = '';
     }}
-    if (ROTULO_ESTADO[d.estado] && status.classList.contains('running')) {{
+    // Parada ou erro prevalece sobre o "concluído" que o fim do registro escreve.
+    const parou = d.estado === 'erro' || d.estado === 'interrompido';
+    if (ROTULO_ESTADO[d.estado] && (parou || status.classList.contains('running'))) {{
       status.textContent = ROTULO_ESTADO[d.estado];
-      if (!emCurso) status.className = 'status ' + (d.estado === 'concluido' ? 'done' : 'error');
+      if (!emCurso) status.className = 'status ' + (parou ? 'error' : 'done');
     }}
     document.getElementById('andamento-barra').style.width = d.pct + '%';
     document.getElementById('andamento-trilho').setAttribute('aria-valuenow', d.pct);
