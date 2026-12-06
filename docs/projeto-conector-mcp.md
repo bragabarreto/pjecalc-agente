@@ -225,6 +225,19 @@ novo, grava a prévia com dono e a cópia original (para o aprendizado da
 revisão) e devolve o link — a confirmação continua sendo do usuário, no site.
 Sem custo de API para o app. Não testado com um assistente real.
 
+### Envio de arquivos
+
+**Como ficou (06/12/2026, ainda não publicado):** o assistente não consegue
+repassar um arquivo anexado ao chat. `pjecalc_enviar_arquivo` devolve um link
+pessoal (`/mcp/envio/<código>`, 30 minutos, sem login — o código aleatório é a
+credencial) em que o usuário escolhe a sentença e os documentos no navegador
+(até 11 arquivos, 15 MB cada). O código do envio entra em
+`pjecalc_extrair_iniciar` (sentença em arquivo e documentos) ou em
+`pjecalc_extrair_corrigir` (documentos novos numa extração em curso). O envio
+é de uso único, só vale para a conta que o pediu, e os arquivos passam a
+pertencer à sessão de extração (mesmo tratamento dos anexos do site). No modo
+A não há envio: a IA do usuário lê os anexos da própria conversa.
+
 ### Skill
 
 Um `SKILL.md` que orquestra a conversa e escolhe o modo: sentença colada e

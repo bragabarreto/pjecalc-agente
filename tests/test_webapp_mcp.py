@@ -279,3 +279,75 @@ def test_modo_a_criar_previa_grava_com_dono_e_devolve_o_link(amb, monkeypatch):
     sid = gravados[0][1]
     assert [g[0] for g in gravados] == ["previa", "original", "previa_gerada"]
     assert f"https://calc.example/previa/v2/{sid}" in txt and A.dono_da_sessao(sid) == 0
+
+
+# ── envio de arquivos por link pessoal ───────────────────────────────────────
+
+def _link_envio(txt):
+    import re
+    codigo = re.search(r"envio: (\S+)", txt).group(1)
+    return codigo, f"/mcp/envio/{codigo}"
+
+
+def test_envio_de_arquivos_chega_a_extracao(amb):
+    A, D, M, WE, app, disparos = amb
+    nav = _cli(app); nav.post("/login", data={"senha": SENHA})
+    ia, _, _, tk = _autorizar(app, nav)
+    t = tk["access_token"]
+    txt, erro = _chamar(ia, t, "pjecalc_enviar_arquivo")
+    assert not erro and "https://calc.example/mcp/envio/" in txt
+    codigo, url = _link_envio(txt)
+    # antes de o usuário enviar: erro explicado, envio preservado
+    txt, erro = _chamar(ia, t, "pjecalc_extrair_iniciar", envio=codigo)
+    assert erro and "Nenhum arquivo" in txt
+    # o link abre SEM login (o código é a credencial) e recebe os arquivos
+    anon = _cli(app)
+    assert anon.get(url).status_code == 200
+    r = anon.post(url, files=[("arquivo_sentenca", ("sentenca.pdf", b"%PDF-1.4 x", "application/pdf")),
+                              ("documentos", ("holerite.txt", b"salario 2000", "text/plain"))],
+                  data={"contexto": "contracheques"})
+    assert r.status_code == 200 and "sentenca.pdf" in r.text and "holerite.txt" in r.text
+    txt, erro = _chamar(ia, t, "pjecalc_extrair_iniciar", envio=codigo)
+    assert not erro and "2 arquivo(s)" in txt
+    import re
+    sid = re.search(r"sessao: (\S+)", txt).group(1)
+    e = WE._load_estado(sid)
+    assert [m["contexto"] for m in e["arquivos"]] == ["sentença/decisão principal", "contracheques"]
+    from pathlib import Path
+    assert all(Path(m["caminho"]).exists() and sid in m["caminho"] for m in e["arquivos"])
+    assert disparos[-1] == ("_worker_etapa1", (sid,))
+    # uso único: o link e o código deixam de valer
+    assert anon.get(url).status_code == 404
+    assert _chamar(ia, t, "pjecalc_extrair_iniciar", envio=codigo)[1]
+    # documento novo numa correção, sem texto
+    e["fase"] = "resumo_pronto"; WE._save_estado(sid, e)
+    codigo2, url2 = _link_envio(_chamar(ia, t, "pjecalc_enviar_arquivo")[0])
+    anon.post(url2, files=[("documentos", ("trct.txt", b"trct", "text/plain"))])
+    txt, erro = _chamar(ia, t, "pjecalc_extrair_corrigir", sessao=sid, envio=codigo2)
+    assert not erro
+    nome, (s2, turno) = disparos[-1]
+    assert nome == "_worker_correcao" and s2 == sid
+    assert turno["arquivos"][0]["nome"] == "trct.txt" and "Anexei 1 documento" in turno["texto"]
+
+
+def test_envio_vencido_ou_de_outra_conta_nao_vale(amb):
+    A, D, M, WE, app, _ = amb
+    nav = _cli(app); nav.post("/login", data={"senha": SENHA})
+    ia, _, _, tk = _autorizar(app, nav)
+    t = tk["access_token"]
+    anon = _cli(app)
+    assert anon.get("/mcp/envio/" + "x" * 43).status_code == 404
+    assert anon.get("/mcp/envio/..%2F..%2Fetc").status_code == 404
+    codigo, url = _link_envio(_chamar(ia, t, "pjecalc_enviar_arquivo")[0])
+    anon.post(url, files=[("documentos", ("a.txt", b"a", "text/plain"))])
+    e = M._envio_ler(codigo)
+    # de outra conta
+    M._envio_gravar(codigo, {**e, "usuario_id": 99})
+    assert _chamar(ia, t, "pjecalc_extrair_iniciar", envio=codigo)[1]
+    # vencido
+    M._envio_gravar(codigo, {**e, "expira_ts": 1})
+    assert anon.get(url).status_code == 404
+    assert anon.post(url, files=[("documentos", ("b.txt", b"b", "text/plain"))]).status_code == 404
+    assert _chamar(ia, t, "pjecalc_extrair_iniciar", envio=codigo)[1]
+    # texto curto sem envio continua recusado
+    assert _chamar(ia, t, "pjecalc_extrair_iniciar", texto_sentenca="curto")[1]

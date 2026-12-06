@@ -322,9 +322,10 @@ A3. Monte o JSON e chame pjecalc_validar; corrija o que for apontado e repita at
 A4. pjecalc_criar_previa → entregue o link da prévia. Daí em diante siga os passos 4 a 6 abaixo.
 
 MODO B — o app extrai (sempre nesta ordem):
-1. pjecalc_extrair_iniciar com o TEXTO INTEGRAL da sentença → devolve a sessão.
+0. Se a sentença ou os documentos (contracheques, cartões de ponto, TRCT, CCT) estiverem em ARQUIVO anexado, você não consegue repassá-los: chame pjecalc_enviar_arquivo, mostre o link ao usuário e espere ele dizer "pronto". Não transcreva documentos longos à mão.
+1. pjecalc_extrair_iniciar com o TEXTO INTEGRAL da sentença e/ou o envio do passo 0 → devolve a sessão.
 2. pjecalc_extrair_estado até a fase "resumo_pronto" (a extração leva de 1 a 3 minutos; consulte no máximo a cada 20 segundos). Mostre o resumo INTEIRO ao usuário, sem resumir.
-3. Se o usuário apontar erro, pjecalc_extrair_corrigir com as palavras dele; volte ao passo 2. Quando ele aprovar, pjecalc_extrair_confirmar.
+3. Se o usuário apontar erro ou trouxer documento novo, pjecalc_extrair_corrigir com as palavras dele (e o envio, se houver arquivo); volte ao passo 2. Quando ele aprovar, pjecalc_extrair_confirmar.
 4. pjecalc_extrair_estado até a fase "previa_pronta" e entregue o link da prévia. A prévia é revisada e CONFIRMADA PELO USUÁRIO NO SITE — você não confirma, e não deve dizer que o cálculo está pronto antes disso.
 5. Depois que o usuário disser que confirmou a prévia, pjecalc_executar. O cálculo entra numa fila (um por vez) e leva de 10 a 40 minutos.
 6. pjecalc_status para acompanhar (no máximo a cada 60 segundos) e pjecalc_resultado para o link do .PJC e as pendências.
@@ -338,20 +339,31 @@ def _ferramenta(nome: str, descricao: str, props: dict, obrig: list[str]) -> dic
 
 
 _SESSAO = {"sessao": {"type": "string", "description": "Identificador da sessão devolvido por pjecalc_extrair_iniciar"}}
+_ENVIO = {"envio": {"type": "string", "description": "Código devolvido por pjecalc_enviar_arquivo, depois que o usuário enviou os arquivos pelo link (opcional)"}}
 
 FERRAMENTAS = [
+    _ferramenta("pjecalc_enviar_arquivo",
+                "Use quando a sentença ou os documentos do processo (contracheques, cartões de "
+                "ponto, TRCT, CCT) estão em ARQUIVO anexado ao chat: você não consegue repassar o "
+                "arquivo, então esta ferramenta devolve um link pessoal (30 minutos) em que o "
+                "próprio usuário escolhe os arquivos no navegador.",
+                {}, []),
     _ferramenta("pjecalc_extrair_iniciar",
-                "Envia o texto integral de uma sentença trabalhista para extração. "
+                "Envia uma sentença trabalhista para extração: o texto integral, e/ou os arquivos "
+                "que o usuário enviou pelo link de pjecalc_enviar_arquivo. "
                 "Devolve a sessão; o resumo de validação fica pronto em 1 a 3 minutos.",
-                {"texto_sentenca": {"type": "string", "description": "Texto integral da sentença (e de decisões de embargos, se houver)"}},
-                ["texto_sentenca"]),
+                {"texto_sentenca": {"type": "string", "description": "Texto integral da sentença (e de decisões de embargos, se houver). Dispensável se a sentença foi enviada em arquivo."},
+                 **_ENVIO},
+                []),
     _ferramenta("pjecalc_extrair_estado",
                 "Consulta a extração: fase atual, resumo de validação, erro explicado ou link da prévia.",
                 _SESSAO, ["sessao"]),
     _ferramenta("pjecalc_extrair_corrigir",
-                "Envia correções do usuário ao resumo de validação; a IA refaz o resumo.",
-                {**_SESSAO, "correcoes": {"type": "string", "description": "Correções, nas palavras do usuário"}},
-                ["sessao", "correcoes"]),
+                "Envia correções do usuário ao resumo de validação e/ou documentos novos "
+                "(enviados pelo link de pjecalc_enviar_arquivo); a IA refaz o resumo.",
+                {**_SESSAO, "correcoes": {"type": "string", "description": "Correções, nas palavras do usuário"},
+                 **_ENVIO},
+                ["sessao"]),
     _ferramenta("pjecalc_extrair_confirmar",
                 "O usuário aprovou o resumo: gera a prévia do cálculo (1 a 3 minutos).",
                 _SESSAO, ["sessao"]),
@@ -399,6 +411,170 @@ class ErroFerramenta(Exception):
     """Mensagem para o usuário, em linguagem natural."""
 
 
+# ── envio de arquivos (link pessoal, 30 min) ─────────────────────────────────
+# O assistente não consegue repassar o arquivo anexado ao chat. Ele entrega ao
+# usuário um link pessoal; o usuário escolhe os arquivos no navegador; a
+# extração seguinte (ou a correção) os recebe pelo código do envio.
+
+_TTL_ENVIO = 30 * 60
+_RE_ENVIO = __import__("re").compile(r"[A-Za-z0-9_-]{30,60}")
+
+
+def _envios_dir():
+    from modules import webapp_extracao as WE
+    d = WE._STORE_DIR.parent / "envios_mcp"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _envio_ler(codigo: str) -> dict | None:
+    """Envio existente e dentro da validade; senão None."""
+    if not _RE_ENVIO.fullmatch(codigo or ""):
+        return None
+    f = _envios_dir() / codigo / "envio.json"
+    if not f.exists():
+        return None
+    e = json.loads(f.read_text(encoding="utf-8"))
+    return e if e.get("expira_ts", 0) > time.time() else None
+
+
+def _envio_gravar(codigo: str, e: dict) -> None:
+    (_envios_dir() / codigo / "envio.json").write_text(
+        json.dumps(e, ensure_ascii=False), encoding="utf-8")
+
+
+def _envio_limpar_vencidos() -> None:
+    import shutil
+    limite = time.time() - 86400
+    for d in _envios_dir().iterdir():
+        if d.is_dir() and d.stat().st_mtime < limite:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def _envio_consumir(args: dict, sid: str) -> list[dict]:
+    """Move os arquivos do envio para a sessão de extração e devolve os metas.
+    Sem `envio` nos argumentos devolve []."""
+    import shutil
+    from pathlib import Path
+
+    from modules import webapp_extracao as WE
+    from modules.acesso import usuario_atual
+    codigo = str(args.get("envio") or "").strip()
+    if not codigo:
+        return []
+    e = _envio_ler(codigo)
+    if e is None or e.get("usuario_id") != (usuario_atual() or {"id": 0})["id"]:
+        raise ErroFerramenta("Envio não encontrado ou vencido (o link vale 30 minutos). "
+                             "Gere outro com pjecalc_enviar_arquivo.")
+    if not e.get("arquivos"):
+        raise ErroFerramenta("Nenhum arquivo chegou por esse link ainda. Peça ao usuário "
+                             "para abrir o link, escolher os arquivos e clicar em Enviar.")
+    destino = WE._sessao_dir(sid) / "files"
+    n = sum(1 for _ in destino.iterdir())
+    metas = []
+    for i, m in enumerate(e["arquivos"]):
+        origem = Path(m["caminho"])
+        alvo = destino / f"m{n + i}_{origem.name}"
+        shutil.move(str(origem), str(alvo))
+        metas.append({**m, "caminho": str(alvo)})
+    shutil.rmtree(_envios_dir() / codigo, ignore_errors=True)
+    return metas
+
+
+_PAGINA_ENVIO = """<!doctype html><html lang="pt-br"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Enviar arquivos — Agente PJE-Calc</title>
+<body style="font-family:'Segoe UI',Arial,sans-serif;background:#f5f6fa;margin:0;padding:24px">
+<form method="post" enctype="multipart/form-data" style="background:#fff;padding:28px;
+border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.1);max-width:560px;margin:0 auto">
+<h2 style="color:#1a3a6b;margin:0 0 8px">Enviar arquivos do processo</h2>
+<p style="color:#6c757d;font-size:.9em;margin:0 0 16px">Este link é pessoal e vale 30 minutos.
+Aceita PDF, DOCX, TXT, planilhas e fotos, até 15 MB por arquivo.</p>
+{aviso}{ja}
+<label style="font-weight:600">Sentença (e decisão de embargos, se houver)</label>
+<input type="file" name="arquivo_sentenca" style="display:block;margin:6px 0 16px">
+<label style="font-weight:600">Outros documentos (contracheques, cartões de ponto, TRCT, CCT…)</label>
+<input type="file" name="documentos" multiple style="display:block;margin:6px 0 8px">
+<input type="text" name="contexto" placeholder="O que são esses documentos (opcional)"
+style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ced4da;border-radius:6px;margin-bottom:16px">
+<button style="width:100%;padding:10px;background:#1a3a6b;color:#fff;border:0;
+border-radius:6px;font-weight:600;cursor:pointer">Enviar</button>
+</form></body></html>"""
+
+
+def _pagina_envio(e: dict, aviso: str = "") -> str:
+    ja = ""
+    if e.get("arquivos"):
+        itens = "".join(f"<li>{escape(m['nome'])}</li>" for m in e["arquivos"])
+        ja = (f'<div style="background:#e8f5e9;border-radius:6px;padding:10px 14px;margin-bottom:16px">'
+              f'<strong>Recebido:</strong><ul style="margin:6px 0 0 18px;padding:0">{itens}</ul>'
+              f'<p style="margin:8px 0 0">Volte à conversa e responda <strong>pronto</strong>. '
+              f'Se faltou algum arquivo, envie abaixo.</p></div>')
+    if aviso:
+        aviso = (f'<div style="background:#fdecea;border-radius:6px;padding:10px 14px;'
+                 f'margin-bottom:16px">{escape(aviso)}</div>')
+    return _PAGINA_ENVIO.format(aviso=aviso, ja=ja)
+
+
+_ENVIO_INVALIDO = HTMLResponse(
+    "<p style=\"font-family:sans-serif\">Este link não existe ou venceu (vale 30 minutos). "
+    "Peça outro ao assistente.</p>", status_code=404)
+
+
+@router_mcp.get("/mcp/envio/{codigo}", response_class=HTMLResponse)
+async def envio_form(codigo: str):
+    e = _envio_ler(codigo)
+    return _pagina_envio(e) if e else _ENVIO_INVALIDO
+
+
+@router_mcp.post("/mcp/envio/{codigo}", response_class=HTMLResponse)
+async def envio_receber(codigo: str, request: Request):
+    from modules import webapp_extracao as WE
+    e = _envio_ler(codigo)
+    if e is None:
+        return _ENVIO_INVALIDO
+    form = await request.form()
+    sdir = _envios_dir() / codigo
+    (sdir / "files").mkdir(exist_ok=True)
+    ctx = str(form.get("contexto") or "").strip()[:200]
+    ups = [(u, "sentença/decisão principal") for u in form.getlist("arquivo_sentenca")]
+    ups += [(u, ctx) for u in form.getlist("documentos")]
+    ups = [(u, c) for u, c in ups if hasattr(u, "filename") and u.filename]
+    recusados = []
+    for u, c in ups:
+        if len(e["arquivos"]) >= WE._MAX_EXTRAS + 1:
+            recusados.append(u.filename)
+            continue
+        meta = await WE._salvar_upload(u, sdir, len(e["arquivos"]), c, eh_imagem=False)
+        if meta:
+            e["arquivos"].append(meta)
+        else:
+            recusados.append(u.filename)
+    _envio_gravar(codigo, e)
+    aviso = ""
+    if recusados:
+        aviso = ("Não foi possível receber: " + ", ".join(recusados) +
+                 f" (vazio, acima de 15 MB ou além do limite de {WE._MAX_EXTRAS + 1} arquivos).")
+    elif not ups:
+        aviso = "Escolha ao menos um arquivo."
+    return _pagina_envio(e, aviso)
+
+
+def _t_enviar_arquivo(args: dict, base: str) -> str:
+    from modules.acesso import usuario_atual
+    _envio_limpar_vencidos()
+    codigo = secrets.token_urlsafe(32)
+    (_envios_dir() / codigo / "files").mkdir(parents=True)
+    _envio_gravar(codigo, {"usuario_id": (usuario_atual() or {"id": 0})["id"],
+                           "expira_ts": time.time() + _TTL_ENVIO, "arquivos": []})
+    return (f"Link pessoal para o usuário enviar os arquivos (vale 30 minutos):\n"
+            f"{base}/mcp/envio/{codigo}\n\n"
+            f"envio: {codigo}\n"
+            "Mostre o link e peça para ele responder \"pronto\" depois de enviar. Então chame "
+            "pjecalc_extrair_iniciar com este envio (sentença em arquivo e documentos) ou "
+            "pjecalc_extrair_corrigir com sessao + envio (documentos novos numa extração em curso).")
+
+
 def _exigir_sessao(args: dict) -> str:
     from modules.acesso import _RE_SESSAO, pode_ver
     sid = str(args.get("sessao") or "").strip()
@@ -421,19 +597,21 @@ def _t_extrair_iniciar(args: dict, base: str) -> str:
     from modules import webapp_extracao as WE
     from modules.acesso import registrar_dono, usuario_atual
     texto = str(args.get("texto_sentenca") or "").strip()
-    if len(texto) < 500:
-        raise ErroFerramenta("O texto está curto demais para ser uma sentença. "
-                             "Envie o texto integral da decisão.")
+    tem_envio = bool(str(args.get("envio") or "").strip())
+    if not tem_envio and len(texto) < 500:
+        raise ErroFerramenta("O texto está curto demais para ser uma sentença. Envie o texto "
+                             "integral da decisão — ou, se ela está em arquivo, use pjecalc_enviar_arquivo.")
     sid = str(uuid.uuid4())
+    arquivos = _envio_consumir(args, sid)
     WE._sessao_dir(sid)
     registrar_dono(sid, (usuario_atual() or {"id": 0})["id"])
     WE._save_estado(sid, {
         "fase": "etapa1_processando",
         "criado_em": time.strftime("%Y-%m-%d %H:%M:%S"), "criado_ts": time.time(),
-        "texto_colado": texto, "arquivos": [], "conversa": [], "origem": "mcp",
+        "texto_colado": texto, "arquivos": arquivos, "conversa": [], "origem": "mcp",
     })
     WE._disparar(WE._worker_etapa1, sid)
-    return (f"Extração iniciada. sessao: {sid}\n"
+    return (f"Extração iniciada{f' com {len(arquivos)} arquivo(s)' if arquivos else ''}. sessao: {sid}\n"
             "O resumo de validação fica pronto em 1 a 3 minutos — consulte com "
             "pjecalc_extrair_estado.\n"
             f"Acompanhar no site: {base}/resumo/ia/{sid}")
@@ -470,15 +648,23 @@ def _t_extrair_corrigir(args: dict, base: str) -> str:
         raise ErroFerramenta("Sessão de extração não encontrada.")
     if e.get("fase") not in ("resumo_pronto", "erro_etapa2"):
         raise ErroFerramenta(f"Não é possível corrigir agora ({_FASES.get(e.get('fase'), e.get('fase'))}).")
-    if not correcoes:
-        raise ErroFerramenta("Descreva as correções.")
+    if not correcoes and not str(args.get("envio") or "").strip():
+        raise ErroFerramenta("Descreva as correções ou informe o envio com os documentos novos.")
+    arquivos = _envio_consumir(args, sid)
+    texto = correcoes or "Seguem documentos adicionais do processo."
+    if arquivos:
+        texto += (f"\n\n(Anexei {len(arquivos)} documento(s) adicional(is) nesta mensagem. "
+                  "Refaça a ETAPA 1 integrando as informações deles e as correções acima. "
+                  "NÃO gere o JSON ainda.)")
+    turno = {"role": "user", "texto": texto, "texto_original": correcoes}
+    if arquivos:
+        turno["arquivos"] = arquivos
     e.pop("correcao_pendente", None)
     e["fase"] = "etapa1_processando"
     for k in ("erro", "erro_tecnico", "erro_explicacao", "aviso", "aviso_recuperacao"):
         e.pop(k, None)
     WE._save_estado(sid, e)
-    WE._disparar(WE._worker_correcao, sid,
-                 {"role": "user", "texto": correcoes, "texto_original": correcoes})
+    WE._disparar(WE._worker_correcao, sid, turno)
     return "Correções enviadas. O resumo está sendo refeito — consulte pjecalc_extrair_estado em 20 segundos."
 
 
@@ -689,6 +875,7 @@ def _t_meus_calculos(args: dict, base: str) -> str:
 
 
 _EXEC = {
+    "pjecalc_enviar_arquivo": _t_enviar_arquivo,
     "pjecalc_extrair_iniciar": _t_extrair_iniciar,
     "pjecalc_extrair_estado": _t_extrair_estado,
     "pjecalc_extrair_corrigir": _t_extrair_corrigir,

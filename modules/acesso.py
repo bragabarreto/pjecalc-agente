@@ -310,7 +310,9 @@ class AcessoMiddleware:
         # Conector MCP: estas rotas têm autenticação PRÓPRIA (token do
         # conector) e são chamadas por aplicativos, sem o cookie do site. A
         # tela de autorização (/mcp/oauth/authorize) NÃO está aqui: exige login.
-        if path in _MCP_ABERTAS or path.startswith("/.well-known/oauth-"):
+        # /mcp/envio/<código>: link pessoal de envio de arquivos (30 min) — o
+        # código aleatório do link é a credencial.
+        if path in _MCP_ABERTAS or path.startswith(("/.well-known/oauth-", "/mcp/envio/")):
             return await self.app(scope, receive, send)
         ck = _cookie(h, COOKIE)
         if hmac.compare_digest(ck, _token(cred)):
