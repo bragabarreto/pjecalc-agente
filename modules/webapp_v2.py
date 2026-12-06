@@ -421,6 +421,7 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
                     f'<span style="color:#6c757d;font-size:0.85rem;">'
                     f'({_P(_calc.arquivo_pjc).name})</span>'
                 )
+                _download_html = f'<span id="pjc-anterior">{_download_html}</span>'
         finally:
             _db.close()
     except Exception:
@@ -589,7 +590,7 @@ button {{ padding: 6px 12px; font-size: 0.9rem; cursor: pointer; }}
 </style></head><body>
 <h1>Automação v2 <span id="status" class="status running">⏳ iniciando…</span></h1>
 <p>Sessão: <code>{sessao_id}</code> · <a href="/previa/v2/{sessao_id}">← voltar à prévia</a></p>
-{_fid_html}
+<div id="resultado-anterior">{_fid_html}</div>
 <div id="andamento">
   <div class="trilho" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="andamento-trilho"><div class="barra" id="andamento-barra"></div></div>
   <div class="legenda"><span id="andamento-etapa">Consultando o andamento…</span><b id="andamento-pct">0%</b></div>
@@ -659,10 +660,29 @@ ligarSSE(es);
 
 // Barra de andamento: consulta o percentual calculado no servidor (mesma
 // fonte do conector). Independe do SSE — segue valendo se ele cair.
-let andamentoTimer = null;
+// Durante uma nova execução, a conferência e o arquivo da execução ANTERIOR
+// saem da tela (não são deste run); ao concluir, um link recarrega a página.
+let andamentoTimer = null, viuExecucao = false;
+const ROTULO_ESTADO = {{fila: '⏳ na fila', executando: '⏳ executando', concluido: '✓ concluído', erro: '❌ erro', interrompido: '⚠ interrompida'}};
 function atualizarAndamento() {{
   fetch('/api/progresso/v2/{sessao_id}').then(r => r.ok ? r.json() : null).then(d => {{
     if (!d) return;
+    const emCurso = d.estado === 'fila' || d.estado === 'executando';
+    const anterior = document.getElementById('resultado-anterior');
+    const pjcAnterior = document.getElementById('pjc-anterior');
+    if (emCurso) {{
+      viuExecucao = true;
+      anterior.style.display = 'none';
+      if (pjcAnterior) pjcAnterior.style.display = 'none';
+    }} else if (viuExecucao && d.estado === 'concluido') {{
+      viuExecucao = false;
+      anterior.innerHTML = '<p>Execução concluída. <a href="/instrucoes/v2/{sessao_id}">Ver a conferência de fidelidade</a></p>';
+      anterior.style.display = '';
+    }}
+    if (ROTULO_ESTADO[d.estado] && status.classList.contains('running')) {{
+      status.textContent = ROTULO_ESTADO[d.estado];
+      if (!emCurso) status.className = 'status ' + (d.estado === 'concluido' ? 'done' : 'error');
+    }}
     document.getElementById('andamento-barra').style.width = d.pct + '%';
     document.getElementById('andamento-trilho').setAttribute('aria-valuenow', d.pct);
     document.getElementById('andamento-pct').textContent = d.pct + '%';

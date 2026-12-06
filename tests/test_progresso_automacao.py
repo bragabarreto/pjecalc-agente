@@ -40,14 +40,14 @@ def test_percentual_cresce_de_0_a_100_sem_voltar():
 
 def test_verbas_avancam_por_verba_salva():
     i = LOG.index("Fase 4 — Verbas Principais")
-    assert calcular_progresso(LOG[:i + 1]) == {"pct": 28, "etapa": "Verbas"}
+    assert calcular_progresso(LOG[:i + 1]) == {"pct": 22, "etapa": "Verbas: preparando o lançamento"}
     assert calcular_progresso(LOG[:i + 3]) == {"pct": 35, "etapa": "Verbas (1 de 4)"}
-    assert calcular_progresso(LOG[:i + 6]) == {"pct": 58, "etapa": "Verbas (4 de 4)"}
+    assert calcular_progresso(LOG[:i + 6]) == {"pct": 56, "etapa": "Verbas (4 de 4)"}
 
 
 def test_retry_de_fase_nao_faz_a_barra_voltar():
     linhas = LOG[:LOG.index("Fase 8 — FGTS") + 1] + ["Fase 2b — Férias (11 período(s))"]
-    assert calcular_progresso(linhas)["pct"] == 75
+    assert calcular_progresso(linhas)["pct"] == 74
     # "Fase 2a"/"Fase 10a" não se confundem com "Fase 2"/"Fase 10"
     assert calcular_progresso(["Fase 2a — Faltas"])["pct"] == 10
     assert calcular_progresso(["Fase 10a — Salário-Família"])["pct"] == 0
@@ -113,3 +113,28 @@ def amb_mcp(amb):
     nav = _cli(app); nav.post("/login", data={"senha": SENHA})
     ia, _, _, tk = _autorizar(app, nav)
     return A, M, app, ia, tk["access_token"]
+
+
+def test_marcos_intermediarios_nao_deixam_o_andamento_parado():
+    """Entre o início das verbas e a 1ª verba salva, e entre a última verba e o
+    FGTS, o bot leva minutos: o lançamento, o início de cada verba, os reflexos
+    e os ajustes finais também movem a barra."""
+    base = ["Fase 4 — Verbas Principais", "  Verbas: 2 principais"]
+    passos = [
+        ("  → Lançamento Expresso BATCH (2 verba(s), single save)", 24),
+        ("  ✓ Batch save concluído", 27),
+        ("  → Ajustar parâmetros: A (busca: 'A')", 35),
+        ("    ✓ Parâmetros 'A' salvos", 42),
+        ("  → Ajustar parâmetros: B (busca: 'B')", 49),
+        ("    ✓ Parâmetros 'B' salvos", 56),
+        ("  → #80-ED Parâmetros do reflexo 'R1': aplicando override", 58),
+        ("    ✓ #80-ED override do reflexo 'R1' salvo", 59),
+        ("Fase 4 concluída", 63),
+        ("  → Desmarcar incidências do default 'ÚLTIMA REMUNERAÇÃO'", 66),
+        ("  → Fechar cálculo (pós-Correções)", 70),
+        ("Fase 8 — FGTS", 74),
+    ]
+    linhas = list(base)
+    for linha, pct in passos:
+        linhas.append(linha)
+        assert calcular_progresso(linhas)["pct"] == pct, linha

@@ -20,29 +20,46 @@ _MARCOS: list[tuple[re.Pattern, int, str]] = [
     (re.compile(r"^Fase 2a —"), 10, "Faltas"),
     (re.compile(r"^Fase 2b —"), 11, "Férias"),
     (re.compile(r"^Fase 3 —"), 16, "Histórico salarial"),
-    (re.compile(r"^Fase 5 — Cartão"), 22, "Cartão de ponto"),
-    (re.compile(r"^Fase 4 — Verbas"), 28, "Verbas"),
-    (re.compile(r"^Fase 4 concluída"), 66, "Ajustes finais das verbas"),
-    (re.compile(r"^Fase 8 —"), 75, "FGTS"),
-    (re.compile(r"^Fase 9 —"), 79, "Contribuição social"),
-    (re.compile(r"^Fase 10 —"), 81, "Imposto de renda"),
-    (re.compile(r"^Fase 11b? —"), 83, "Honorários, multas e indenizações"),
-    (re.compile(r"^Fase 12 —"), 86, "Custas"),
-    (re.compile(r"^Fase 13 —"), 89, "Correção, juros e multa"),
-    (re.compile(r"^Fase 14 —"), 92, "Liquidação"),
+    (re.compile(r"^Fase 5 — Cartão"), 20, "Cartão de ponto"),
+    (re.compile(r"^Fase 4 — Verbas"), 22, "Verbas: preparando o lançamento"),
+    (re.compile(r"^\s*→ Lançamento Expresso"), 24, "Verbas: lançando"),
+    (re.compile(r"^\s*✓ Batch save concluído"), 27, "Verbas lançadas; ajustando os parâmetros"),
+    (re.compile(r"^\s*→ #80-ED Parâmetros do reflexo"), 58, "Ajustando os reflexos"),
+    (re.compile(r"^Fase 4 concluída"), 63, "Conferindo as verbas"),
+    (re.compile(r"^\s*→ Desmarcar incidências do default"), 66, "Ajustes finais das verbas"),
+    (re.compile(r"^\s*→ Fechar cálculo \(pós-Correções\)"), 70, "Ajustes finais das verbas"),
+    (re.compile(r"^Fase 8 —"), 74, "FGTS"),
+    (re.compile(r"^Fase 9 —"), 78, "Contribuição social"),
+    (re.compile(r"^Fase 10 —"), 80, "Imposto de renda"),
+    (re.compile(r"^Fase 11b? —"), 82, "Honorários, multas e indenizações"),
+    (re.compile(r"^Fase 12 —"), 85, "Custas"),
+    (re.compile(r"^Fase 13 —"), 88, "Correção, juros e multa"),
+    (re.compile(r"^Fase 14 —"), 91, "Liquidação"),
+    (re.compile(r"^\s*✓ Navegação Liquidar"), 93, "Liquidação"),
+    (re.compile(r"^\s*→ Botão Exportar"), 96, "Exportando o arquivo"),
     (re.compile(r"^✓ PJC gerado"), 98, "Conferência do arquivo"),
     (re.compile(r"^PJC_GERADO:"), 100, "Concluído"),
 ]
-_VERBAS_INI, _VERBAS_FIM = 28, 58
+# Dentro das verbas o avanço é por verba: metade ao começar o ajuste dos
+# parâmetros, inteira ao salvar. Os reflexos somam 1 ponto cada (até 62).
+_VERBAS_INI, _VERBAS_FIM, _REFLEXOS_INI, _REFLEXOS_FIM = 28, 56, 58, 62
 _RE_N_VERBAS = re.compile(r"Verbas:\s*(\d+)\s+principais")
+_RE_VERBA_INICIO = re.compile(r"→ Ajustar parâmetros: (.+?) \(busca:")
 _RE_VERBA_SALVA = re.compile(r"✓ Parâmetros '(.+?)' salvos")
+_RE_REFLEXO_SALVO = re.compile(r"#80-ED override do reflexo '(.+?)' salvo")
 _INICIO_EXECUCAO = "══ Automação v2 iniciada"
 
 
 def calcular_progresso(linhas) -> dict:
     """{"pct": 0–100, "etapa": str} a partir das linhas do registro de UMA execução."""
     pct, etapa = 0, "Aguardando o início"
-    n_verbas, salvas, em_verbas = 0, set(), False
+    n_verbas, iniciadas, salvas, reflexos, em_verbas = 0, set(), set(), set(), False
+
+    def subir(p, nome):
+        nonlocal pct, etapa
+        if p >= pct:
+            pct, etapa = p, nome
+
     for ln in linhas:
         ln = str(ln)
         m = _RE_N_VERBAS.search(ln)
@@ -50,18 +67,33 @@ def calcular_progresso(linhas) -> dict:
             n_verbas = int(m.group(1))
         for rx, p, nome in _MARCOS:
             if rx.match(ln):
-                if p >= pct:
-                    pct, etapa = p, nome
-                em_verbas = p == _VERBAS_INI
+                subir(p, nome)
+                if ln.startswith("Fase 4 —"):
+                    em_verbas = True
+                elif ln.startswith("Fase 4 concluída"):
+                    em_verbas = False
                 break
         else:
-            m = _RE_VERBA_SALVA.search(ln)
-            if m and em_verbas and n_verbas:
-                salvas.add(m.group(1))
-                k = min(len(salvas), n_verbas)
-                p = _VERBAS_INI + (_VERBAS_FIM - _VERBAS_INI) * k // n_verbas
-                if p >= pct:
-                    pct, etapa = p, f"Verbas ({k} de {n_verbas})"
+            if not em_verbas:
+                continue
+            m = _RE_REFLEXO_SALVO.search(ln)
+            if m:
+                reflexos.add(m.group(1))
+                subir(min(_REFLEXOS_INI + len(reflexos), _REFLEXOS_FIM), "Ajustando os reflexos")
+                continue
+            if not n_verbas:
+                continue
+            mi, ms = _RE_VERBA_INICIO.search(ln), _RE_VERBA_SALVA.search(ln)
+            if mi:
+                iniciadas.add(mi.group(1))
+            elif ms:
+                salvas.add(ms.group(1))
+            else:
+                continue
+            k = min(len(salvas), n_verbas)
+            em_curso = 1 if len(iniciadas) > len(salvas) and k < n_verbas else 0
+            p = _VERBAS_INI + (_VERBAS_FIM - _VERBAS_INI) * (2 * k + em_curso) // (2 * n_verbas)
+            subir(p, f"Verbas ({min(k + em_curso, n_verbas)} de {n_verbas})")
     return {"pct": pct, "etapa": etapa}
 
 
