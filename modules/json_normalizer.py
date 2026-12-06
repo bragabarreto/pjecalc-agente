@@ -692,7 +692,9 @@ def _norm_saldo_salario_calculado_proporcional(data: dict[str, Any]) -> None:
             bc["historico_nome"] = nome_base
         bc["proporcionaliza"] = "SIM"
         fc["divisor"] = {"tipo": "OUTRO_VALOR", "valor": 1}
-        fc["multiplicador"] = 1
+        # o multiplicador já reduzido pela limitação à inicial é preservado
+        if not str(p.get("comentarios") or "").startswith("LIMITACAO A INICIAL"):
+            fc["multiplicador"] = 1
         fc["quantidade"] = {"tipo": "INFORMADA", "valor": 1}
         vd = p.get("valor_devido")
         if isinstance(vd, dict):
@@ -1676,6 +1678,19 @@ def _norm_cap_periodo_inicio_admissao(data: dict[str, Any]) -> None:
                      f"reflexo '{r.get('nome')}'")
 
 
+def _norm_contrato_em_curso(data: dict[str, Any]) -> None:
+    """Contrato EM CURSO (sem `data_demissao`): não há aviso prévio a apurar nem
+    a projetar. O PJE-Calc aceita Desligamento vazio desde que haja Data Final
+    (manual: "Período de cálculo requer pelo menos Desligamento OU Data Final").
+    """
+    pc = data.get("parametros_calculo")
+    if not isinstance(pc, dict) or (pc.get("data_demissao") or "").strip():
+        return
+    pc["data_demissao"] = None
+    pc["projeta_aviso_indenizado"] = False
+    pc["apuracao_aviso_previo"] = "NAO_APURAR"
+
+
 def _norm_prescricao_marco_fixado_na_sentenca(
     data: dict[str, Any], sentenca_texto: str | None = None
 ) -> None:
@@ -2148,6 +2163,11 @@ def _norm_dano_moral_sumula_439_false(data: dict[str, Any]) -> None:
     `juros_aplicar_sumula_439=False` — o bot então desmarca explicitamente.
     """
     if not isinstance(data, dict):
+        return
+    # Preferência do usuário (modules/preferencias.py) registrada na prévia:
+    # ele escolheu aplicar a Súmula 439 quando a sentença é omissa.
+    _meta = data.get("meta")
+    if isinstance(_meta, dict) and (_meta.get("preferencias") or {}).get("dano_moral_sumula_439") == "sim":
         return
     import logging
     _log = logging.getLogger(__name__)
@@ -2780,6 +2800,186 @@ def _reflexo_tipo(nome: str) -> str:
     """Prefixo do reflexo antes de ' SOBRE ' (o TIPO: 13º, Férias, HE…)."""
     n = (nome or "").upper().strip()
     return n.split(" SOBRE ")[0].strip() if " SOBRE " in n else n
+
+
+_OJ394_CORTE = (2023, 3, 20)  # horas extras trabalhadas a partir de 20/03/2023
+_OJ394_SUFIXO = " - OJ 394"
+_OJ394_RE = None
+_OJ394_NEG_RE = None
+
+
+def _menciona_oj_394(texto: Any) -> bool:
+    """A sentença determina a repercussão do repouso MAJORADO pelas horas
+    extras nas demais parcelas (OJ 394 da SDI-1, redação de 2023)? Vale a
+    referência à OJ, ao precedente (IRR 9 do TST — IncJulgRREmbRep 10169-57.2013.5.05.0024)
+    ou a descrição da própria dinâmica. Menção negada na vizinhança
+    ("não repercute", "indefiro", "afasta") não conta."""
+    global _OJ394_RE, _OJ394_NEG_RE
+    import re as _re
+    if _OJ394_RE is None:
+        _OJ394_RE = _re.compile(
+            r"(?:\bOJ\s*-?\s*(?:N[O.]?\s*)?394\b"
+            r"|ORIENTACAO\s+JURISPRUDENCIAL\s+(?:N[O.]?\s*)?394\b"
+            r"|10169-57\.2013"
+            # IRR 9 do TST = precedente do entendimento atual da OJ 394
+            r"|\bIRR\s*-?\s*(?:N[O.]?\s*)?0*9\b"
+            r"|\bTEMA\s+(?:REPETITIVO\s+)?(?:N[O.]?\s*)?0*9\s+(?:DE\s+IRR\s+)?DO\s+(?:C\.\s*)?TST\b"
+            r"|\bTEMA\s+REPETITIVO\s+(?:N[O.]?\s*)?0*9\b"
+            r"|MAJORACAO\s+DO\s+(?:VALOR\s+DO\s+)?(?:REPOUSO|RSR|DSR|DESCANSO)[^.]{0,200}(?:REPERCUT|REFLET|INCID|INTEGR)"
+            r"|(?:REPOUSO|RSR|DSR|DESCANSO)[^.]{0,80}MAJORAD[^.]{0,160}(?:REPERCUT|REFLET|INCID|INTEGR))"
+        )
+        _OJ394_NEG_RE = _re.compile(
+            r"(?:\bNAO\s+(?:SE\s+)?(?:APLIC|INCID|REPERCUT|REFLET|CABE|HA\b|DEVE)"
+            r"|\bSEM\s+(?:APLICA|REPERCUSS|REFLEX)|\bINAPLIC|\bAFAST|\bDESCAB|\bINDEFIR|\bINDEFER|\bIMPROCED"
+            # entendimento ANTIGO da OJ 394 (horas anteriores a 20/03/2023)
+            r"|\bINDEVID|\bVEDA|\bSOB\s+PENA\s+DE|\bREDACAO\s+(?:ANTERIOR|ANTIGA|ORIGINAL))"
+        )
+    t = _sa_upper(texto)
+    for m in _OJ394_RE.finditer(t):
+        if not _OJ394_NEG_RE.search(t[max(0, m.start() - 70): m.end() + 70]):
+            return True
+    return False
+
+
+def _oj394_tipo_reflexo(r: dict) -> str:
+    """'RSR' | 'ALVO' (13º, férias, aviso) | '' para um reflexo."""
+    n = _sa_upper(r.get("expresso_reflex_alvo") or r.get("nome"))
+    if n.startswith(("REPOUSO SEMANAL", "RSR", "DSR", "DESCANSO SEMANAL")):
+        return "RSR"
+    if n.startswith(("13", "DECIMO TERCEIRO", "FERIAS", "AVISO PREVIO")):
+        return "ALVO"
+    return ""
+
+
+def _norm_oj_394(data: dict[str, Any], sentenca_texto: str | None = None) -> None:
+    """OJ 394 da SDI-1 (redação de 2023): o repouso majorado pelas horas extras
+    entra na BASE dos reflexos em 13º, férias e aviso — só para horas extras
+    trabalhadas a partir de 20/03/2023.
+
+    Regra do usuário (06/12/2026): só quando a SENTENÇA determinar (referência
+    à OJ, ao precedente do TST ou à própria dinâmica). Sinal: o texto da
+    sentença ou, sem ele, um reflexo que a IA já emitiu com o repouso em
+    `parametros_override.bases_adicionais`.
+
+    No PJE-Calc (confirmado em 06/12/2026, verba-calculo.xhtml): o form do
+    reflexo oferece em "Base de Cálculo" os demais reflexos ATIVOS da mesma
+    principal; incluir o "REPOUSO SEMANAL REMUNERADO E FERIADO SOBRE <verba>"
+    é aceito e salvo. Como a base vale para o período inteiro do reflexo, a
+    verba que CRUZA 20/03/2023 é dividida em duas na prévia: a 1ª termina em
+    19/03/2023 (sem o repouso na base); a 2ª, "<nome> - OJ 394", começa em
+    20/03/2023 com o repouso na base. Idempotente.
+    """
+    verbas = data.get("verbas_principais")
+    if not isinstance(verbas, list):
+        return
+    import logging
+    from datetime import datetime as _date
+    _log = logging.getLogger(__name__)
+    corte = _date(*_OJ394_CORTE)
+    pelo_texto = bool(sentenca_texto and str(sentenca_texto).strip()) and _menciona_oj_394(sentenca_texto)
+
+    def _marcada(v: dict) -> bool:
+        for r in v.get("reflexos") or []:
+            ov = r.get("parametros_override") if isinstance(r, dict) else None
+            if isinstance(ov, dict) and any("REPOUSO" in _sa_upper(b) for b in (ov.get("bases_adicionais") or [])):
+                return True
+        return False
+
+    def _por_base(v: dict) -> None:
+        refl = [r for r in (v.get("reflexos") or []) if isinstance(r, dict)]
+        rsr = next((r for r in refl if _oj394_tipo_reflexo(r) == "RSR"), None)
+        nome_rsr = str(rsr.get("expresso_reflex_alvo") or rsr.get("nome"))
+        for r in refl:
+            if _oj394_tipo_reflexo(r) != "ALVO" or _sa_upper(r.get("estrategia_reflexa") or "CHECKBOX_PAINEL") != "CHECKBOX_PAINEL":
+                continue
+            ov = r.get("parametros_override")
+            if not isinstance(ov, dict):
+                ov = r["parametros_override"] = {}
+            ov["bases_adicionais"] = [nome_rsr]
+
+    def _filtra_meses(obj: Any, antes: bool) -> None:
+        vm = obj.get("valores_mensais") if isinstance(obj, dict) else None
+        if not isinstance(vm, list):
+            return
+        def _ok(e):
+            try:
+                mm, aa = str(e.get("mes")).split("/")
+                d = _date(int(aa), int(mm), 1)
+            except Exception:
+                return True
+            return (d < _date(2023, 3, 1)) if antes else (d >= _date(2023, 3, 1))
+        obj["valores_mensais"] = [e for e in vm if _ok(e)]  # março/2023 fica na 2ª
+
+    novas: list[tuple[int, dict]] = []
+    ids = {str(x.get("id")) for x in verbas if isinstance(x, dict)}
+    nomes = {_sa_upper(x.get("nome_pjecalc")) for x in verbas if isinstance(x, dict)}
+    for i, v in enumerate(verbas):
+        if not isinstance(v, dict) or not isinstance(v.get("parametros"), dict):
+            continue
+        tipos = [_oj394_tipo_reflexo(r) for r in (v.get("reflexos") or []) if isinstance(r, dict)]
+        if "RSR" not in tipos or "ALVO" not in tipos:
+            continue
+        if not (pelo_texto or _marcada(v)):
+            continue
+        p = v["parametros"]
+        ini, fim = _fer_parse(p.get("periodo_inicio")), _fer_parse(p.get("periodo_fim"))
+        if not ini or not fim or fim < corte:
+            continue
+        nome = str(v.get("nome_pjecalc") or v.get("expresso_alvo") or v.get("nome_sentenca") or "").strip()
+        if ini >= corte or _sa_upper(nome).endswith(_sa_upper(_OJ394_SUFIXO)):
+            _por_base(v)
+            continue
+        # cruza o corte → divide
+        limite = _MAXLEN_DESCRICAO_PJECALC - len(_OJ394_SUFIXO)
+        novo_nome = " ".join(nome.split())[:limite].rstrip(" -") + _OJ394_SUFIXO
+        if _sa_upper(novo_nome) in nomes:
+            continue
+        nv = copy.deepcopy(v)
+        nid = f"{v.get('id')}_oj394"
+        while nid in ids:
+            nid += "_"
+        ids.add(nid)
+        nomes.add(_sa_upper(novo_nome))
+        nv["id"], nv["nome_pjecalc"] = nid, novo_nome
+        nv["nome_sentenca"] = f"{v.get('nome_sentenca') or nome} - a partir de 20/03/2023 (OJ 394 SDI-1)"
+        if _sa_upper(v.get("estrategia_preenchimento")) in ("EXPRESSO_DIRETO", "EXPRESSO_ADAPTADO") and v.get("expresso_alvo"):
+            nv["estrategia_preenchimento"] = "expresso_adaptado"  # mesmo alvo → 2ª passada (#80-BY-12)
+        p["periodo_fim"] = "19/03/2023"
+        nv["parametros"]["periodo_inicio"] = "20/03/2023"
+        for chave in ("janela_ocorrencias_inicio", "janela_ocorrencias_fim"):
+            p.pop(chave, None)
+            nv["parametros"].pop(chave, None)
+        _filtra_meses(v.get("ocorrencias_override"), True)
+        _filtra_meses(nv.get("ocorrencias_override"), False)
+        for r in v.get("reflexos") or []:
+            if isinstance(r, dict):
+                _filtra_meses(r.get("ocorrencias_override"), True)
+                ov = r.get("parametros_override")
+                if isinstance(ov, dict):
+                    ov.pop("bases_adicionais", None)
+        for r in nv.get("reflexos") or []:
+            if not isinstance(r, dict):
+                continue
+            _filtra_meses(r.get("ocorrencias_override"), False)
+            if r.get("id"):
+                r["id"] = f"{r['id']}_oj394"
+            if r.get("verba_principal_id"):
+                r["verba_principal_id"] = nid
+            alvo = str(r.get("expresso_reflex_alvo") or "")
+            if " SOBRE " in alvo.upper():
+                tipo = alvo[: alvo.upper().index(" SOBRE ")]
+                r["expresso_reflex_alvo"] = f"{tipo} SOBRE {novo_nome}"
+                if r.get("nome"):
+                    r["nome"] = r["expresso_reflex_alvo"]
+        _por_base(nv)
+        nv["parametros"]["comentarios"] = (
+            "OJ 394 SDI-1: horas a partir de 20/03/2023; repouso majorado na base de 13o, ferias e aviso. "
+            + str(p.get("comentarios") or "")).strip()[:255]
+        novas.append((i, nv))
+        _log.warning("Normalizer OJ 394: verba '%s' cruza 20/03/2023 → dividida; '%s' leva o repouso na base "
+                     "dos reflexos em 13º, férias e aviso", nome, novo_nome)
+    for i, nv in reversed(novas):
+        verbas.insert(i + 1, nv)
 
 
 def _norm_reflexos_sem_checkbox_viram_manual(data: dict[str, Any]) -> None:
@@ -3691,6 +3891,7 @@ def normalize_v2_json(
     # liquidação aborta com listagem vazia. Cap no piso ANTES da prévia.
     # #80-EK (ANTES do #78): marco prescricional próprio da sentença, anterior
     # ao quinquênio → desmarca a quinquenal; a Data Inicial carrega o marco.
+    _norm_contrato_em_curso(data)
     _norm_prescricao_marco_fixado_na_sentenca(data, sentenca_texto=sentenca_texto)
     _norm_cap_periodo_inicio_prescricao(data)
     _norm_cap_periodo_inicio_admissao(data)
@@ -3753,6 +3954,7 @@ def normalize_v2_json(
     # senão o fallback do bot cria o reflexo com div 1/mult 1 (100% da base).
     # DEPOIS do #80-AJ (que já saneou alvos e removeu "FGTS SOBRE").
     _norm_reflexos_sem_checkbox_viram_manual(data)
+    _norm_oj_394(data, sentenca_texto=sentenca_texto)
 
     # Salvaguarda #80-EA (0000725-37): verba com VALOR PAGO (CALCULADO ou
     # INFORMADO > 0) ⇒ gerar_reflexa/gerar_principal = DIFERENCA. Com DEVIDO

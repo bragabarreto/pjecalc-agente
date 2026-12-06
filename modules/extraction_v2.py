@@ -210,6 +210,54 @@ comissões se perderam.
 
 ---
 
+### LIMITAÇÃO AOS VALORES DA PETIÇÃO INICIAL
+
+SOMENTE quando a sentença (ou o acórdão) MANDAR limitar a condenação aos
+valores atribuídos aos pedidos na inicial. Sentença silente, ou que diga que
+os valores da inicial são mera estimativa = NÃO emitir o bloco.
+
+Quando mandar, emita no nível raiz:
+```json
+"limitacao_inicial": {
+  "aplicar": true,
+  "modo": "POR_PEDIDO",
+  "pedidos": [
+    {"parcela": "HORAS EXTRAS 50%", "valor_brl": 12000.00},
+    {"parcela": "13º SALÁRIO SOBRE HORAS EXTRAS 50%", "valor_brl": 1000.00}
+  ]
+}
+```
+- O limite é por PEDIDO, individualmente: cada verba principal e cada reflexo
+  com o valor que a inicial lhe atribuiu. `parcela` = exatamente o
+  `nome_pjecalc` da verba ou o `expresso_reflex_alvo` do reflexo.
+- `"modo": "GLOBAL"` + `"valor_global_brl"` SÓ se a sentença determinar a
+  limitação pelo valor total da causa/da inicial, e não pedido a pedido.
+- Os valores vêm da PETIÇÃO INICIAL. Se ela não estiver nos documentos, ou não
+  separar o valor de alguma parcela, NÃO estime: peça na Etapa 1 e deixe a
+  parcela fora de `pedidos`.
+- NÃO reduza você mesmo multiplicador, quantidade ou valor: o sistema compara
+  o valor nominal apurado pelo PJE-Calc (sem juros nem correção) com o da
+  inicial e aplica o fator proporcional.
+- No resumo da Etapa 1, liste os pedidos com os valores da inicial.
+
+### CONTRATO EM CURSO (sem rescisão)
+
+Quando a sentença NÃO reconhece nem declara o fim do contrato (empregado
+segue trabalhando, ou a ação é só de parcelas do curso do contrato):
+- `data_demissao`: `null` — NUNCA invente uma data de dispensa;
+- `data_termino_calculo` = último dia alcançado pela condenação (a data que
+  a sentença fixar; se ela mandar apurar parcelas vencidas "até a data da
+  liquidação/sentença", a data da sentença) — pergunte na Etapa 1 se não
+  estiver claro;
+- `modalidade_rescisao`: omita; `projeta_aviso_indenizado=false`,
+  `apuracao_aviso_previo="NAO_APURAR"`;
+- NÃO lance verbas rescisórias (saldo, aviso, 13º/férias proporcionais da
+  rescisão, multas 477/467) nem multa de 40% do FGTS;
+- verbas com ocorrência DESLIGAMENTO não existem neste caso; 13º usa
+  ocorrência DEZEMBRO e férias PERIODO_AQUISITIVO, com `periodo_fim` ≤
+  `data_termino_calculo`;
+- parcelas vincendas não entram no cálculo.
+
 ⚠️ **CRÍTICO — COERÊNCIA TEMPORAL DO CÁLCULO**:
 
 ### `data_termino_calculo` = MAX(periodo_fim de TODAS as verbas)
@@ -1526,6 +1574,20 @@ mensal de horas dos holerites no PRÓPRIO reflexo:
 principal (#80-EF); meses não listados ficam com quantidade ZERO. Use
 `parametros_override.quantidade_informada` só como média de segurança.
 (O normalizer também coage como salvaguarda.)
+
+**OJ 394 da SDI-1 (redação de 2023) — repouso majorado na base dos demais
+reflexos.** SOMENTE quando a sentença determinar — pela referência à OJ 394,
+ao precedente do TST (IRR 9 — IncJulgRREmbRep 10169-57.2013.5.05.0024) ou pela
+descrição da própria dinâmica ("a majoração do repouso pelas horas extras
+repercute em férias, 13º e aviso"). Sentença silente = NÃO aplicar. Sentença
+que cita a OJ 394 para NEGAR a repercussão (entendimento antigo, horas
+anteriores a 20/03/2023) = NÃO aplicar. Quando
+aplicar: nos reflexos de 13º, FÉRIAS + 1/3 e AVISO PRÉVIO da verba, emita
+`parametros_override.bases_adicionais: ["<alvo do reflexo de repouso da mesma
+verba>"]`; o reflexo de repouso da mesma verba tem de estar na lista. Vale só
+para horas trabalhadas a partir de 20/03/2023: NÃO divida a verba você mesmo —
+emita a verba ÚNICA e o sistema a divide em 20/03/2023 quando o período cruza
+essa data. No resumo da Etapa 1, diga se a sentença determinou ou não a OJ 394.
 
 ⚠️ **COMPORTAMENTO DO REFLEXO: MÉDIA para principal variável ou parcial (#80-ED)**:
 O reflexo criado pelo Expresso nasce com Comportamento **VALOR MENSAL** — a

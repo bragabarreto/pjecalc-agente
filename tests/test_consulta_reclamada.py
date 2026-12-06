@@ -88,3 +88,13 @@ def test_bot_aplica_empregador_cs_na_tela_regerar_e_confere_no_dom():
                    "formulario:cancelarGeracao", "🛑 Empregador (CS) NÃO aplicado"):
         assert trecho in corpo, trecho
     assert "self._aplicar_empregador_cs()" in src
+
+
+def test_fim_do_simples_nao_passa_do_mes_corrente(monkeypatch):
+    """O PJE-Calc recusa período do Simples que termina depois do mês corrente."""
+    from datetime import date
+    import modules.consulta_reclamada as cr
+    monkeypatch.setattr(cr, "_buscar_cnpj", lambda c: {
+        "opcao_pelo_simples": True, "data_opcao_pelo_simples": "2010-01-01", "cnae_fiscal_descricao": "x"})
+    res = cr.consultar_reclamada("07604432000150", "01/06/2016", "01/02/2099")
+    assert res["simples"]["periodo_no_contrato"] == {"inicio": "06/2016", "fim": date.today().strftime("%m/%Y")}

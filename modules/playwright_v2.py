@@ -2215,7 +2215,10 @@ class PlaywrightAutomatorV2:
 
         # Datas
         self._preencher("dataAdmissaoInputDate", pc.data_admissao)
-        self._preencher("dataDemissaoInputDate", pc.data_demissao)
+        if pc.data_demissao:  # contrato em curso: campo fica vazio; vale a Data Final
+            self._preencher("dataDemissaoInputDate", pc.data_demissao)
+        else:
+            self.log("  ℹ contrato em curso — sem data de demissão; o cálculo vai até a Data Final")
         self._preencher("dataAjuizamentoInputDate", pc.data_ajuizamento)
         self._preencher("dataInicioCalculoInputDate", pc.data_inicio_calculo)
         self._preencher("dataTerminoCalculoInputDate", pc.data_termino_calculo)
@@ -10829,7 +10832,7 @@ class PlaywrightAutomatorV2:
             getattr(ov, campo, None) is not None
             for campo in ("comportamento_reflexo", "periodo_media_reflexo",
                           "tratamento_fracao_mes", "incidencias")
-        )
+        ) or bool(getattr(ov, "bases_adicionais", None)) or getattr(ov, "multiplicador_limitado", None) is not None
 
     def _aplicar_override_reflexo_checkbox(self, verba_principal, reflexo) -> bool:
         """#80-ED (0000725-37, 03/10/2026): aplica `parametros_override` de um
@@ -11019,6 +11022,13 @@ class PlaywrightAutomatorV2:
                 aplicados.append(f"incid=irpf:{inc.irpf}/inss:{inc.cs_inss}/fgts:{inc.fgts}")
             except Exception as _e:
                 falhas.append(f"incidencias:{str(_e)[:60]}")
+        ml = getattr(ov, "multiplicador_limitado", None)
+        if ml is not None:  # limitação à inicial: Multiplicador do reflexo já reduzido
+            self._setar_text_se_diferente("outroValorDoMultiplicador", _fmt_br_prec(ml))
+            lido = self._page.evaluate("() => (document.querySelector(\"[id$=':outroValorDoMultiplicador']\") || {}).value || ''")
+            (aplicados if lido == _fmt_br_prec(ml) else falhas).append(f"multiplicador={_fmt_br_prec(ml)}")
+        for base in list(getattr(ov, "bases_adicionais", None) or []):
+            (aplicados if self._incluir_base_adicional_no_reflexo(base) else falhas).append(f"base+={base[:40]}")
         if not aplicados and not falhas:
             self.log("    ℹ #80-ED nada a aplicar no form do reflexo")
         self._clicar("salvar")
@@ -11046,6 +11056,66 @@ class PlaywrightAutomatorV2:
         except Exception as _e:
             self.log(f"    ⚠ Regerar pós-override reflexo: {_e}")
         return bool(sucesso) and not falhas
+
+    def _incluir_base_adicional_no_reflexo(self, nome_base: str) -> bool:
+        """OJ 394: no form de Parâmetros do reflexo, soma OUTRO reflexo ativo
+        da mesma principal à base ("Base de Cálculo" > Adicionar Base).
+
+        DOM confirmado em 06/12/2026 (verba-calculo.xhtml): select
+        `baseVerbaDeCalculo` lista os reflexos ATIVOS e salvos da principal
+        (ex.: "REPOUSO SEMANAL REMUNERADO E FERIADO  SOBRE COMISSÃO" — com dois
+        espaços; a comparação colapsa espaços e ignora acentos), link
+        `incluirItemProp`, tabela `listagem2` (ground truth do bean). Seleção
+        nativa (A4J ajaxSingle), inclusão verificada na tabela, idempotente.
+        """
+        pg, alvo = self._page, self._norm_ascii(" ".join(str(nome_base).split()))
+        LINHAS = """() => { const t = document.querySelector("table[id$=':listagem2']");
+            return t ? [...t.querySelectorAll('tbody tr td')].map(d => d.textContent.replace(/\\s+/g,' ').trim()).filter(Boolean) : []; }"""
+
+        # A prévia traz "REPOUSO SEMANAL REMUNERADO SOBRE <verba>"; o rótulo do
+        # PJE-Calc é "... REMUNERADO E FERIADO SOBRE <verba>". As opções são só
+        # os reflexos da MESMA principal: casa o exato ou o único do mesmo tipo.
+        tipo = " ".join(alvo.split()[:2])
+
+        def _casa(textos: list[str]) -> str | None:
+            norm = [(t, self._norm_ascii(t)) for t in textos if t]
+            exato = [t for t, n in norm if n == alvo]
+            if exato:
+                return exato[0]
+            mesmo_tipo = [t for t, n in norm if n.startswith(tipo + " ")]
+            return mesmo_tipo[0] if len(mesmo_tipo) == 1 else None
+
+        def _na_base() -> bool:
+            return _casa(pg.evaluate(LINHAS)) is not None
+
+        for tent in range(1, 4):
+            try:
+                if _na_base():
+                    self.log(f"    ✓ base do reflexo já inclui '{nome_base[:50]}'")
+                    return True
+                pg.wait_for_selector("select[id$=':baseVerbaDeCalculo']", state="attached", timeout=8000)
+                opcoes = pg.evaluate("""() => [...document.querySelector("select[id$=':baseVerbaDeCalculo']").options]
+                    .map(o => ({v: o.value, t: o.textContent.replace(/\\s+/g,' ').trim()}))""")
+                rotulo = _casa([o["t"] for o in opcoes])
+                op = next((o for o in opcoes if o["t"] == rotulo), None) if rotulo else None
+                if not op:
+                    self.log(f"    ⚠ '{nome_base[:50]}' não está entre as bases oferecidas ao reflexo "
+                             f"(tent {tent}/3) — opções: {[o['t'][:40] for o in opcoes if o['t']]}")
+                    pg.wait_for_timeout(2500)
+                    continue
+                pg.select_option("select[id$=':baseVerbaDeCalculo']", value=op["v"])
+                self._aguardar_ajax(8000)
+                self._aguardar_servidor_ocioso("base adicional do reflexo")
+                pg.locator("[id$=':incluirItemProp']").first.click()
+                self._aguardar_ajax(10000)
+                pg.wait_for_timeout(1500)
+                if _na_base():
+                    self.log(f"    ✓ base do reflexo += '{nome_base[:50]}' (confirmado na tabela)")
+                    return True
+            except Exception as e:
+                self.log(f"    ⚠ base adicional do reflexo (tent {tent}/3): {str(e).splitlines()[0][:90]}")
+        self.log(f"    🛑 OJ 394: '{nome_base[:50]}' NÃO entrou na base do reflexo — conferir manualmente")
+        return False
 
     def _ajustar_periodo_reflexo(self, verba_principal, reflexo) -> bool:
         """Abre os Parâmetros do REFLEXO e ajusta o período = período da principal.

@@ -111,6 +111,8 @@ def consultar_reclamada(cnpj: str, data_admissao=None, data_demissao=None) -> di
     if ini:
         p_ini = max(ini, adm) if adm else ini
         p_fim = min(fim, dem) if (fim and dem) else (fim or dem or date.today())
+        # o PJE-Calc recusa período do Simples que termina depois do mês corrente
+        p_fim = min(p_fim, date.today())
         if p_ini <= p_fim:
             periodo = {"inicio": p_ini.strftime("%m/%Y"), "fim": p_fim.strftime("%m/%Y")}
         if adm and adm < ini:

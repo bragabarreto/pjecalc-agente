@@ -441,6 +441,16 @@ FERRAMENTAS = [
                  "data_admissao": {"type": "string", "description": "DD/MM/AAAA (recorta o período do Simples ao contrato)"},
                  "data_demissao": {"type": "string", "description": "DD/MM/AAAA — use a data de término do cálculo (inclui a projeção do aviso)"}},
                 ["cnpj"]),
+    _ferramenta("pjecalc_preferencias",
+                "Mostra ou grava as PREFERÊNCIAS do usuário: o que usar quando a sentença é omissa "
+                "(tipo de SELIC, Súmula 439 nos danos morais, consultar o Simples da reclamada). "
+                "acao=\"ver\" devolve as perguntas, as opções e a escolha atual; acao=\"definir\" grava "
+                "`preferencias` ({chave: valor}; \"padrao\" volta ao padrão do sistema). Use quando o "
+                "usuário pedir para configurar como prefere os cálculos; apresente uma pergunta por vez "
+                "e grave só o que ele escolher. Valem para as próximas prévias; a sentença sempre prevalece.",
+                {"acao": {"type": "string", "enum": ["ver", "definir"]},
+                 "preferencias": {"type": "object", "description": "Só com acao=definir: {chave: valor}"}},
+                ["acao"]),
     _ferramenta("pjecalc_executar",
                 "Coloca na fila a automação do PJE-Calc. Só funciona depois que a prévia foi "
                 "confirmada (no site ou por pjecalc_confirmar_previa). Use reexecutar=true apenas a pedido expresso do usuário.",
@@ -824,6 +834,8 @@ def _t_criar_previa(args: dict, base: str) -> str:
     sid = str(uuid.uuid4())
     registrar_dono(sid, (usuario_atual() or {"id": 0})["id"])
     dump = previa.model_dump()
+    from modules import preferencias as _pref
+    _pref.aplicar_na_previa(dump, _pref.da_sessao(sid), str(args.get("texto_sentenca") or ""))
     _save_previa(sid, dump)
     salvar_previa_original(sid, dump)
     from modules.webapp_v2 import texto_sentenca_da_sessao
@@ -1161,6 +1173,23 @@ def _calculo(sid: str):
         db.close()
 
 
+def _t_preferencias(args: dict, base: str) -> str:
+    from modules import preferencias as pref
+    from modules.acesso import usuario_atual
+    uid = (usuario_atual() or {"id": 0})["id"]
+    if args.get("acao") == "definir":
+        try:
+            pref.definir(uid, args.get("preferencias") or {})
+        except ValueError as e:
+            raise ErroFerramenta(f"Nada foi gravado: {e}. Veja as chaves e os valores com acao=\"ver\".")
+    atuais, linhas = pref.carregar(uid), []
+    for chave, p in pref.PERGUNTAS.items():
+        opcoes = "; ".join(f"{v} = {rot}" + (" (padrão)" if i == 0 else "") for i, (v, rot) in enumerate(p["opcoes"]))
+        linhas.append(f"- {chave}: {p['pergunta']}\n  {p['ajuda']}\n  Opções: {opcoes}\n  Escolha atual: {atuais[chave]}")
+    cab = "Preferências gravadas." if args.get("acao") == "definir" else "Preferências do usuário"
+    return cab + " (valem para as próximas prévias; a sentença sempre prevalece):\n" + "\n".join(linhas)
+
+
 def _t_consultar_reclamada(args: dict, base: str) -> str:
     from modules.consulta_reclamada import consultar_reclamada
     res = consultar_reclamada(str(args.get("cnpj") or ""), args.get("data_admissao"), args.get("data_demissao"))
@@ -1318,6 +1347,7 @@ _EXEC = {
     "pjecalc_alterar_previa": _t_alterar_previa,
     "pjecalc_confirmar_previa": _t_confirmar_previa,
     "pjecalc_consultar_reclamada": _t_consultar_reclamada,
+    "pjecalc_preferencias": _t_preferencias,
     "pjecalc_executar": _t_executar,
     "pjecalc_status": _t_status,
     "pjecalc_acompanhar": _t_acompanhar,

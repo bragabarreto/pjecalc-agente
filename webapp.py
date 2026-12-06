@@ -381,6 +381,8 @@ except Exception as _e:
 # ── Acesso: senha (provisória → troca no 1º acesso) + IP de origem dos cálculos ─────────
 from modules.acesso import AcessoMiddleware, router_acesso
 app.include_router(router_acesso)
+from modules.preferencias import router_preferencias
+app.include_router(router_preferencias)
 # Conector MCP (fase 3): opcional e desligado por padrão — sem MCP_ENABLED as
 # rotas nem existem e o site funciona exatamente como antes.
 if os.environ.get("MCP_ENABLED", "").lower() in ("1", "true", "on", "sim"):

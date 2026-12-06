@@ -430,11 +430,32 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
     # manual: lista exatamente o que falta p/ 100% quando a automação não
     # alcançou fidelidade total.
     _fid_html = ""
+    _lim_html = ""
     try:
         import json as _json_fid
         _fid_file = _STORE_DIR / f"{sessao_id}.fidelidade.json"
         if _fid_file.exists():
             _fid = _json_fid.loads(_fid_file.read_text(encoding="utf-8"))
+            _lim = _fid.get("limitacao_inicial") or {}
+            if _lim.get("linhas"):
+                def _brl(x):
+                    return "—" if x is None else f"R$ {x:,.2f}"
+                _lin = "".join(
+                    f"<tr><td>{_l['parcela']}</td><td style='text-align:right'>{_brl(_l.get('inicial'))}</td>"
+                    f"<td style='text-align:right'>{_brl(_l['apurado'])}</td>"
+                    f"<td style='text-align:right'>{_l['fator']:.6f}</td></tr>" for _l in _lim["linhas"])
+                _av = "".join(f"<li>{_a}</li>" for _a in _lim.get("avisos", []))
+                _cab = ("🛑 <b>Limitação aos valores da inicial</b> — há parcela acima do valor pedido. "
+                        "A prévia já foi ajustada com o fator; <b>reexecute</b> para lançar a redução."
+                        if _lim.get("reducoes") else
+                        "✅ <b>Limitação aos valores da inicial</b> — nenhuma parcela passa do valor pedido.")
+                _lim_html = (
+                    f'<div style="background:{"#fff3cd" if _lim.get("reducoes") else "#d4edda"};padding:10px 14px;'
+                    'border-radius:6px;margin:0.8rem 0;font-size:0.88rem;">' + _cab +
+                    '<table style="margin-top:6px;border-collapse:collapse;width:100%"><tr><th style="text-align:left">Parcela</th>'
+                    '<th style="text-align:right">Inicial</th><th style="text-align:right">Apurado (nominal)</th>'
+                    f'<th style="text-align:right">Fator</th></tr>{_lin}</table>'
+                    + (f"<ul>{_av}</ul>" if _av else "") + "</div>")
             # #80-CG: bloco do ESCOPO DEFERIDO (13º/férias proporcionais).
             # Renderizado À PARTE porque um PJC pode ter fidelidade 100% (todas
             # as verbas presentes) e AINDA ASSIM pagar competências não
@@ -590,7 +611,7 @@ button {{ padding: 6px 12px; font-size: 0.9rem; cursor: pointer; }}
 </style></head><body>
 <h1>Automação v2 <span id="status" class="status running">⏳ iniciando…</span></h1>
 <p>Sessão: <code>{sessao_id}</code> · <a href="/previa/v2/{sessao_id}">← voltar à prévia</a></p>
-<div id="resultado-anterior">{_fid_html}</div>
+<div id="resultado-anterior">{_fid_html}{_lim_html}</div>
 <div id="andamento">
   <div class="trilho" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="andamento-trilho"><div class="barra" id="andamento-barra"></div></div>
   <div class="legenda"><span id="andamento-etapa">Consultando o andamento…</span><b id="andamento-pct">0%</b></div>
@@ -1134,6 +1155,27 @@ def executar_v2_como_generator(sessao_id: str):
                         import json as _json_fid
                         from datetime import datetime as _dt_fid
                         _fid_out = dict(_fid)
+                        # Limitação aos valores da inicial: o fator só existe
+                        # depois da liquidação; a redução é gravada na PRÉVIA e
+                        # a reexecução (clique do usuário) a lança.
+                        try:
+                            from modules import limitacao_inicial as _lim
+                            _pv = _load_previa(sessao_id) or {}
+                            _res = _lim.calcular(_pv, Path(pjc).read_bytes()) if pjc else None
+                            if _res:
+                                _feitas = _lim.aplicar_na_previa(_pv, _res)
+                                if _feitas:
+                                    _save_previa(sessao_id, _pv)
+                                    log_q.put("  🛑 LIMITAÇÃO À INICIAL: " + "; ".join(_feitas)
+                                              + " — a prévia foi ajustada; REEXECUTE para lançar a redução")
+                                else:
+                                    log_q.put("  ✓ Limitação à inicial conferida: nenhuma parcela passa do valor pedido")
+                                for _av in _res.get("avisos", []):
+                                    log_q.put(f"  ⚠ Limitação à inicial: {_av}")
+                                _res["reducoes"] = _feitas
+                                _fid_out["limitacao_inicial"] = _res
+                        except Exception as _e_lim:
+                            log_q.put(f"  ⚠ Limitação à inicial não conferida: {_e_lim}")
                         _fid_out["pjc"] = str(pjc) if pjc else None
                         _fid_out["quando"] = _dt_fid.now().isoformat(timespec="seconds")
                         (_STORE_DIR / f"{sessao_id}.fidelidade.json").write_text(

@@ -223,7 +223,8 @@ class ParametrosCalculo(BaseModel):
     estado_uf: str = Field(min_length=2, max_length=2)
     municipio: str
     data_admissao: str
-    data_demissao: str
+    # None = contrato EM CURSO (sem rescisão): o cálculo vai até data_termino_calculo
+    data_demissao: Optional[str] = None
     data_ajuizamento: str
     data_inicio_calculo: str
     data_termino_calculo: str
@@ -767,6 +768,12 @@ class ParametrosReflexo(BaseModel):
     # #80-EC: quantidade INFORMADA do reflexo manual (ex.: média mensal de
     # horas extras pagas nos holerites). Sem ela o bot lança 1.
     quantidade_informada: Optional[float] = None
+    # OJ 394: outros reflexos ATIVOS da mesma principal somados à base deste
+    # (tela do reflexo: Base de Cálculo > Adicionar Base). Ex.: o repouso sobre HE.
+    bases_adicionais: list[str] = Field(default_factory=list)
+    # Limitação à inicial: Multiplicador do reflexo já reduzido pelo fator
+    # (gravado por modules/limitacao_inicial.py após a 1ª liquidação).
+    multiplicador_limitado: Optional[float] = None
     # Override de classificação (necessário p/ reflexo manual)
     valor: Optional[TipoValor] = None
     caracteristica: Optional[CaracteristicaVerba] = None
@@ -1545,6 +1552,25 @@ class Meta(BaseModel):
     criado_em: str = Field(default_factory=lambda: datetime.now().isoformat())
     extraido_por: str = "Claude Sonnet 4.6"
     validacao: Validacao = Field(default_factory=Validacao)
+    # Preferências do usuário aplicadas na geração (modules/preferencias.py)
+    preferencias: dict = Field(default_factory=dict)
+
+
+class PedidoInicial(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    parcela: str  # nome da verba (nome_pjecalc) ou do reflexo (expresso_reflex_alvo)
+    valor_brl: float = 0.0
+    fator_aplicado: Optional[float] = None
+
+
+class LimitacaoInicial(BaseModel):
+    """Limitação aos valores da petição inicial — só quando a sentença manda.
+    Ver modules/limitacao_inicial.py."""
+    model_config = ConfigDict(extra="allow")
+    aplicar: bool = False
+    modo: Literal["POR_PEDIDO", "GLOBAL"] = "POR_PEDIDO"
+    valor_global_brl: Optional[float] = None
+    pedidos: list[PedidoInicial] = Field(default_factory=list)
 
 
 # ─── Modelo Top-Level ─────────────────────────────────────────────────────
@@ -1586,6 +1612,7 @@ class PreviaCalculoV2(BaseModel):
     contribuicao_social: Optional[ContribuicaoSocial] = None
     # Atividade econômica e períodos do Simples da reclamada (consulta ao CNPJ).
     empregador_cs: Optional[EmpregadorCS] = None
+    limitacao_inicial: Optional[LimitacaoInicial] = None
     imposto_de_renda: Optional[ImpostoDeRenda] = None
     honorarios: list[Honorario] = Field(default_factory=list)
     custas_judiciais: CustasJudiciais = Field(default_factory=CustasJudiciais)

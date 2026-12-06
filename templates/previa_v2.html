@@ -950,6 +950,31 @@ details.fieldgroup[open] { border-color: #adb5bd; }
       </div>
     </div>
 
+    <!-- ═══════════ LIMITAÇÃO AOS VALORES DA INICIAL ═══════════ -->
+    <div class="card-secao collapsed" id="sec-limitacao-inicial">
+      <header onclick="this.parentElement.classList.toggle('collapsed')">
+        <span class="titulo">⚖️ Limitação aos valores da inicial</span>
+      </header>
+      <div class="corpo">
+        <div class="grid-3">
+          <div class="campo"><label>A sentença manda limitar?</label>
+            <select id="lim-aplicar" onchange="limInicial().aplicar=this.value==='sim';validarPrevia()">
+              <option value="nao">Não</option><option value="sim">Sim</option></select></div>
+          <div class="campo"><label>Forma</label>
+            <select id="lim-modo" onchange="limInicial().modo=this.value;validarPrevia()">
+              <option value="POR_PEDIDO">Por pedido (cada parcela e cada reflexo)</option>
+              <option value="GLOBAL">Global (valor total)</option></select></div>
+          <div class="campo"><label>Valor total da inicial (só na forma global)</label>
+            <input type="number" step="0.01" id="lim-global" onchange="limInicial().valor_global_brl=parseFloat(this.value)||null;validarPrevia()"></div>
+        </div>
+        <div class="fieldgroup" style="margin-top:10px;">
+          <label>Valor de cada pedido na petição inicial</label>
+          <div id="lista-pedidos-inicial"></div>
+          <button type="button" onclick="limInicial().pedidos.push({parcela:'',valor_brl:0});renderLimitacaoInicial();validarPrevia()">+ Adicionar</button>
+        </div>
+      </div>
+    </div>
+
     <!-- ═══════════ 12. PREVIDÊNCIA PRIVADA ═══════════ -->
     <div class="card-secao collapsed" data-secao="previdencia_privada" id="sec-previdencia-privada">
       <header onclick="this.parentElement.classList.toggle('collapsed')">
@@ -1302,6 +1327,7 @@ function carregarPrevia() {
   renderRecolhimentosFGTS();
   renderSaldosFGTS();
   renderPeriodosSimples();
+  renderLimitacaoInicial();
   renderHonorarios();
   renderMultas();
   renderPP();
@@ -1946,6 +1972,9 @@ function htmlParametrosReflexo(v, idx, r, ri) {
           <option value="INTEGRALIZAR"${po.tratamento_fracao_mes==='INTEGRALIZAR'?' selected':''}>Integralizar</option>
           <option value="NAO_INTEGRALIZAR"${po.tratamento_fracao_mes==='NAO_INTEGRALIZAR'?' selected':''}>Manter</option>
         </select></div>
+      <div class="campo"><label>Base de Cálculo — outros reflexos somados</label>
+        <input type="text" value="${(po.bases_adicionais||[]).join('; ').replace(/"/g,'&quot;')}"
+               onchange="${ipath}.bases_adicionais=this.value.split(';').map(x=>x.trim()).filter(Boolean)"></div>
       <div class="campo"><label>Característica (override)</label>
         <select onchange="${ipath}.caracteristica=this.value||null">
           <option value="">— mantém da principal —</option>
@@ -2510,7 +2539,7 @@ function adicionarVerba() {
       compor_principal: true,
       zerar_valor_negativo: false,
       periodo_inicio: previaData?.parametros_calculo?.data_admissao || '',
-      periodo_fim: previaData?.parametros_calculo?.data_demissao || '',
+      periodo_fim: previaData?.parametros_calculo?.data_demissao || previaData?.parametros_calculo?.data_termino_calculo || '',
       exclusoes: {faltas_justificadas: true, faltas_nao_justificadas: true, ferias_gozadas: true, dobrar_valor_devido: false},
       valor_devido: {tipo: 'INFORMADO', valor_informado_brl: 0, proporcionalizar: false},
       formula_calculado: null,
@@ -2558,7 +2587,6 @@ async function validarPrevia() {
     ['parametros_calculo.estado_uf', 'UF'],
     ['parametros_calculo.municipio', 'Município'],
     ['parametros_calculo.data_admissao', 'Data admissão'],
-    ['parametros_calculo.data_demissao', 'Data demissão'],
     ['parametros_calculo.data_termino_calculo', 'Data término cálculo'],
     ['parametros_calculo.valor_ultima_remuneracao_brl', 'Última remuneração']
   ];
@@ -2870,6 +2898,45 @@ function renderPeriodosSimples() {
           onchange="previaData.empregador_cs.periodos_simples[${idx}].fim=this.value;validarPrevia()"></div>
       <div style="padding-bottom:4px;">
         <button type="button" onclick="previaData.empregador_cs.periodos_simples.splice(${idx},1);renderPeriodosSimples();validarPrevia()"
+          style="color:#e74c3c;background:none;border:1px solid #e74c3c;border-radius:4px;padding:4px 8px;cursor:pointer;">✕ Remover</button>
+      </div>`;
+    list.appendChild(div);
+  });
+}
+
+function limInicial() {
+  if (!previaData.limitacao_inicial) previaData.limitacao_inicial = {aplicar: false, modo: 'POR_PEDIDO', valor_global_brl: null, pedidos: []};
+  if (!previaData.limitacao_inicial.pedidos) previaData.limitacao_inicial.pedidos = [];
+  return previaData.limitacao_inicial;
+}
+
+function renderLimitacaoInicial() {
+  const list = document.getElementById('lista-pedidos-inicial');
+  if (!list) return;
+  const lim = previaData.limitacao_inicial || {};
+  document.getElementById('lim-aplicar').value = lim.aplicar ? 'sim' : 'nao';
+  document.getElementById('lim-modo').value = lim.modo || 'POR_PEDIDO';
+  document.getElementById('lim-global').value = lim.valor_global_brl ?? '';
+  const nomes = [];
+  (previaData.verbas_principais || []).forEach(v => {
+    nomes.push(v.nome_pjecalc || v.expresso_alvo || '');
+    (v.reflexos || []).forEach(r => nomes.push(r.expresso_reflex_alvo || r.nome || ''));
+  });
+  list.innerHTML = '';
+  (lim.pedidos || []).forEach((p, idx) => {
+    const div = document.createElement('div');
+    div.className = 'grid-3';
+    div.style.cssText = 'align-items:end;margin-bottom:6px;';
+    const ops = nomes.filter(Boolean).map(n => `<option${n === p.parcela ? ' selected' : ''}>${n}</option>`).join('');
+    div.innerHTML = `
+      <div class="campo"><label>Parcela</label>
+        <select onchange="previaData.limitacao_inicial.pedidos[${idx}].parcela=this.value;validarPrevia()">
+          <option value="">—</option>${ops}${p.parcela && !nomes.includes(p.parcela) ? `<option selected>${p.parcela}</option>` : ''}</select></div>
+      <div class="campo"><label>Valor na inicial (R$)</label>
+        <input type="number" step="0.01" value="${p.valor_brl ?? ''}"
+          onchange="previaData.limitacao_inicial.pedidos[${idx}].valor_brl=parseFloat(this.value)||0;validarPrevia()"></div>
+      <div style="padding-bottom:4px;">
+        <button type="button" onclick="previaData.limitacao_inicial.pedidos.splice(${idx},1);renderLimitacaoInicial();validarPrevia()"
           style="color:#e74c3c;background:none;border:1px solid #e74c3c;border-radius:4px;padding:4px 8px;cursor:pointer;">✕ Remover</button>
       </div>`;
     list.appendChild(div);

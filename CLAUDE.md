@@ -472,6 +472,52 @@ playwright_pjecalc.py (Automação)
 > loga 🛑. Testes: `tests/test_consulta_reclamada.py`.
 >
 > ⚠️ O RAT não é gravado na prévia: quem o aplica é o PJE-Calc, pela atividade.
+>
+> ⚠️ **O PJE-Calc recusa período do Simples que termina depois do mês corrente**
+> ("Existem erros no formulário", sem linha na tabela) — medido em 06/12/2026:
+> 06/2016–02/2027 recusado, 06/2016–12/2026 aceito e gravado
+> (`TBINSSOPCAOSIMPLES`). A consulta já limita o fim ao mês corrente, mesmo
+> quando o término do cálculo (projeção do aviso) cai depois.
+
+---
+
+## OJ 394 e limitação aos valores da inicial — só quando a SENTENÇA manda (06/12/2026)
+
+> **Regras do usuário (06/12/2026).** Nenhuma das duas é aplicada por omissão.
+> ⚠️ Implementadas e testadas (pytest); **ainda sem execução completa no
+> PJE-Calc** — validar com um caso real antes de confiar.
+>
+> **OJ 394 SDI-1 (redação de 2023)** — gatilho: referência à OJ, ao precedente
+> (**IRR 9 do TST** — IncJulgRREmbRep 10169-57.2013.5.05.0024, que superou a
+> redação antiga só para horas a partir de 20/03/2023) ou à própria dinâmica (repouso
+> majorado repercutindo em 13º/férias/aviso); menção negada não conta
+> (`_menciona_oj_394`). No PJE-Calc basta incluir o reflexo de repouso na
+> **base** dos reflexos de 13º, férias e aviso: o form do reflexo oferece em
+> `baseVerbaDeCalculo` os outros reflexos ATIVOS e salvos da mesma principal
+> (rótulo real "REPOUSO SEMANAL REMUNERADO E FERIADO  SOBRE <verba>", com dois
+> espaços) + `incluirItemProp`, tabela `listagem2` — confirmado e salvo no
+> cálculo de teste, depois desfeito. Campo: `parametros_override.bases_adicionais`
+> do reflexo. Como a base vale para o período inteiro, `_norm_oj_394` (após o
+> #80-EC) divide a verba que cruza **20/03/2023**: a 2ª, "<nome> - OJ 394",
+> leva o repouso na base (mesmo mecanismo da Súmula 340, #80-DK). Bot:
+> `_incluir_base_adicional_no_reflexo` (na sub-fase #80-ED), verificado na
+> tabela. Em 473 PJCs do acervo nenhum reflexo tinha o repouso na base.
+> Testes: `tests/test_oj_394.py`.
+>
+> **Limitação à inicial** (`modules/limitacao_inicial.py`) — por PEDIDO: cada
+> principal e cada reflexo, individualmente; global só se a sentença
+> determinar. Comparação nominal (devido − pago das ocorrências ativas do PJC,
+> sem juros nem correção). O PJE-Calc não tem campo de limitação e o fator só
+> existe depois de liquidar: ao fim da execução o quadro inicial × apurado ×
+> fator vai para a página do cálculo e, havendo excesso, a **prévia** é
+> ajustada (multiplicador × fator na verba CALCULADO; valor × fator na
+> INFORMADO; `multiplicador_limitado` no reflexo; comentário "LIMITACAO A
+> INICIAL: …") — a redução só é lançada na **reexecução**, que o usuário
+> dispara (#80-DW). É a exceção consciente à "uma liquidação só". O reflexo é
+> comparado já encolhido pelo fator da principal. FGTS e multa de 40% ficam
+> fora do quadro por pedido. Bloco `limitacao_inicial` na prévia (seção
+> própria: são dados da inicial para revisão, não campo do PJE-Calc). Testes:
+> `tests/test_limitacao_inicial.py`.
 
 ---
 
