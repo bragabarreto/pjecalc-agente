@@ -333,6 +333,8 @@ MODO B — o app extrai (sempre nesta ordem):
 5. Depois de confirmada a prévia (no site ou por pjecalc_confirmar_previa) e de o usuário mandar executar, pjecalc_executar. O cálculo entra numa fila (um por vez) e leva de 10 a 40 minutos.
 6. pjecalc_status para acompanhar (no máximo a cada 60 segundos) e pjecalc_resultado para o link do .PJC e as pendências.
 
+DADOS DO CÁLCULO: a sentença raramente traz todos (gozo de férias, salários mês a mês, FGTS depositado, valores pagos, jornada). Busque-os no processo inteiro, nesta ordem: o que o usuário informou ou anexou; os autos, por acesso direto, se houver na conversa um conector que leia o processo pelo número (no Claude, o Apoia) — contestação, recibos e avisos de férias, folhas, CTPS, extrato do FGTS, TRCT; e a sentença, que prevalece quando fixa o dado. Diga de que peça saiu cada dado. Só o que não estiver em lugar nenhum vira pergunta; se o usuário autorizar, fica o padrão do PJE-Calc, e você avisa o efeito.
+
 Nunca invente dados da sentença, não altere o que o usuário escreveu nas correções e relate as pendências exatamente como vierem."""
 
 
