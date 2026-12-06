@@ -425,6 +425,25 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Andamento da automação (0–100%) — barra na página e avisos pelo conector (06/12/2026)
+
+> `modules/progresso_automacao.py` deriva o percentual **do registro** da
+> execução (marcos "Fase N —", "✓ Parâmetros 'X' salvos", "PJC_GERADO:") — o
+> bot não é tocado. É monotônico (retry de fase não faz a barra voltar) e as
+> verbas avançam por verba salva. Fonte única para:
+> - a barra de `/instrucoes/v2/<sessao>` (`GET /api/progresso/v2/<sessao>`, a cada 5 s);
+> - `pjecalc_status` (linha "Andamento: N% — etapa");
+> - `pjecalc_acompanhar(sessao, ja_informado)`: espera até 40 s e devolve
+>   quando o andamento cruza a próxima dezena. O conector **não consegue
+>   enviar mensagens por conta própria** (HTTP pedido-resposta): o assistente
+>   chama em laço e escreve uma linha a cada dezena. Por causa dessa espera,
+>   `/mcp` roda as ferramentas em thread (`run_in_threadpool`).
+>
+> Se o bot mudar o texto de um marco, o percentual deixa de avançar naquele
+> trecho — os marcos estão em `tests/test_progresso_automacao.py`.
+
+---
+
 ## Regra obrigatória — Menus do reflexo são selecionados pelo RÓTULO (#80-ET) — NÃO REVERTER
 
 > **0001484-16 (06/12/2026):** no form de Parâmetros do reflexo, "Período da
@@ -440,8 +459,9 @@ playwright_pjecalc.py (Automação)
 > **Fix:** `_selecionar_menu_por_rotulo(rotulo, valor)` — select localizado
 > pelo `<label>`, opção pelo value do enum (fallback pelo texto), valor relido
 > no DOM; select ausente ou valor não fixado entra em `falhas` no log do
-> #80-ED. ⚠ O efeito no valor ainda **não foi medido no PJC** (pendente de
-> reexecução). Protegido por `test_inv185`.
+> #80-ED. Validado na reexecução (PJC 194939): férias sobre comissões
+> R$ 2.666,67 em todos os PAs (1.777,78 no proporcional) e 13º/2026
+> R$ 2.166,67. Protegido por `test_inv185`.
 
 ---
 

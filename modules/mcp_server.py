@@ -33,6 +33,7 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.concurrency import run_in_threadpool
 
 logger = logging.getLogger(__name__)
 
@@ -331,7 +332,8 @@ MODO B — o app extrai (sempre nesta ordem):
 4b. Com a prévia pronta (em qualquer dos modos), faça a conferência de conformidade: pjecalc_conferir_previa devolve a prévia, a sentença e o roteiro. Apresente os achados (divergência, falta, sobra, dúvida) com o trecho da sentença e o campo a corrigir; as correções podem ser feitas pelo usuário na tela da prévia ou por você, com pjecalc_alterar_previa, DEPOIS de ele aprovar cada uma. Confira de novo após alterar.
 4c. Confirmação da prévia: é decisão do usuário. Ele pode confirmar no site ou pedir a você, aqui no chat. Antes de chamar pjecalc_confirmar_previa, mostre o que ficou em aberto na conferência (ou diga que não há pendências) e espere ele dizer, com as palavras dele, que confirma. Nunca confirme por iniciativa própria, nem por "ok" dado a outra pergunta.
 5. Depois de confirmada a prévia (no site ou por pjecalc_confirmar_previa) e de o usuário mandar executar, pjecalc_executar. O cálculo entra numa fila (um por vez) e leva de 10 a 40 minutos.
-6. pjecalc_status para acompanhar (no máximo a cada 60 segundos) e pjecalc_resultado para o link do .PJC e as pendências.
+6. Acompanhamento: logo após pjecalc_executar, chame pjecalc_acompanhar com ja_informado=0 e repita, sempre com o último percentual que você informou. A ferramenta espera até 40 segundos e devolve quando o andamento cruza a próxima dezena (10%, 20%… 100%): a cada dezena nova, escreva UMA linha ao usuário ("Andamento: 40% — Verbas (3 de 7)"); quando ela disser que não há novidade, não escreva nada e chame de novo. O conector não consegue mandar mensagens sozinho — o aviso só chega enquanto você estiver chamando. Se o usuário preferir não esperar, pare e diga que ele pode perguntar depois (pjecalc_status mostra o percentual e as últimas linhas do registro).
+7. Em 100%, pjecalc_resultado para o link do .PJC e as pendências.
 
 DADOS DO CÁLCULO: a sentença raramente traz todos (gozo de férias, salários mês a mês, FGTS depositado, valores pagos, jornada). Busque-os no processo inteiro, nesta ordem: o que o usuário informou ou anexou; os autos, por acesso direto, se houver na conversa um conector que leia o processo pelo número (no Claude, o Apoia) — contestação, recibos e avisos de férias, folhas, CTPS, extrato do FGTS, TRCT; e a sentença, que prevalece quando fixa o dado. Diga de que peça saiu cada dado. Só o que não estiver em lugar nenhum vira pergunta; se o usuário autorizar, fica o padrão do PJE-Calc, e você avisa o efeito.
 
@@ -433,8 +435,15 @@ FERRAMENTAS = [
                 {**_SESSAO, "reexecutar": {"type": "boolean", "description": "Refazer um cálculo já executado ou interrompido"}},
                 ["sessao"]),
     _ferramenta("pjecalc_status",
-                "Situação da automação: posição na fila, andamento e últimas linhas do registro.",
+                "Situação da automação neste instante: percentual de andamento, etapa, posição na fila e últimas linhas do registro.",
                 _SESSAO, ["sessao"]),
+    _ferramenta("pjecalc_acompanhar",
+                "Acompanha a automação e avisa a cada 10% de andamento (0 a 100%). Espera até 40 "
+                "segundos e devolve quando o andamento cruza a próxima dezena acima de ja_informado, "
+                "com a linha a repassar ao usuário. Chame repetidamente após pjecalc_executar, "
+                "passando sempre o último percentual que você informou.",
+                {**_SESSAO, "ja_informado": {"type": "integer", "description": "Último percentual que você já informou ao usuário (0 na primeira chamada)"}},
+                ["sessao"]),
     _ferramenta("pjecalc_resultado",
                 "Resultado do cálculo: link do .PJC, conferência prévia × PJC e pendências.",
                 _SESSAO, ["sessao"]),
@@ -1147,6 +1156,10 @@ def _t_status(args: dict, base: str) -> str:
     calc = _calculo(sid) or {}
     linhas = []
     pos = webapp.posicao_na_fila(sid)
+    from modules.progresso_automacao import progresso_da_sessao
+    prog = progresso_da_sessao(sid)
+    if prog["estado"] != "sem_execucao":
+        linhas.append(f"Andamento: {prog['pct']}% — {prog['etapa']}")
     if runner is not None and not runner.done:
         linhas.append("Em execução no PJE-Calc." if pos == 0 else
                       f"Na fila de execução: {pos} cálculo(s) na frente." if pos else
@@ -1161,6 +1174,49 @@ def _t_status(args: dict, base: str) -> str:
     else:
         linhas.append(f"Nenhuma automação em andamento (situação do cálculo: {calc.get('status') or 'sem execução'}).")
     return "\n\n".join(linhas)
+
+
+_ACOMPANHAR_ESPERA_S = 40     # abaixo do tempo-limite de chamada dos assistentes
+_ACOMPANHAR_PASSO_S = 2
+
+
+def _t_acompanhar(args: dict, base: str) -> str:
+    """Espera (até ~40s) a automação cruzar a próxima dezena de percentual acima
+    de `ja_informado` e devolve a mensagem a repassar ao usuário. O conector não
+    consegue enviar mensagens por conta própria: o assistente chama de novo."""
+    sid = _exigir_sessao(args)
+    from modules.progresso_automacao import progresso_da_sessao
+    try:
+        ja = max(0, min(100, int(args.get("ja_informado") or 0)))
+    except (TypeError, ValueError):
+        ja = 0
+    alvo = (ja // 10 + 1) * 10
+    fim = time.monotonic() + _ACOMPANHAR_ESPERA_S
+    while True:
+        prog = progresso_da_sessao(sid)
+        if prog["estado"] in ("concluido", "erro", "interrompido", "sem_execucao"):
+            break
+        if prog["pct"] >= alvo or time.monotonic() >= fim:
+            break
+        time.sleep(_ACOMPANHAR_PASSO_S)
+    pct, etapa, estado = prog["pct"], prog["etapa"], prog["estado"]
+    if estado == "concluido":
+        return ("Andamento: 100% — automação concluída. Diga isso ao usuário e chame "
+                "pjecalc_resultado para o link do .PJC e as pendências.")
+    if estado in ("erro", "interrompido"):
+        return (f"A automação PAROU em {pct}% ({etapa}) sem gerar o .PJC. Diga isso ao usuário "
+                "e chame pjecalc_resultado para ver o motivo.")
+    if estado == "sem_execucao":
+        return "Nenhuma automação em andamento nesta sessão."
+    if estado == "fila":
+        return (f"{etapa}. Ainda não começou (0%). Avise o usuário uma vez e chame "
+                f"pjecalc_acompanhar de novo com ja_informado={ja}.")
+    dezena = pct // 10 * 10
+    if dezena > ja:
+        return (f"Andamento: {dezena}% — {etapa}.\nDiga isso ao usuário em uma linha e chame "
+                f"pjecalc_acompanhar de novo com ja_informado={dezena}.")
+    return (f"Sem novidade a informar: segue em {pct}% — {etapa}. Não escreva nada ao usuário; "
+            f"chame pjecalc_acompanhar de novo com ja_informado={ja}.")
 
 
 def _t_resultado(args: dict, base: str) -> str:
@@ -1225,6 +1281,7 @@ _EXEC = {
     "pjecalc_confirmar_previa": _t_confirmar_previa,
     "pjecalc_executar": _t_executar,
     "pjecalc_status": _t_status,
+    "pjecalc_acompanhar": _t_acompanhar,
     "pjecalc_resultado": _t_resultado,
     "pjecalc_meus_calculos": _t_meus_calculos,
 }
@@ -1290,13 +1347,16 @@ async def mcp(request: Request):
                              "error": {"code": -32700, "message": "JSON inválido"}},
                             status_code=400)
     if isinstance(corpo, list):
-        respostas = [r for r in (_responder(m, base) for m in corpo if isinstance(m, dict)) if r]
+        respostas = [r for r in [await run_in_threadpool(_responder, m, base)
+                                 for m in corpo if isinstance(m, dict)] if r]
         return JSONResponse(respostas) if respostas else Response(status_code=202)
     if not isinstance(corpo, dict):
         return JSONResponse({"jsonrpc": "2.0", "id": None,
                              "error": {"code": -32600, "message": "pedido inválido"}},
                             status_code=400)
-    r = _responder(corpo, base)
+    # Em thread: pjecalc_acompanhar espera dezenas de segundos e não pode
+    # travar o servidor (o contexto da conta é copiado para a thread).
+    r = await run_in_threadpool(_responder, corpo, base)
     return JSONResponse(r) if r is not None else Response(status_code=202)
 
 

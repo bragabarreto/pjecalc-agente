@@ -82,8 +82,14 @@ Se o usuário disser qual prefere, siga.
    pendências). O usuário confirma no site ou pede a você:
    `pjecalc_confirmar_previa`.
 8. **Execução.** Quando ele mandar, `pjecalc_executar`. Um cálculo por vez,
-   em fila; leva de 10 a 40 minutos. Acompanhe com `pjecalc_status` a cada
-   60 segundos, no máximo, e avise que pode demorar.
+   em fila; leva de 10 a 40 minutos — avise.
+   Em seguida chame `pjecalc_acompanhar` com `ja_informado=0` e repita,
+   sempre com o último percentual que você informou. A cada dezena nova
+   (10%, 20%… 100%) escreva **uma linha** ao usuário, com o percentual e a
+   etapa; quando a ferramenta disser que não há novidade, não escreva nada e
+   chame de novo. O aviso só chega enquanto você estiver chamando: se o
+   usuário não quiser esperar, pare e diga que ele pode perguntar depois
+   (`pjecalc_status` mostra o percentual) ou ver a barra na tela do cálculo.
 9. **Resultado.** `pjecalc_resultado`: entregue o link do .PJC e relate as
    pendências **exatamente como vierem**, sem amenizar. Cálculo com
    pendência não é cálculo pronto: diga o que precisa ser revisto no PJE-Calc.
@@ -156,5 +162,5 @@ conferência mostrou.
 ## Outras ferramentas
 
 - `pjecalc_meus_calculos` — cálculos da conta, para retomar um anterior.
-- `pjecalc_status` e `pjecalc_resultado` — andamento e resultado de qualquer
-  sessão da conta.
+- `pjecalc_status` e `pjecalc_resultado` — andamento (percentual e etapa) e
+  resultado de qualquer sessão da conta.

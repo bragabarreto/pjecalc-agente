@@ -579,12 +579,21 @@ h1 {{ font-size: 1.1rem; }}
 .log-line.err {{ color: #ef476f; }}
 .log-line.ok {{ color: #06d6a0; }}
 button {{ padding: 6px 12px; font-size: 0.9rem; cursor: pointer; }}
+#andamento {{ margin: 0.8rem 0; font-family: system-ui, sans-serif; }}
+#andamento .trilho {{ background: #e9ecef; border-radius: 8px; height: 22px; overflow: hidden; }}
+#andamento .barra {{ background: #198754; height: 100%; width: 0%; transition: width 0.6s ease; }}
+#andamento.erro .barra {{ background: #dc3545; }}
+#andamento .legenda {{ display: flex; justify-content: space-between; font-size: 0.9rem; margin-top: 4px; color: #495057; }}
 .download-pjc {{ display:inline-block; margin-top:1rem; padding:10px 20px; background:#198754; color:#fff; text-decoration:none; border-radius:6px; font-weight:600; font-size:1rem; }}
 .download-pjc:hover {{ background:#157347; }}
 </style></head><body>
 <h1>Automação v2 <span id="status" class="status running">⏳ iniciando…</span></h1>
 <p>Sessão: <code>{sessao_id}</code> · <a href="/previa/v2/{sessao_id}">← voltar à prévia</a></p>
 {_fid_html}
+<div id="andamento">
+  <div class="trilho" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="andamento-trilho"><div class="barra" id="andamento-barra"></div></div>
+  <div class="legenda"><span id="andamento-etapa">Consultando o andamento…</span><b id="andamento-pct">0%</b></div>
+</div>
 <div id="painel-area"></div>
 <div id="logs"></div>
 <div id="download-area">{_download_html}</div>
@@ -647,6 +656,23 @@ es.onerror = () => {{
 }};
 }}
 ligarSSE(es);
+
+// Barra de andamento: consulta o percentual calculado no servidor (mesma
+// fonte do conector). Independe do SSE — segue valendo se ele cair.
+let andamentoTimer = null;
+function atualizarAndamento() {{
+  fetch('/api/progresso/v2/{sessao_id}').then(r => r.ok ? r.json() : null).then(d => {{
+    if (!d) return;
+    document.getElementById('andamento-barra').style.width = d.pct + '%';
+    document.getElementById('andamento-trilho').setAttribute('aria-valuenow', d.pct);
+    document.getElementById('andamento-pct').textContent = d.pct + '%';
+    document.getElementById('andamento-etapa').textContent = d.etapa;
+    document.getElementById('andamento').className = (d.estado === 'erro' || d.estado === 'interrompido') ? 'erro' : '';
+    if (['concluido', 'erro', 'interrompido'].includes(d.estado) && andamentoTimer) {{ clearInterval(andamentoTimer); andamentoTimer = null; }}
+  }}).catch(() => {{}});
+}}
+atualizarAndamento();
+andamentoTimer = setInterval(atualizarAndamento, 5000);
 
 function escapeHtml(s) {{ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }}
 function escapeAttr(s) {{ return escapeHtml(s).replace(/"/g,'&quot;'); }}
@@ -828,6 +854,16 @@ async def salvar_campos(sessao_id: str, payload: dict):
 
 
 # ─── GET /api/previa/v2/{sessao_id}/validar ────────────────────────────────
+
+
+@router_v2.get("/api/progresso/v2/{sessao_id}")
+async def progresso_automacao_v2(sessao_id: str):
+    """Andamento da automação: {pct 0–100, etapa, estado}. Alimenta a barra da
+    página do cálculo; o conector usa a mesma função (pjecalc_acompanhar)."""
+    if not _load_previa(sessao_id):
+        raise HTTPException(status_code=404, detail="Sessão não encontrada")
+    from modules.progresso_automacao import progresso_da_sessao
+    return progresso_da_sessao(sessao_id)
 
 
 @router_v2.get("/api/previa/v2/{sessao_id}/validar")
