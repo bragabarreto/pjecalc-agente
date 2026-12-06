@@ -47,6 +47,7 @@ _LOOPBACK = {"127.0.0.1", "::1"}
 ADMIN_PRINCIPAL = {"id": 0, "nome": "Administrador", "login": "admin", "perfil": "admin"}
 _SO_ADMIN = ("/admin", "/api/logs", "/api/diag", "/api/screenshot", "/api/ps",
              "/api/aprendizado")
+_MCP_ABERTAS = ("/mcp", "/mcp/", "/mcp/oauth/register", "/mcp/oauth/token")
 _usuario_ctx: ContextVar[dict | None] = ContextVar("usuario", default=None)
 _RE_SESSAO = __import__("re").compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -305,6 +306,11 @@ class AcessoMiddleware:
             x in h for x in ("x-forwarded-for", "cf-connecting-ip", "x-real-ip"))
         if not cred or interno:
             _usuario_ctx.set(ADMIN_PRINCIPAL)
+            return await self.app(scope, receive, send)
+        # Conector MCP: estas rotas têm autenticação PRÓPRIA (token do
+        # conector) e são chamadas por aplicativos, sem o cookie do site. A
+        # tela de autorização (/mcp/oauth/authorize) NÃO está aqui: exige login.
+        if path in _MCP_ABERTAS or path.startswith("/.well-known/oauth-"):
             return await self.app(scope, receive, send)
         ck = _cookie(h, COOKIE)
         if hmac.compare_digest(ck, _token(cred)):

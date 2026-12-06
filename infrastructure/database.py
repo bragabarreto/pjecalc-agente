@@ -538,6 +538,28 @@ class SessaoDono(Base):
     criado_em = Column(DateTime, default=datetime.utcnow)
 
 
+class McpCliente(Base):
+    """Aplicativo (Claude, ChatGPT, Gemini…) registrado para usar o conector."""
+    __tablename__ = "mcp_clientes"
+
+    client_id = Column(String(64), primary_key=True)
+    nome = Column(String(200))
+    redirect_uris_json = Column(Text, nullable=False)
+    criado_em = Column(DateTime, default=datetime.utcnow)
+
+
+class McpToken(Base):
+    """Token do conector (só o hash é guardado), amarrado a uma conta."""
+    __tablename__ = "mcp_tokens"
+
+    hash = Column(String(64), primary_key=True)
+    tipo = Column(String(10), nullable=False)        # acesso | renovacao
+    usuario_id = Column(Integer, nullable=False, index=True)
+    client_id = Column(String(64), nullable=False)
+    expira_em = Column(DateTime, nullable=False)
+    criado_em = Column(DateTime, default=datetime.utcnow)
+
+
 def _filtro_por_dono(execute_state):
     """Conta comum só enxerga os próprios `Calculo` — em QUALQUER consulta do
     ORM (listas, detalhe, relacionamentos). Administrador, tarefas em

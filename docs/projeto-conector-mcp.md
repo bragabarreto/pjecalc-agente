@@ -2,7 +2,8 @@
 
 > Status: **em execução** (06/12/2026). Fase 0 implementada localmente
 > (contas, liberação pelo administrador, dados por dono) em produção; fase 1
-> (fila única) implementada; fases 2 a 4 pendentes.
+> (fila única) em produção; fase 3 iniciada pelo modo B no endereço
+> provisório; fases 2 e 4 pendentes.
 > Origem: análise do conector Calc Machine Connect (Ensino Plus) e da API atual do app.
 
 ## Objetivo
@@ -152,6 +153,19 @@ Sub-aplicação do mesmo FastAPI, registrada só com `MCP_ENABLED`.
 HTTP padrão do MCP, OAuth 2.1 com registro dinâmico de cliente, HTTPS com
 certificado válido, ferramentas com esquemas JSON simples e respostas em texto.
 O login do conector é a mesma conta do site.
+
+**Como ficou (06/12/2026) — modo B, endereço provisório:**
+`modules/mcp_server.py`, registrado só com `MCP_ENABLED`. Protocolo
+implementado à mão (JSON-RPC por `POST /mcp`, respostas JSON, sem sessão) em
+vez do SDK, para ser testável na mesma suíte e não acrescentar dependência.
+Autorização OAuth 2.1 com PKCE e registro dinâmico; a tela de autorização fica
+atrás do login do site e o token é amarrado à conta (tabelas `mcp_clientes`,
+`mcp_tokens`; só o hash do token é guardado). Ferramentas entregues:
+`pjecalc_extrair_iniciar|estado|corrigir|confirmar`, `pjecalc_executar`,
+`pjecalc_status`, `pjecalc_resultado`, `pjecalc_meus_calculos`. O conector não
+confirma prévia — isso é sempre da pessoa, no site. Ainda não entregue: envio
+de arquivos (`pjecalc_enviar_arquivo`; hoje só texto da sentença), o modo A e
+a skill. Testes: `tests/test_webapp_mcp.py`.
 
 ### Ferramentas comuns
 

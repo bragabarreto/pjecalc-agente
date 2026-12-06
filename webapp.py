@@ -381,6 +381,11 @@ except Exception as _e:
 # ── Acesso: senha (provisória → troca no 1º acesso) + IP de origem dos cálculos ─────────
 from modules.acesso import AcessoMiddleware, router_acesso
 app.include_router(router_acesso)
+# Conector MCP (fase 3): opcional e desligado por padrão — sem MCP_ENABLED as
+# rotas nem existem e o site funciona exatamente como antes.
+if os.environ.get("MCP_ENABLED", "").lower() in ("1", "true", "on", "sim"):
+    from modules.mcp_server import router_mcp
+    app.include_router(router_mcp)
 app.add_middleware(AcessoMiddleware)
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -4381,6 +4386,39 @@ async def executar_automacao_sse(
 
 
 # ─── SSE v2: executa PlaywrightAutomatorV2 a partir de prévia v2 ─────────
+
+
+def iniciar_execucao_v2(sessao_id: str, rerun: bool = False) -> dict:
+    """Põe a automação v2 na fila SEM depender de uma página aberta (usado pelo
+    conector MCP). Mesmas guardas do endpoint SSE: não refaz PJC já gerado nem
+    retoma execução interrompida sem pedido expresso de reexecução (#80-DW).
+    Devolve {"situacao": iniciada|em_andamento|pjc_pronto|interrompida|erro, "msg"}."""
+    from modules.webapp_v2 import executar_v2_como_generator, ja_houve_execucao_v2
+    existing = _automacao_runners.get(sessao_id)
+    if existing and not existing.done:
+        return {"situacao": "em_andamento", "msg": "Este cálculo já está na fila ou em execução."}
+    if not rerun:
+        _dbg = SessionLocal()
+        try:
+            _calc = RepositorioCalculo(_dbg).buscar_sessao(sessao_id)
+            if _calc and _calc.arquivo_pjc and Path(_calc.arquivo_pjc).exists():
+                return {"situacao": "pjc_pronto",
+                        "msg": "O PJC deste cálculo já foi gerado. Para refazer, peça a reexecução."}
+        finally:
+            _dbg.close()
+        if existing or ja_houve_execucao_v2(sessao_id):
+            return {"situacao": "interrompida",
+                    "msg": "Já houve uma execução deste cálculo, encerrada sem PJC. "
+                           "Ela não é retomada sozinha: peça a reexecução."}
+    _automacao_runners.pop(sessao_id, None)
+    try:
+        gen = executar_v2_como_generator(sessao_id)
+    except Exception as e:
+        return {"situacao": "erro", "msg": f"Não foi possível iniciar: {e}"}
+    runner = _AutomacaoRunner(sessao_id)
+    _automacao_runners[sessao_id] = runner
+    runner.start_thread(gen, na_fila=True)
+    return {"situacao": "iniciada", "msg": "Cálculo colocado na fila de execução."}
 
 
 @app.get("/api/executar/v2/{sessao_id}")
