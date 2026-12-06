@@ -323,8 +323,13 @@ def _montar_conteudo_etapa1(estado: dict) -> list[dict]:
     return blocos
 
 
-def _bloco_aprendizado() -> str | None:
-    """Hints de aprendizado injetados na Etapa 2 (best-effort → None).
+def _bloco_aprendizado(contexto: str | None = None,
+                       registrar_aplicacao: bool = True) -> str | None:
+    """Hints de aprendizado injetados em TODAS as chamadas da extração
+    (resumo, correções e JSON) — best-effort → None.
+
+    `registrar_aplicacao` só é True na Etapa 2: a métrica `aplicacoes` conta
+    cálculos em que a regra agiu, não chamadas à API.
 
     Dois planos, mesmo canal:
     • Plano 2 — padrões de parametrização reincidentes (prévias confirmadas);
@@ -337,12 +342,14 @@ def _bloco_aprendizado() -> str | None:
         db = SessionLocal()
         try:
             partes = []
-            b2 = montar_bloco_aprendizado(db)
+            b2 = montar_bloco_aprendizado(db, contexto=contexto)
             if b2:
                 partes.append(b2)
             try:
                 from learning.pjc_aprendizado import montar_bloco_pjc_definitivo
-                b3 = montar_bloco_pjc_definitivo(db)
+                b3 = montar_bloco_pjc_definitivo(
+                    db, contexto=contexto,
+                    registrar_aplicacao=registrar_aplicacao)
                 if b3:
                     partes.append(b3)
             except Exception:
@@ -352,6 +359,38 @@ def _bloco_aprendizado() -> str | None:
             db.close()
     except Exception:
         return None
+
+
+_SENT_TXT_CACHE: dict[tuple, str | None] = {}
+
+
+def _texto_sentenca_cacheado(estado: dict) -> str | None:
+    """`_texto_sentenca_para_normalizer` relê o PDF a cada chamada; a seleção
+    do aprendizado roda em toda chamada à API, então o texto fica em memória."""
+    chave = (len(estado.get("texto_colado") or ""),
+             tuple(str(m.get("caminho")) for m in _todos_arquivos(estado)))
+    if chave not in _SENT_TXT_CACHE:
+        if len(_SENT_TXT_CACHE) > 50:
+            _SENT_TXT_CACHE.clear()
+        _SENT_TXT_CACHE[chave] = _texto_sentenca_para_normalizer(estado)
+    return _SENT_TXT_CACHE[chave]
+
+
+def _contexto_para_aprendizado(estado: dict) -> str | None:
+    """Texto que diz QUAIS verbas o caso tem: a sentença (única fonte na
+    Etapa 1, quando ainda não há resumo), o resumo validado e as correções do
+    usuário. É por ele que as regras aprendidas são selecionadas (só entram
+    as das verbas presentes)."""
+    try:
+        sent = _texto_sentenca_cacheado(estado) or ""
+    except Exception:  # noqa: BLE001
+        sent = ""
+    partes = [sent, str(estado.get("resumo_md") or "")]
+    for turno in estado.get("conversa", []):
+        if turno.get("role") == "user" and not turno.get("auto"):
+            partes.append(str(turno.get("texto") or ""))
+    txt = "\n".join(p for p in partes if p.strip())
+    return txt or None
 
 
 def _montar_messages(
@@ -364,17 +403,20 @@ def _montar_messages(
     documentos). Etapa 1 grava o cache; correções e Etapa 2 (minutos
     depois, mesmo prefixo) leem com 90% de desconto na entrada.
 
-    incluir_aprendizado=True (só Etapa 2): anexa os padrões aprendidos como
-    bloco de texto APÓS o breakpoint de cache (não invalida o prefixo
+    O aprendizado vale para TODAS as etapas (regra do usuário, 06/12/2026):
+    o bloco de regras aprendidas é anexado em toda chamada — resumo,
+    correções e JSON — APÓS o breakpoint de cache (não invalida o prefixo
     cacheado; é referência, a sentença e os invariantes prevalecem).
+    `incluir_aprendizado=True` (Etapa 2) apenas marca que ESTA chamada conta
+    como aplicação da regra no cálculo.
     """
     blocos = _montar_conteudo_etapa1(estado)
     if blocos:
         blocos[-1]["cache_control"] = {"type": "ephemeral"}
-        if incluir_aprendizado:
-            apr = _bloco_aprendizado()
-            if apr:
-                blocos.append({"type": "text", "text": apr})
+        apr = _bloco_aprendizado(_contexto_para_aprendizado(estado),
+                                 registrar_aplicacao=incluir_aprendizado)
+        if apr:
+            blocos.append({"type": "text", "text": apr})
     msgs: list[dict] = [{"role": "user", "content": blocos}]
     for turno in estado.get("conversa", []):
         arqs = turno.get("arquivos") or []
@@ -735,6 +777,8 @@ def _worker_etapa2(sessao_id: str) -> None:
         previa = PreviaCalculoV2.model_validate(payload)
         _previa_dump = previa.model_dump()
         _save_previa(sessao_id, _previa_dump)
+        from modules.webapp_v2 import salvar_previa_original
+        salvar_previa_original(sessao_id, _previa_dump)
         # #80-AI: prévia entra na lista principal de processos DESDE a geração
         # (requisito: disponível p/ automação posterior sem depender de URL)
         try:

@@ -21,6 +21,9 @@
     <button class="btn btn-success" onclick="executarAprendizado()" id="btn-executar">
       Executar Sessão Agora
     </button>
+    <button class="btn btn-secondary" onclick="procurarContradicoes(this)" style="margin-left:8px;">
+      Procurar contradições
+    </button>
     <a href="/" class="btn btn-secondary" style="margin-left:8px;">Voltar</a>
   </div>
 </div>
@@ -156,6 +159,15 @@
 
 {% block extra_script %}
 <script>
+async function procurarContradicoes(btn) {
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/aprendizado/contradicoes/auditar', { method: 'POST' });
+    const j = await r.json();
+    btn.textContent = r.ok ? 'Varredura iniciada — veja a página inicial em alguns minutos'
+                           : 'Falhou: ' + (j.detail || r.status);
+  } catch (e) { btn.textContent = 'Falha: ' + e; }
+}
 async function executarAprendizado() {
   const btn = document.getElementById('btn-executar');
   btn.disabled = true;

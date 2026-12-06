@@ -25,49 +25,101 @@
 
 {% if conflitos_aprendizado %}
 <div class="card" style="border-left:4px solid #e67e22;">
-  <h2>🤝 Aprendizado — explicação solicitada <span class="badge badge-amarelo">{{ conflitos_aprendizado|length }}</span></h2>
+  <h2>🤝 Aprendizado — contradição a decidir <span class="badge badge-amarelo">{{ conflitos_aprendizado|length }}</span></h2>
   <p style="color:#6c757d; margin-top:-6px;">
-    Correções de PJC definitivo <strong>conflitam com aprendizado consolidado</strong>.
-    Explique a particularidade de cada caso — a máquina refina as regras (e pode
-    fazer novas perguntas) até compreender plenamente.
+    O que foi aprendido com as suas correções <strong>contradiz</strong> outra regra.
+    Para cada caso, escolha: <strong>manter</strong> a regra atual, <strong>alterar</strong>
+    para a nova, ou explicar a <strong>particularidade</strong> que torna o caso
+    específico — aí as duas passam a valer, cada uma na sua situação.
   </p>
   {% for cf in conflitos_aprendizado %}
+  {% set tipo = cf.tipo or 'correcao' %}
   <div id="cf-{{ cf.id }}" style="border:1px solid #eee; border-radius:6px; padding:12px 14px; margin-bottom:10px; background:#fffdf7;">
     <div style="font-size:0.85rem; color:#6c757d;">
-      Sessão {{ cf.sessao_id[:8] }} · {{ cf.nova_correcao.verba }} · <code>{{ cf.nova_correcao.campo }}</code>
-      · consolidado: <strong>{{ cf.regra_existente.exemplo.para }}</strong> × este caso: <strong>{{ cf.nova_correcao.para }}</strong>
+      {% if tipo == 'sistema' %}Regra aprendida × regra do sistema
+      {% elif tipo == 'regras' %}Duas regras aprendidas
+      {% else %}Correção nova × regra aprendida{% endif %}
+      {% if cf.nova_correcao.verba %} · {{ cf.nova_correcao.verba }}{% endif %}
+      {% if cf.nova_correcao.campo %} · <code>{{ cf.nova_correcao.campo }}</code>{% endif %}
+      {% if cf.sessao_id %} · sessão {{ cf.sessao_id[:8] }}{% endif %}
       {% if cf.trocas %} · {{ cf.trocas|length }} troca(s) anteriores{% endif %}
     </div>
-    <p style="margin:8px 0;"><em>🤖 {{ cf.pergunta_atual }}</em></p>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:8px 0;">
+      <div style="border:1px solid #e5e5e5; border-radius:6px; padding:8px 10px; background:#fff;">
+        <div style="font-size:0.78rem; color:#6c757d; text-transform:uppercase;">
+          Regra atual{% if tipo == 'sistema' %} (do sistema){% elif cf.regra_existente.n_calculos %} · {{ cf.regra_existente.n_calculos }} cálculo(s){% endif %}
+        </div>
+        {% if tipo == 'sistema' %}
+        <div>{{ cf.regra_existente.acao }}</div>
+        {% else %}
+        <div><strong>{{ cf.regra_existente.exemplo.para }}</strong></div>
+        <div style="font-size:0.85rem;">Quando {{ cf.regra_existente.condicao }}: {{ cf.regra_existente.acao }}</div>
+        {% endif %}
+      </div>
+      <div style="border:1px solid #e5e5e5; border-radius:6px; padding:8px 10px; background:#fff;">
+        <div style="font-size:0.78rem; color:#6c757d; text-transform:uppercase;">
+          {% if tipo == 'correcao' %}Sua correção neste cálculo{% else %}Regra nova (aprendida){% if cf.regra_nova and cf.regra_nova.n_calculos %} · {{ cf.regra_nova.n_calculos }} cálculo(s){% endif %}{% endif %}
+        </div>
+        <div><strong>{{ cf.nova_correcao.para }}</strong></div>
+        {% if cf.nova_correcao.acao_sugerida %}
+        <div style="font-size:0.85rem;">{% if cf.nova_correcao.condicao_sugerida %}Quando {{ cf.nova_correcao.condicao_sugerida }}: {% endif %}{{ cf.nova_correcao.acao_sugerida }}</div>
+        {% endif %}
+      </div>
+    </div>
+    {% if cf.explicacao_contradicao %}<p style="margin:4px 0; font-size:0.9rem;">{{ cf.explicacao_contradicao }}</p>{% endif %}
+    <div style="margin:8px 0;">
+      <button class="btn" style="padding:5px 14px; font-size:0.85rem;"
+              onclick="decidirConflito('{{ cf.id }}', 'manter')">Manter a regra atual</button>
+      <button class="btn" style="padding:5px 14px; font-size:0.85rem;"
+              onclick="decidirConflito('{{ cf.id }}', 'alterar')">Alterar para a nova</button>
+    </div>
+    <p style="margin:8px 0 4px;"><em>🤖 {{ cf.pergunta_atual }}</em></p>
     <textarea id="exp-{{ cf.id }}" rows="2" style="width:100%; box-sizing:border-box;"
-              placeholder="Explique a particularidade deste caso..."></textarea>
+              placeholder="É um caso específico? Explique a particularidade (jornada, categoria, período, determinação da sentença...)"></textarea>
     <button class="btn btn-primary" style="margin-top:6px; padding:5px 14px; font-size:0.85rem;"
-            onclick="responderConflito('{{ cf.id }}')">Enviar explicação</button>
+            onclick="responderConflito('{{ cf.id }}')">É um caso específico — enviar explicação</button>
+    <div id="msg-{{ cf.id }}" style="margin-top:6px; font-size:0.9rem;"></div>
   </div>
   {% endfor %}
 </div>
 <script>
+function _msgConflito(id, texto, erro) {
+  const d = document.getElementById('msg-' + id);
+  d.textContent = texto; d.style.color = erro ? '#c0392b' : '#1e7e34';
+}
+async function decidirConflito(id, decisao) {
+  try {
+    const r = await fetch(`/api/aprendizado/conflitos/${id}/decidir`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ decisao })
+    });
+    const j = await r.json();
+    if (!r.ok) { _msgConflito(id, 'Não foi possível aplicar: ' + (j.detail || r.status), true); return; }
+    _msgConflito(id, '✓ Decidido — ' + (j.observacao || ''));
+    document.getElementById('cf-' + id).querySelectorAll('button, textarea').forEach(e => e.disabled = true);
+  } catch (e) { _msgConflito(id, 'Falha: ' + e, true); }
+}
 async function responderConflito(id) {
   const ta = document.getElementById('exp-' + id);
   const explicacao = (ta.value || '').trim();
-  if (!explicacao) { alert('Escreva a explicação antes de enviar.'); return; }
+  if (!explicacao) { _msgConflito(id, 'Escreva a explicação antes de enviar.', true); return; }
+  _msgConflito(id, 'Analisando a explicação…');
   try {
     const r = await fetch(`/api/aprendizado/conflitos/${id}/responder`, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ explicacao })
     });
     const j = await r.json();
-    if (!r.ok) { alert('Erro: ' + (j.detail || r.status)); return; }
+    if (!r.ok) { _msgConflito(id, 'Erro: ' + (j.detail || r.status), true); return; }
     if (j.status === 'resolvido') {
-      alert('✓ Compreendido — regras refinadas.\n\n' + (j.observacao || ''));
-      location.reload();
+      _msgConflito(id, '✓ Compreendido — regras ajustadas. ' + (j.observacao || ''));
+      document.getElementById('cf-' + id).querySelectorAll('button, textarea').forEach(e => e.disabled = true);
     } else {
-      alert('🤖 A máquina precisa de mais um detalhe:\n\n' + (j.pergunta || ''));
-      const div = document.getElementById('cf-' + id).querySelector('em');
-      div.textContent = '🤖 ' + (j.pergunta || '');
+      document.getElementById('cf-' + id).querySelector('em').textContent = '🤖 ' + (j.pergunta || '');
+      _msgConflito(id, j.observacao || 'Falta um detalhe — veja a pergunta acima.', !!j.observacao);
       ta.value = '';
     }
-  } catch (e) { alert('Falha: ' + e); }
+  } catch (e) { _msgConflito(id, 'Falha: ' + e, true); }
 }
 </script>
 {% endif %}

@@ -16,6 +16,8 @@ import json
 
 import pytest
 
+import learning.pjc_aprendizado as PA
+
 from learning.pjc_aprendizado import (
     LIMIAR_INJECAO,
     analisar_diff,
@@ -89,6 +91,15 @@ _REGRA_LLM = {
 }
 
 
+def _regra_com_evidencia(db, monkeypatch, r, entidades="HORAS EXTRAS 50% 13º SALÁRIO"):
+    """Condições para o acerto valer como evidência: a regra já foi injetada
+    e a verba dela está no cálculo do novo PJC definitivo."""
+    import learning.pjc_aprendizado as PA
+    r.aplicacoes = 1
+    db.commit()
+    monkeypatch.setattr(PA, "_entidades_do_caso", lambda sid: entidades)
+
+
 def _campos_divisor():
     return [{"campo": "formula.FormulaCalculada.divisor.Divisor.outroValor",
              "de": "220", "para": "180"}]
@@ -136,6 +147,7 @@ def test_fatia3_ciclo_confianca_acerto_e_arquivamento(db, tmp_path, monkeypatch)
     _preparar_relatorio(tmp_path, monkeypatch, _rel_diff("s1", _campos_divisor()))
     analisar_diff("s1", db, orchestrator=_FakeOrchestrator(_REGRA_LLM))
     r = db.query(RegrasAprendidas).one()
+    _regra_com_evidencia(db, monkeypatch, r)
 
     # novo PJC definitivo (s3) SEM a correção do divisor → a automação acertou
     acertos = ciclo_confianca_pjc(db, "s3", _rel_diff("s3", campos=None))
@@ -275,7 +287,9 @@ def test_dp_resposta_nao_json_persiste_erro_e_resposta_bruta(db, tmp_path, monke
     assert "truncamento" in out["erro"]
     assert out["resposta_bruta"].startswith('{"regras"')
     # UMA reemissão estrita, e o teto de saída ampliado nas duas chamadas
-    assert len(orq.prompts) == 2 and "Reemita SOMENTE" in orq.prompts[1]
+    # a 3ª chamada é a auditoria da regra nova contra as regras do sistema
+    analise = [p for p in orq.prompts if "REGRAS DO SISTEMA" not in p]
+    assert len(analise) == 2 and "Reemita SOMENTE" in orq.prompts[1]
     assert all(k.get("max_tokens") == MAX_TOKENS_ANALISE for k in orq.kwargs)
     assert MAX_TOKENS_ANALISE > 4096
     # persistido no relatório — o diagnóstico deixa de ser inferencial
@@ -290,7 +304,8 @@ def test_dp_reemissao_recupera_resposta_valida(db, tmp_path, monkeypatch):
     orq = _FakeOrchestratorSeq("texto solto", _REGRA_LLM)
     out = analisar_diff("sdk2", db, orchestrator=orq)
     assert out["regras_novas"] == 1 and "erro" not in out
-    assert len(orq.prompts) == 2
+    # +1: auditoria da regra nova contra as regras do sistema
+    assert len([p for p in orq.prompts if "REGRAS DO SISTEMA" not in p]) == 2
 
 
 def test_dp_excecao_da_chamada_llm_fica_no_relatorio(db, tmp_path, monkeypatch):
@@ -313,6 +328,7 @@ def test_dp_reexecucao_nao_bonifica_o_ciclo_duas_vezes(db, tmp_path, monkeypatch
     _preparar_relatorio(tmp_path, monkeypatch, _rel_diff("s1", _campos_divisor()))
     analisar_diff("s1", db, orchestrator=_FakeOrchestrator(_REGRA_LLM))
     r = db.query(RegrasAprendidas).one()
+    _regra_com_evidencia(db, monkeypatch, r)
 
     # 1ª análise de OUTRO diff sem a correção → acerto (+0.05)
     _preparar_relatorio(tmp_path, monkeypatch, _rel_diff("s9", campos=None))
@@ -349,3 +365,284 @@ def test_dp_orquestrador_aceita_max_tokens():
     src = open("core/llm_orchestrator.py", encoding="utf-8").read()
     assert 'model=model_name,' not in src, "logger.warning com kwargs livres levanta TypeError"
     assert "stop_reason" in src, "truncamento pelo teto de saída deve ser logado"
+
+
+# ── Auditoria 06/12/2026 — relevância, evidência e ruído ─────────────────────
+
+def _nova_regra(db, verba, acao, conf=0.6, sessoes=("a",), aplicacoes=0):
+    from infrastructure.database import RegrasAprendidas
+    exs = [{"chave": f"{verba}::campo::x", "sessao_id": s, "verba": verba,
+            "campo": "campo", "para": "x"} for s in sessoes]
+    r = RegrasAprendidas(tipo_regra="pjc_definitivo", condicao=f"quando houver {verba}",
+                         acao=acao, exemplos_json=json.dumps(exs), confianca=conf,
+                         ativa=True, aplicacoes=aplicacoes)
+    db.add(r)
+    db.commit()
+    return r
+
+
+def test_aud_bloco_seleciona_pela_verba_do_caso(db):
+    """Com 30 regras antigas no teto, a regra NOVA da verba do caso tem de
+    entrar — antes o top-25 por confiança a deixava de fora para sempre."""
+    for i in range(30):
+        _nova_regra(db, f"VERBA ANTIGA {i} PERICULOSIDADE", f"acao antiga {i}", conf=0.95)
+    nova = _nova_regra(db, "ADICIONAL NOTURNO 20%", "ACAO-DA-VERBA-DO-CASO", conf=0.6)
+    geral = _nova_regra(db, "fgts", "ACAO-GERAL-FGTS", conf=0.6)
+
+    sem = montar_bloco_pjc_definitivo(db)
+    assert "ACAO-DA-VERBA-DO-CASO" not in sem, "premissa: top-25 cego exclui a nova"
+
+    bloco = montar_bloco_pjc_definitivo(
+        db, contexto="Resumo: defere ADICIONAL NOTURNO 20% e FGTS + 40%.")
+    assert "ACAO-DA-VERBA-DO-CASO" in bloco and "ACAO-GERAL-FGTS" in bloco
+    assert "acao antiga" not in bloco, "regra de verba AUSENTE do caso não entra"
+    db.refresh(nova)
+    db.refresh(geral)
+    assert nova.aplicacoes == 1 and geral.aplicacoes == 1
+
+
+def test_aud_bloco_prioriza_evidencia_sobre_idade(db):
+    fraca = _nova_regra(db, "HORAS EXTRAS 50%", "ACAO-UM-CASO", conf=0.95)
+    forte = _nova_regra(db, "HORAS EXTRAS 50%", "ACAO-TRES-CASOS", conf=0.7,
+                        sessoes=("a", "b", "c"))
+    bloco = montar_bloco_pjc_definitivo(db, contexto="horas extras 50%", top_n=1)
+    assert "ACAO-TRES-CASOS" in bloco and "ACAO-UM-CASO" not in bloco
+    assert fraca.id and forte.id
+
+
+def test_aud_bloco_sem_regra_relevante_e_noop(db):
+    _nova_regra(db, "ADICIONAL DE INSALUBRIDADE", "x", conf=0.9)
+    assert montar_bloco_pjc_definitivo(db, contexto="só saldo de salário") is None
+
+
+def test_aud_ciclo_nao_bonifica_sem_evidencia(db, monkeypatch):
+    """Regra nunca injetada, ou de verba ausente do cálculo, NÃO ganha
+    confiança — era o que saturava 245 de 302 regras em 0,95."""
+    import learning.pjc_aprendizado as PA
+    nunca = _nova_regra(db, "HORAS EXTRAS 50%", "a", aplicacoes=0)
+    ausente = _nova_regra(db, "ADICIONAL DE INSALUBRIDADE", "b", aplicacoes=5)
+    presente = _nova_regra(db, "HORAS EXTRAS 50%", "c", aplicacoes=5)
+    monkeypatch.setattr(PA, "_entidades_do_caso", lambda sid: "HORAS EXTRAS 50% SALARIO BASE")
+    assert ciclo_confianca_pjc(db, "novo", _rel_diff("novo")) == 1
+    for r in (nunca, ausente, presente):
+        db.refresh(r)
+    assert nunca.confianca == pytest.approx(0.6) and ausente.confianca == pytest.approx(0.6)
+    assert presente.confianca == pytest.approx(0.65) and presente.acertos == 1
+
+    # sem a prévia do caso não há como saber o que era aplicável → ninguém ganha
+    monkeypatch.setattr(PA, "_entidades_do_caso", lambda sid: None)
+    assert ciclo_confianca_pjc(db, "outro", _rel_diff("outro")) == 0
+
+
+def test_aud_etapa2_passa_o_contexto_do_caso():
+    src = open("modules/webapp_extracao.py", encoding="utf-8").read()
+    assert "_bloco_aprendizado(_contexto_para_aprendizado(estado)," in src
+    from modules.webapp_extracao import _contexto_para_aprendizado
+    ctx = _contexto_para_aprendizado({
+        "resumo_md": "Verbas: HORAS EXTRAS 50%",
+        "conversa": [{"role": "user", "texto": "inclua adicional noturno"},
+                     {"role": "user", "texto": "pergunta automática", "auto": True},
+                     {"role": "assistant", "texto": "resposta"}]})
+    assert "HORAS EXTRAS" in ctx and "adicional noturno" in ctx
+    assert "automática" not in ctx and "resposta" not in ctx
+
+
+# ── Aprendizado em todas as etapas + contradições (06/12/2026) ───────────────
+
+def _regra_vcp(db, verba, campo, para, sessoes=("a",)):
+    from infrastructure.database import RegrasAprendidas
+    exs = [{"chave": f"{verba}::{campo}::{para}", "sessao_id": s, "verba": verba,
+            "campo": campo, "para": para} for s in sessoes]
+    r = RegrasAprendidas(tipo_regra="pjc_definitivo", condicao=f"quando houver {verba}",
+                         acao=f"usar {para} em {campo}", exemplos_json=json.dumps(exs),
+                         confianca=0.6, ativa=True, aplicacoes=0)
+    db.add(r)
+    db.commit()
+    return r
+
+def test_aud_aprendizado_injetado_em_todas_as_etapas(monkeypatch):
+    """O bloco entra no resumo e nas correções; só a Etapa 2 conta aplicação."""
+    import modules.webapp_extracao as WE
+    chamadas = []
+    monkeypatch.setattr(WE, "_bloco_aprendizado",
+                        lambda ctx=None, registrar_aplicacao=True:
+                        chamadas.append(registrar_aplicacao) or "REGRAS-APRENDIDAS")
+    monkeypatch.setattr(WE, "_montar_conteudo_etapa1",
+                        lambda estado: [{"type": "text", "text": "sentença"}])
+    monkeypatch.setattr(WE, "_texto_sentenca_para_normalizer", lambda e: "horas extras")
+    m1 = WE._montar_messages({"conversa": []})
+    m2 = WE._montar_messages({"conversa": []}, incluir_aprendizado=True)
+    for m in (m1, m2):
+        assert m[0]["content"][-1]["text"] == "REGRAS-APRENDIDAS"
+        assert "cache_control" in m[0]["content"][0]      # prefixo cacheado intacto
+        assert "cache_control" not in m[0]["content"][-1]
+    assert chamadas == [False, True]
+
+
+def test_aud_bloco_nao_conta_aplicacao_fora_da_etapa2(db):
+    r = _regra_vcp(db, "HORAS EXTRAS 50%", "divisor", "180")
+    assert PA.montar_bloco_pjc_definitivo(db, contexto="horas extras 50%",
+                                          registrar_aplicacao=False)
+    db.refresh(r)
+    assert (r.aplicacoes or 0) == 0
+    PA.montar_bloco_pjc_definitivo(db, contexto="horas extras 50%")
+    db.refresh(r)
+    assert r.aplicacoes == 1
+
+
+def test_aud_diff_previa_casa_itens_pelo_nome():
+    from learning.revisao_aprendizado import correcoes_do_resumo, diff_previa
+    orig = {"meta": {"x": 1}, "verbas_principais": [
+        {"nome_pjecalc": "13º SALÁRIO", "divisor": 1, "comentarios": "a"},
+        {"nome_pjecalc": "MULTA 477", "valor": 10}]}
+    conf = {"meta": {"x": 2}, "verbas_principais": [
+        {"nome_pjecalc": "AVISO PRÉVIO", "divisor": 30},
+        {"nome_pjecalc": "13º SALÁRIO", "divisor": 12, "comentarios": ""}]}
+    linhas = diff_previa(orig, conf)
+    assert "verbas_principais[13º SALÁRIO].divisor: 1 → 12" in linhas
+    assert any("MULTA 477" in l and "REMOVIDO" in l for l in linhas)
+    assert any("AVISO PRÉVIO" in l and "ADICIONADO" in l for l in linhas)
+    assert not any("meta" in l or "comentarios" in l for l in linhas)
+    estado = {"conversa": [
+        {"role": "user", "texto": "o aviso é indenizado"},
+        {"role": "user", "texto": "explique o erro", "auto": True},
+        {"role": "assistant", "texto": "resumo"},
+        {"role": "user", "texto": "confirmar"}]}
+    assert correcoes_do_resumo(estado) == ["o aviso é indenizado"]
+
+
+class _OrqRevisao:
+    def __init__(self):
+        self.prompts = []
+
+    def complete(self, task, prompt, **kw):
+        self.prompts.append((prompt, kw.get("system_override") or ""))
+        if "audita o aprendizado" in (kw.get("system_override") or ""):
+            return {"contradicoes": []}
+        return {"regras": [{"verba": "13º SALÁRIO", "campo": "divisor", "de": "1",
+                            "para": "12", "condicao": "13º deferido",
+                            "acao": "usar divisor 12", "generalizavel": True}],
+                "resumo": "divisor do 13º"}
+
+
+def test_aud_revisao_da_previa_vira_regra_e_e_idempotente(db, monkeypatch, tmp_path):
+    import learning.revisao_aprendizado as RA
+    import learning.pjc_conflito as PC
+    monkeypatch.setattr(RA, "_REVISOES_DIR", tmp_path / "rev")
+    monkeypatch.setattr(PC, "_CONFLITOS_DIR", tmp_path / "conf")
+    monkeypatch.setattr(PA, "_contexto_da_previa", lambda s: "ctx")
+    orq = _OrqRevisao()
+    orig = {"verbas_principais": [{"nome_pjecalc": "13º SALÁRIO", "divisor": 1}]}
+    conf = {"verbas_principais": [{"nome_pjecalc": "13º SALÁRIO", "divisor": 12}]}
+    estado = {"conversa": [{"role": "user", "texto": "o 13º é só de 2025"}]}
+    out = RA.aprender_da_revisao("s-rev", db, orq, original=orig, confirmada=conf,
+                                 estado_extracao=estado)
+    assert out["regras_novas"] == 1 and not out.get("erro")
+    assert "o 13º é só de 2025" in orq.prompts[0][0]
+    assert "divisor: 1 → 12" in orq.prompts[0][0]
+    from infrastructure.database import RegrasAprendidas
+    r = db.query(RegrasAprendidas).filter_by(acao="usar divisor 12").one()
+    assert json.loads(r.exemplos_json)[0]["origem"] == "revisao_previa"
+    n = len(orq.prompts)
+    again = RA.aprender_da_revisao("s-rev", db, orq, original=orig, confirmada=conf,
+                                   estado_extracao=estado)
+    assert again.get("repetida") and len(orq.prompts) == n
+    # prévia confirmada sem mexer: nada a aprender, nenhuma chamada
+    vazio = RA.aprender_da_revisao("s-2", db, orq, original=orig, confirmada=orig,
+                                   estado_extracao={})
+    assert vazio["linhas"] == 0 and len(orq.prompts) == n
+
+
+def test_aud_contradicao_entre_regras_tres_saidas(db, monkeypatch, tmp_path):
+    import learning.pjc_conflito as PC
+    monkeypatch.setattr(PC, "_CONFLITOS_DIR", tmp_path)
+    a = _regra_vcp(db, "SALDO DE SALÁRIO", "Calculada.divisor", "30", sessoes=("s1", "s2"))
+    b = _regra_vcp(db, "SALDO DE SALARIO", "divisor", "1", sessoes=("s3",))
+    _regra_vcp(db, "AVISO PRÉVIO", "divisor", "30", sessoes=("s4",))
+    assert PC.auditar_estoque(db) == 1
+    assert PC.auditar_estoque(db) == 0            # não reabre o mesmo par
+    cf = PC.listar_conflitos()[0]
+    assert cf["tipo"] == "regras"
+    assert cf["regra_existente"]["id"] == a.id and cf["regra_nova_id"] == b.id
+    # manter → a divergente sai
+    assert PC.decidir_conflito(cf["id"], "manter", db)["status"] == "resolvido"
+    db.refresh(a); db.refresh(b)
+    assert a.ativa and not b.ativa
+    assert PC.listar_conflitos() == []
+    assert PC.auditar_estoque(db) == 0            # decidido não volta
+
+
+def test_aud_contradicao_alterar_troca_o_lado(db, monkeypatch, tmp_path):
+    import learning.pjc_conflito as PC
+    monkeypatch.setattr(PC, "_CONFLITOS_DIR", tmp_path)
+    a = _regra_vcp(db, "AVISO PRÉVIO", "divisor", "1", sessoes=("s1", "s2"))
+    b = _regra_vcp(db, "AVISO PRÉVIO", "divisor", "30", sessoes=("s3",))
+    PC.auditar_estoque(db)
+    cf = PC.listar_conflitos()[0]
+    PC.decidir_conflito(cf["id"], "alterar", db)
+    db.refresh(a); db.refresh(b)
+    assert not a.ativa and b.ativa
+
+
+class _OrqAuditoria:
+    def __init__(self, rid):
+        self.rid, self.n = rid, 0
+
+    def complete(self, task, prompt, **kw):
+        self.n += 1
+        sis = kw.get("system_override") or ""
+        if "audita o aprendizado" in sis:
+            assert "REGRAS DO SISTEMA" in prompt and f"#{self.rid} " in prompt
+            return {"contradicoes": [{"regra_id": self.rid,
+                                      "regra_do_sistema": "SALDO: divisor 1 + proporcionalizar",
+                                      "explicacao": "o sistema manda divisor 1"}]}
+        return {"compreendida": True, "refinamento": {
+            "condicao_regra_existente": None,
+            "nova_regra": {"condicao": "quando a sentença fixa o saldo em dias",
+                           "acao": "usar divisor 30 e quantidade em dias"},
+            "observacao": "vale só com dias fixados"}}
+
+
+def test_aud_contradicao_com_o_sistema(db, monkeypatch, tmp_path):
+    import learning.pjc_conflito as PC
+    monkeypatch.setattr(PC, "_CONFLITOS_DIR", tmp_path)
+    r = _regra_vcp(db, "SALDO DE SALÁRIO", "divisor", "30")
+    orq = _OrqAuditoria(r.id)
+    assert PC.auditar_contra_sistema(db, orq) == 1
+    assert PC.auditar_contra_sistema(db, orq) == 0 and orq.n == 1   # já tratada: nem chama
+    cf = PC.listar_conflitos()[0]
+    assert cf["tipo"] == "sistema" and cf["regra_existente"]["id"] is None
+    # alterar → a aprendida prevalece e isso aparece no bloco injetado
+    PC.decidir_conflito(cf["id"], "alterar", db)
+    db.refresh(r)
+    assert r.ativa and json.loads(r.exemplos_json)[0]["prevalece_sobre_sistema"]
+    assert PC.carregar_conflito(cf["id"])["revisao_sistema_pendente"]
+    bloco = PA.montar_bloco_pjc_definitivo(db, contexto="saldo de salário",
+                                           registrar_aplicacao=False)
+    assert "prevalece sobre a" in bloco
+
+
+def test_aud_contradicao_sistema_particularidade_delimita_a_regra(db, monkeypatch, tmp_path):
+    import learning.pjc_conflito as PC
+    monkeypatch.setattr(PC, "_CONFLITOS_DIR", tmp_path)
+    r = _regra_vcp(db, "SALDO DE SALÁRIO", "divisor", "30")
+    orq = _OrqAuditoria(r.id)
+    PC.auditar_contra_sistema(db, orq)
+    cf = PC.listar_conflitos()[0]
+    res = PC.responder_conflito(cf["id"], "só quando a sentença fixa os dias", db, orq)
+    assert res["status"] == "resolvido"
+    from infrastructure.database import RegrasAprendidas
+    db.refresh(r)
+    assert r.ativa and r.condicao == "quando a sentença fixa o saldo em dias"
+    # não nasce uma terceira regra
+    assert db.query(RegrasAprendidas).count() == 1
+
+
+def test_aud_manter_contra_sistema_desativa_a_aprendida(db, monkeypatch, tmp_path):
+    import learning.pjc_conflito as PC
+    monkeypatch.setattr(PC, "_CONFLITOS_DIR", tmp_path)
+    r = _regra_vcp(db, "SALDO DE SALÁRIO", "divisor", "30")
+    PC.auditar_contra_sistema(db, _OrqAuditoria(r.id))
+    PC.decidir_conflito(PC.listar_conflitos()[0]["id"], "manter", db)
+    db.refresh(r)
+    assert not r.ativa

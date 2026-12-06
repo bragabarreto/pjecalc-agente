@@ -5157,6 +5157,35 @@ async def responder_conflito_aprendizado(
     return res
 
 
+@app.post("/api/aprendizado/conflitos/{conflito_id}/decidir")
+async def decidir_conflito_aprendizado(
+    conflito_id: str,
+    payload: dict,
+    db: Session = Depends(get_db),
+):
+    """Contradição de aprendizado — decisão direta do usuário: `manter` (vale a
+    regra atual) ou `alterar` (vale a nova). A terceira via — explicar a
+    particularidade do caso — é o endpoint /responder."""
+    from learning.pjc_conflito import decidir_conflito
+    res = decidir_conflito(conflito_id, str((payload or {}).get("decisao") or ""), db)
+    if res.get("status") == "erro":
+        raise HTTPException(status_code=400, detail=res.get("observacao"))
+    return res
+
+
+@app.post("/api/aprendizado/contradicoes/auditar")
+async def auditar_contradicoes_aprendizado(background_tasks: BackgroundTasks,
+                                           com_sistema: bool = True):
+    """Varre o estoque de regras aprendidas atrás de contradições — entre si e
+    com as regras do sistema — e abre uma pendência para cada uma na página
+    inicial. Roda em background."""
+    from learning.pjc_conflito import auditar_contradicoes_em_background
+    background_tasks.add_task(auditar_contradicoes_em_background, com_sistema)
+    return {"status": "iniciado",
+            "mensagem": "Varredura iniciada. As contradições encontradas "
+                        "aparecem na página inicial em alguns minutos."}
+
+
 @app.post("/api/correcao_manual_diff/{sessao_id}")
 async def correcao_manual_diff(sessao_id: str, db: Session = Depends(get_db)):
     """Captura o snapshot final do PJE-Calc, faz diff com o snapshot inicial

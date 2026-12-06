@@ -323,7 +323,8 @@ def _resumo_assinatura(a: dict) -> str:
 
 
 def montar_bloco_aprendizado(
-    db, limiar_conf: float = LIMIAR_CONF, limiar_n: int = LIMIAR_N, top_n: int = 30
+    db, limiar_conf: float = LIMIAR_CONF, limiar_n: int = LIMIAR_N, top_n: int = 30,
+    contexto: Optional[str] = None,
 ) -> Optional[str]:
     """Bloco markdown com padrões REINCIDENTES de parametrização, para injetar
     como referência na extração (Etapa 2). Retorna None se não há padrão
@@ -343,9 +344,14 @@ def montar_bloco_aprendizado(
                 EstrategiaParametrizacaoVerba.n_calculos_origem.desc(),
                 EstrategiaParametrizacaoVerba.confianca.desc(),
             )
-            .limit(top_n)
             .all()
         )
+        if contexto:
+            # só os padrões das verbas presentes NESTE caso (auditoria 06/12/2026)
+            from learning.pjc_aprendizado import _tokens, relevancia_regra
+            tokens_caso = set(_tokens(contexto))
+            rows = [r for r in rows if relevancia_regra(r.nome_verba, tokens_caso) == 2]
+        rows = rows[:top_n]
     except Exception as e:
         logger.warning("montar_bloco_aprendizado: %s", e)
         return None

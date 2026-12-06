@@ -2687,6 +2687,47 @@ como `<internalRef>` — o parser substitui definições aninhadas por `ref:<nom
 > Testes: `tests/test_pjc_diff.py::test_dp_*` (5) e
 > `tests/test_pjc_aprendizado.py::test_dp_*` (6).
 
+## Regra obrigatória — Aprendizado: seleção por relevância, todas as etapas, contradições decididas pelo usuário (auditoria 06/12/2026) — NÃO REVERTER
+
+> **Auditoria em produção (06/12/2026):** 302 regras ativas, mas o bloco usava
+> top-25 por confiança com 245 empatadas no teto — nenhuma regra criada desde
+> 09/2026 era injetada; a confiança subia +0,05 a cada PJC definitivo, com ou
+> sem relação com o caso; ~metade do diff era ruído; correções por PJC
+> definitivo não caíram (mediana 10 → 14 → 16).
+>
+> **Regras do usuário:** "o aprendizado deve valer para todas as etapas" e
+> "devem ser detectadas as contradições, com alerta ao usuário para seleção: se
+> altera, se mantém, ou se existe uma particularidade que torne o caso
+> específico".
+>
+> 1. **Seleção pela verba do caso** (`relevancia_regra`): só entram regras cuja
+>    verba está na sentença/resumo, ou gerais; ordem = relevância → nº de
+>    cálculos → confiança. Sem regra relevante o bloco é no-op.
+> 2. **Todas as etapas**: `_montar_messages` anexa o bloco no resumo, nas
+>    correções e no JSON (sempre APÓS o breakpoint de cache). `aplicacoes` só
+>    conta na Etapa 2 (`registrar_aplicacao`).
+> 3. **Aprende da revisão** (`learning/revisao_aprendizado.py`): na confirmação
+>    da prévia, as correções escritas ao resumo + o diff
+>    `previa_v2/originais/<sessao>.json` → prévia confirmada viram regras no
+>    mesmo estoque (`origem='revisao_previa'`). A automação é alcançada pela
+>    prévia — o bot só aplica.
+> 4. **Ciclo de confiança** só bonifica regra que foi injetada E cuja verba
+>    estava no cálculo.
+> 5. **Ruído fora do diff**: comentário apagado e `tipoCalculo`.
+> 6. **Contradições** (`learning/pjc_conflito.py`): correção × regra, regra ×
+>    regra (`auditar_estoque`, determinístico) e regra × sistema
+>    (`auditar_contra_sistema`, LLM contra `SYSTEM_PROMPT_V2`; roda também para
+>    cada regra recém-criada). Uma pendência por par, nunca reaberta. Card na
+>    home com três saídas: `/decidir` `manter` | `alterar`, ou `/responder`
+>    (particularidade → as condições são delimitadas; não nasce 3ª regra).
+>    "Alterar" contra o sistema marca `prevalece_sobre_sistema` (vai no bloco)
+>    e `revisao_sistema_pendente` — se a regra do sistema também estiver no
+>    normalizer, ainda exige mudança de código.
+>
+> Saneamento do estoque antigo: `scripts/sanear_regras_aprendidas.py`
+> (simula por padrão; `--aplicar` grava). Testes: `tests/test_pjc_aprendizado.py::test_aud_*`
+> e `tests/test_pjc_diff.py::test_aud_*`.
+
 ## Banco de dados — novos modelos (infrastructure/database.py)
 
 Além dos 5 modelos existentes, **4 novos** para o Learning Engine:

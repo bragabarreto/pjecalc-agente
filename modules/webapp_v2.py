@@ -92,6 +92,23 @@ def _save_previa(sessao_id: str, data: dict) -> None:
     )
 
 
+def salvar_previa_original(sessao_id: str, data: dict) -> None:
+    """Guarda a prévia COMO NASCEU (saída da IA já normalizada), uma única vez.
+
+    Sem esta cópia não há como medir quanto o revisor edita antes de confirmar
+    — `<sessao>.json` é sobrescrito a cada edição (auditoria 06/12/2026).
+    Best-effort: nunca interfere na geração da prévia."""
+    try:
+        # subpasta própria: a listagem de pendentes varre `*.json` da raiz
+        d = _STORE_DIR / "originais"
+        d.mkdir(exist_ok=True)
+        p = d / f"{sessao_id}.json"
+        if not p.exists():
+            p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except Exception as e:  # noqa: BLE001
+        logging.getLogger(__name__).warning(f"prévia original não gravada: {e}")
+
+
 def registrar_calculo_db(sessao_id: str, data: dict, status: str = "previa_gerada",
                          confirmar: bool = False) -> bool:
     """#80-AI — registra a prévia na LISTA PRINCIPAL desde a GERAÇÃO.
@@ -318,6 +335,7 @@ async def processar_v2(payload: dict):
     sessao_id = str(uuid.uuid4())
     _dump = previa.model_dump()
     _save_previa(sessao_id, _dump)
+    salvar_previa_original(sessao_id, _dump)
     # #80-AI: entrar na lista principal de processos DESDE a geração
     registrar_calculo_db(sessao_id, _dump, status="previa_gerada")
 
@@ -877,6 +895,18 @@ async def confirmar_previa(sessao_id: str, payload: dict):
     # da automação. Com o registro na GERAÇÃO (#80-AI), aqui geralmente já
     # existe — atualiza status/dados/confirmado_em.
     registrar_calculo_db(sessao_id, data, status="confirmado", confirmar=True)
+
+    # Aprendizado em todas as etapas: o que o revisor corrigiu no resumo e
+    # editou na prévia vira regra (background, best-effort; não roda em teste
+    # — faria chamada real à API).
+    if not _os_v2.environ.get("PYTEST_CURRENT_TEST"):
+        try:
+            import threading
+            from learning.revisao_aprendizado import aprender_da_revisao_em_background
+            threading.Thread(target=aprender_da_revisao_em_background,
+                             args=(sessao_id,), daemon=True).start()
+        except Exception as _e_apr:  # noqa: BLE001
+            logger.warning("aprendizado da revisão não iniciado: %s", _e_apr)
 
     return {
         "status": "confirmada",

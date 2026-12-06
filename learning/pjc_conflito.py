@@ -119,6 +119,7 @@ def abrir_conflito(sessao_id: str, regra_existente, reg_nova: dict,
     )
     registro = {
         "id": cid,
+        "tipo": "correcao",
         "sessao_id": sessao_id,
         "criado_em": datetime.utcnow().isoformat() + "Z",
         "status": "aguardando_explicacao",
@@ -284,8 +285,10 @@ def _aplicar_refinamento(db, reg: dict, refin: dict) -> str:
     from infrastructure.database import RegrasAprendidas
     feitos = []
     try:
-        antiga = (db.query(RegrasAprendidas)
-                  .filter_by(id=reg["regra_existente"]["id"]).first())
+        antiga = None
+        if reg["regra_existente"].get("id"):   # None = regra do SISTEMA (prompt)
+            antiga = (db.query(RegrasAprendidas)
+                      .filter_by(id=reg["regra_existente"]["id"]).first())
         if antiga is not None:
             cond_ref = refin.get("condicao_regra_existente")
             if cond_ref:
@@ -298,7 +301,23 @@ def _aplicar_refinamento(db, reg: dict, refin: dict) -> str:
             antiga.atualizado_em = datetime.utcnow()
 
         nova = refin.get("nova_regra")
-        if isinstance(nova, dict) and nova.get("acao"):
+        ja_nova = None
+        if reg.get("regra_nova_id"):
+            ja_nova = (db.query(RegrasAprendidas)
+                       .filter_by(id=reg["regra_nova_id"]).first())
+        if ja_nova is not None:
+            # a regra do "outro lado" já existe no estoque: a particularidade
+            # explicada delimita a condição DELA (não se cria uma terceira)
+            if isinstance(nova, dict) and nova.get("acao"):
+                ja_nova.condicao = str(nova.get("condicao") or ja_nova.condicao)
+                ja_nova.acao = str(nova["acao"])
+                ja_nova.confianca = max(ja_nova.confianca or 0, 0.7)
+                feitos.append("condição da regra aprendida delimitada ao caso específico")
+            else:
+                ja_nova.ativa = False
+                feitos.append("regra aprendida desativada (a explicação não a sustenta)")
+            ja_nova.atualizado_em = datetime.utcnow()
+        elif isinstance(nova, dict) and nova.get("acao"):
             nc = reg["nova_correcao"]
             exemplo = {
                 "chave": f"{_norm(nc.get('verba'))}::{_norm(nc.get('campo'))}::"
@@ -327,3 +346,359 @@ def _aplicar_refinamento(db, reg: dict, refin: dict) -> str:
             pass
         return f"falha ao aplicar ({e})"
     return "; ".join(feitos) or "nada a aplicar"
+
+
+# ── Contradições no ESTOQUE e contra as regras do SISTEMA ─────────────────────
+#
+# Regra do usuário (06/12/2026): "devem ser detectadas as contradições, com
+# alerta ao usuário para seleção: se ALTERA, se MANTÉM, ou se existe uma
+# PARTICULARIDADE que torne o caso específico, eliminando a contradição".
+#
+# Três origens de contradição, uma só pendência (mesmo store e mesmo card):
+#   tipo "correcao" — correção nova × regra consolidada (FATIA 4, acima);
+#   tipo "regras"   — duas regras aprendidas do estoque que se contradizem;
+#   tipo "sistema"  — regra aprendida × regra do próprio sistema (o prompt).
+#
+# Três saídas:
+#   manter         → vale o lado ATUAL; o lado novo é descartado/desativado;
+#   alterar        → vale o lado NOVO; o atual é desativado (regra aprendida)
+#                    ou passa a ceder (regra do sistema — fica registrada a
+#                    revisão do sistema como pendente);
+#   particularidade→ `responder_conflito`: o usuário explica e as CONDIÇÕES
+#                    são delimitadas, de modo que as duas convivam.
+
+_LOTE_AUDITORIA = 80
+
+_SYSTEM_AUDITORIA = """Você audita o aprendizado de máquina de um sistema de
+liquidação de sentenças trabalhistas no PJE-Calc.
+
+Você recebe (1) as REGRAS DO SISTEMA — o prompt que orienta a extração — e
+(2) uma lista de REGRAS APRENDIDAS com correções de calculistas, cada uma com
+um número.
+
+Aponte APENAS as regras aprendidas que CONTRADIZEM uma regra do sistema:
+seguir uma obriga a descumprir a outra, na MESMA situação. Não é contradição:
+regra aprendida que detalha, complementa ou trata de hipótese que o sistema
+não regula; nem regra cuja condição já delimita um caso distinto do da regra
+do sistema.
+
+Responda APENAS JSON válido (sem markdown):
+{"contradicoes": [
+  {"regra_id": 123,
+   "regra_do_sistema": "transcrição curta (até 300 caracteres) do trecho do sistema contrariado",
+   "explicacao": "em 1 frase, em linguagem de calculista, por que as duas não podem valer juntas"}
+]}
+Se não houver nenhuma: {"contradicoes": []}."""
+
+
+def _generico(verba: str, campo: str) -> str:
+    """Chave (verba, campo) tolerante a variações de escrita: sem percentuais
+    na verba e só o último segmento do caminho do campo."""
+    import re
+    v = re.sub(r"\d+[.,]?\d*\s*%?", "", _norm(verba)).strip()
+    c = re.sub(r"\[.*?\]", "", _norm(campo)).split(".")[-1].split("—")[-1].strip()
+    return f"{v}::{c}"
+
+
+def _exemplo0(regra) -> dict:
+    try:
+        exs = json.loads(regra.exemplos_json or "[]")
+        return exs[0] if exs else {}
+    except (json.JSONDecodeError, TypeError):
+        return {}
+
+
+def _n_calculos(regra) -> int:
+    try:
+        return len({e.get("sessao_id") for e in json.loads(regra.exemplos_json or "[]")})
+    except (json.JSONDecodeError, TypeError):
+        return 0
+
+
+def _pares_ja_tratados() -> set[str]:
+    """Pares que já viraram pendência (em qualquer situação) — não reabrir o
+    que o usuário já decidiu."""
+    return {str(r.get("par")) for r in listar_conflitos(None) if r.get("par")}
+
+
+def _lado(regra) -> dict:
+    e0 = _exemplo0(regra)
+    return {"id": regra.id, "condicao": regra.condicao, "acao": regra.acao,
+            "confianca": regra.confianca, "exemplo": e0,
+            "n_calculos": _n_calculos(regra)}
+
+
+def _gravar_pendencia(registro: dict) -> dict:
+    _CONFLITOS_DIR.mkdir(parents=True, exist_ok=True)
+    registro.setdefault("id", uuid.uuid4().hex[:12])
+    registro.setdefault("criado_em", datetime.utcnow().isoformat() + "Z")
+    registro.setdefault("status", "aguardando_explicacao")
+    registro.setdefault("trocas", [])
+    registro.setdefault("resolucao", None)
+    registro.setdefault("contexto", "")
+    _salvar(registro)
+    return registro
+
+
+def auditar_estoque(db) -> int:
+    """Contradições ENTRE regras aprendidas: mesma (verba, campo), valores
+    diferentes, ambas ativas e consolidadas. Determinístico (sem LLM).
+    Retorna quantas pendências novas foram abertas."""
+    from infrastructure.database import RegrasAprendidas
+    regras = (db.query(RegrasAprendidas)
+              .filter(RegrasAprendidas.tipo_regra == "pjc_definitivo",
+                      RegrasAprendidas.ativa == True,  # noqa: E712
+                      RegrasAprendidas.confianca >= LIMIAR_CONSOLIDADA)
+              .order_by(RegrasAprendidas.id).all())
+    grupos: dict[str, list] = {}
+    for r in regras:
+        e0 = _exemplo0(r)
+        if not e0.get("verba") or not e0.get("campo"):
+            continue
+        grupos.setdefault(_generico(e0["verba"], e0["campo"]), []).append(r)
+    tratados = _pares_ja_tratados()
+    abertas = 0
+    for itens in grupos.values():
+        # o lado "atual" é o de mais evidência; empate → o mais antigo
+        itens.sort(key=lambda r: (-_n_calculos(r), r.id))
+        atual = itens[0]
+        para_atual = _norm(str(_exemplo0(atual).get("para")))
+        for outra in itens[1:]:
+            e_o = _exemplo0(outra)
+            para_outra = _norm(str(e_o.get("para")))
+            # mesmo valor escrito de outro jeito ("30" × "OUTRO_VALOR / 30",
+            # data × timestamp com a data entre parênteses) não é contradição
+            if para_outra == para_atual or (
+                    para_outra and para_atual
+                    and (para_outra in para_atual or para_atual in para_outra)):
+                continue
+            par = f"regras:{atual.id}:{outra.id}"
+            if par in tratados:
+                continue
+            e_a = _exemplo0(atual)
+            _gravar_pendencia({
+                "tipo": "regras", "par": par,
+                "sessao_id": e_o.get("sessao_id") or "",
+                "regra_existente": _lado(atual),
+                "regra_nova_id": outra.id,
+                "regra_nova": _lado(outra),
+                "nova_correcao": {
+                    "verba": e_o.get("verba"), "campo": e_o.get("campo"),
+                    "de": e_o.get("de"), "para": e_o.get("para"),
+                    "condicao_sugerida": outra.condicao,
+                    "acao_sugerida": outra.acao,
+                    "justificativa_llm": e_o.get("justificativa"),
+                },
+                "pergunta_atual": (
+                    f"Duas regras aprendidas divergem sobre «{e_a.get('campo')}» de "
+                    f"{e_a.get('verba')}: uma prescreve «{e_a.get('para')}» "
+                    f"({_n_calculos(atual)} cálculo(s)) e a outra «{e_o.get('para')}» "
+                    f"({_n_calculos(outra)} cálculo(s)). Qual vale — ou o que "
+                    "distingue os casos em que cada uma se aplica?"),
+            })
+            tratados.add(par)
+            abertas += 1
+    if abertas:
+        logger.info("Contradições no estoque de regras: %d pendência(s) aberta(s)", abertas)
+    return abertas
+
+
+def auditar_contra_sistema(db, orchestrator=None, ids: Optional[list] = None) -> int:
+    """Contradições entre regras aprendidas e as regras do SISTEMA (o prompt
+    da extração). `ids` restringe às regras recém-criadas; sem ele, audita o
+    estoque injetável inteiro, em lotes. Retorna as pendências abertas."""
+    from infrastructure.database import RegrasAprendidas
+    q = (db.query(RegrasAprendidas)
+         .filter(RegrasAprendidas.tipo_regra == "pjc_definitivo",
+                 RegrasAprendidas.ativa == True))  # noqa: E712
+    if ids is not None:
+        q = q.filter(RegrasAprendidas.id.in_(list(ids)))
+    else:
+        q = q.filter(RegrasAprendidas.confianca >= LIMIAR_CONSOLIDADA)
+    tratados = _pares_ja_tratados()
+    regras = [r for r in q.order_by(RegrasAprendidas.id).all()
+              if f"sistema:{r.id}" not in tratados]
+    if not regras:
+        return 0
+    if orchestrator is None:
+        from core.llm_orchestrator import LLMOrchestrator
+        from infrastructure.config import get_settings
+        orchestrator = LLMOrchestrator(settings=get_settings())
+    from core.llm_orchestrator import TaskType
+    from modules.extraction_v2 import SYSTEM_PROMPT_V2
+
+    por_id = {r.id: r for r in regras}
+    abertas = 0
+    for i in range(0, len(regras), _LOTE_AUDITORIA):
+        lote = regras[i:i + _LOTE_AUDITORIA]
+        prompt = (
+            "## REGRAS DO SISTEMA (prompt da extração)\n" + SYSTEM_PROMPT_V2
+            + "\n\n## REGRAS APRENDIDAS\n"
+            + "\n".join(f"#{r.id} — QUANDO {r.condicao.strip()}: {r.acao.strip()}"
+                        for r in lote)
+            + "\n\n## Tarefa\nAponte as contradições. Responda APENAS JSON."
+        )
+        try:
+            result = orchestrator.complete(
+                TaskType.LEARNING_ANALYSIS, prompt,
+                system_override=_SYSTEM_AUDITORIA, inject_knowledge=False,
+                inject_learned_rules=False, timeout=240, max_tokens=8000)
+        except Exception as e:
+            logger.warning("auditar_contra_sistema: LLM falhou (%s)", e)
+            continue
+        achados = result.get("contradicoes") if isinstance(result, dict) else None
+        if not isinstance(achados, list):
+            continue
+        for a in achados:
+            if not isinstance(a, dict):
+                continue
+            try:
+                rid = int(str(a.get("regra_id")).lstrip("#"))
+            except (TypeError, ValueError):
+                continue
+            r = por_id.get(rid)
+            par = f"sistema:{rid}"
+            if r is None or par in tratados:
+                continue
+            trecho = str(a.get("regra_do_sistema") or "").strip()[:600]
+            e0 = _exemplo0(r)
+            _gravar_pendencia({
+                "tipo": "sistema", "par": par,
+                "sessao_id": e0.get("sessao_id") or "",
+                "regra_existente": {
+                    "id": None, "condicao": "regra geral do sistema (prompt da extração)",
+                    "acao": trecho, "confianca": None,
+                    "exemplo": {"para": trecho},
+                },
+                "regra_nova_id": r.id,
+                "regra_nova": _lado(r),
+                "nova_correcao": {
+                    "verba": e0.get("verba"), "campo": e0.get("campo"),
+                    "de": e0.get("de"), "para": e0.get("para") or r.acao,
+                    "condicao_sugerida": r.condicao, "acao_sugerida": r.acao,
+                    "justificativa_llm": e0.get("justificativa"),
+                },
+                "explicacao_contradicao": str(a.get("explicacao") or ""),
+                "pergunta_atual": (
+                    "Uma regra aprendida contraria uma regra do sistema. "
+                    + str(a.get("explicacao") or "")
+                    + " Qual vale — ou em que situação específica a regra "
+                      "aprendida se aplica?"),
+            })
+            tratados.add(par)
+            abertas += 1
+    if abertas:
+        logger.info("Contradições regra aprendida × sistema: %d pendência(s)", abertas)
+    return abertas
+
+
+def auditar_contradicoes(db, orchestrator=None, com_sistema: bool = True) -> dict:
+    """Varredura completa do estoque. Best-effort."""
+    out = {"entre_regras": 0, "com_sistema": 0}
+    try:
+        out["entre_regras"] = auditar_estoque(db)
+    except Exception as e:
+        logger.warning("auditar_estoque: %s", e, exc_info=True)
+        out["erro"] = str(e)
+    if com_sistema:
+        try:
+            out["com_sistema"] = auditar_contra_sistema(db, orchestrator)
+        except Exception as e:
+            logger.warning("auditar_contra_sistema: %s", e, exc_info=True)
+            out["erro"] = str(e)
+    return out
+
+
+def auditar_contradicoes_em_background(com_sistema: bool = True) -> None:
+    try:
+        from infrastructure.database import SessionLocal
+        db = SessionLocal()
+        try:
+            auditar_contradicoes(db, com_sistema=com_sistema)
+        finally:
+            db.close()
+    except Exception as e:
+        logger.warning("auditar_contradicoes_em_background: %s", e)
+
+
+def decidir_conflito(conflito_id: str, decisao: str, db) -> dict:
+    """Decisão direta do usuário, sem diálogo: 'manter' (vale o lado atual) ou
+    'alterar' (vale o lado novo). A terceira via — particularidade — é
+    `responder_conflito`."""
+    from infrastructure.database import RegrasAprendidas
+    reg = carregar_conflito(conflito_id)
+    if reg is None:
+        return {"status": "erro", "observacao": "Pendência não encontrada"}
+    if reg.get("status") == "resolvido":
+        return {"status": "resolvido", "observacao": "Pendência já resolvida"}
+    if decisao not in ("manter", "alterar"):
+        return {"status": "erro", "observacao": "Decisão inválida"}
+
+    agora = datetime.utcnow()
+    tipo = reg.get("tipo") or "correcao"
+    feitos: list[str] = []
+    try:
+        atual = nova = None
+        if reg["regra_existente"].get("id"):
+            atual = db.query(RegrasAprendidas).filter_by(
+                id=reg["regra_existente"]["id"]).first()
+        if reg.get("regra_nova_id"):
+            nova = db.query(RegrasAprendidas).filter_by(id=reg["regra_nova_id"]).first()
+
+        if decisao == "manter":
+            if nova is not None:
+                nova.ativa, nova.atualizado_em = False, agora
+                feitos.append("regra divergente desativada")
+            else:
+                feitos.append("correção divergente não virou regra")
+        else:  # alterar
+            if atual is not None:
+                atual.ativa, atual.atualizado_em = False, agora
+                feitos.append("regra anterior desativada")
+            if tipo == "correcao":
+                nc = reg["nova_correcao"]
+                exemplo = {
+                    "chave": f"{_norm(nc.get('verba'))}::{_norm(nc.get('campo'))}::"
+                             f"{_norm(str(nc.get('para')))}",
+                    "sessao_id": reg.get("sessao_id"),
+                    "verba": nc.get("verba"), "campo": nc.get("campo"),
+                    "de": nc.get("de"), "para": nc.get("para"),
+                    "justificativa": f"decisão do calculista (contradição {reg['id']})",
+                }
+                db.add(RegrasAprendidas(
+                    tipo_regra="pjc_definitivo",
+                    condicao=str(nc.get("condicao_sugerida")
+                                 or f"Verba {nc.get('verba')} presente no cálculo"),
+                    acao=str(nc.get("acao_sugerida")
+                             or f"usar {nc.get('para')} em {nc.get('campo')}"),
+                    exemplos_json=json.dumps([exemplo], ensure_ascii=False),
+                    confianca=0.7, ativa=True))
+                feitos.append("nova regra criada no lugar")
+            elif nova is not None:
+                nova.confianca = max(nova.confianca or 0, 0.7)
+                nova.atualizado_em = agora
+                if tipo == "sistema":
+                    exs = json.loads(nova.exemplos_json or "[]") or [{}]
+                    exs[0]["prevalece_sobre_sistema"] = True
+                    nova.exemplos_json = json.dumps(exs, ensure_ascii=False)
+                    reg["revisao_sistema_pendente"] = True
+                    feitos.append("regra aprendida passa a prevalecer na extração; "
+                                  "revisão da regra do sistema registrada como pendente")
+                else:
+                    feitos.append("regra divergente confirmada")
+        db.commit()
+    except Exception as e:
+        logger.warning("decidir_conflito(%s): %s", conflito_id, e)
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return {"status": "erro", "observacao": f"Falha ao aplicar ({e})"}
+
+    reg["status"] = "resolvido"
+    reg["pergunta_atual"] = None
+    reg["resolucao"] = {"em": agora.isoformat() + "Z", "decisao": decisao,
+                        "aplicado": "; ".join(feitos)}
+    _salvar(reg)
+    logger.info("Contradição %s decidida (%s): %s", conflito_id, decisao, "; ".join(feitos))
+    return {"status": "resolvido", "observacao": "; ".join(feitos)}

@@ -78,6 +78,9 @@ _TAGS_RUIDO = {
     # faixas/descontos de IRPF dos honorários — DERIVADOS da tabela do IR na
     # liquidação, não parâmetro do usuário.
     "versaoDoSistema",
+    # Auditoria 06/12/2026: perfil de quem abriu o cálculo (ADVOGADO no Cidadão
+    # → VARA no PJE-Calc do tribunal) — mudou em 34 de 39 diffs sem ser correção.
+    "tipoCalculo",
     "valorDescontoSimplificadoIrpf", "valorParcelaFaixaReducaoIrpf",
     "valorTetoFaixaIsencaoIrpf", "valorTetoFaixaReducaoIrpf",
 }
@@ -352,6 +355,12 @@ def _diff_params(de: dict[str, str], para: dict[str, str]) -> list[dict]:
     campos = []
     for k in sorted(set(de) | set(para)):
         v1, v2 = de.get(k), para.get(k)
+        # Auditoria 06/12/2026: comentário APAGADO não é correção — o calculista
+        # usa os comentários gerados como checklist e os apaga ao revisar (274
+        # ocorrências, o campo mais "corrigido" do corpus). Comentário REESCRITO
+        # continua no diff.
+        if k.split(".")[-1] == "comentarios" and _sem_valor(v2):
+            continue
         if v1 != v2 and not (_sem_valor(v1) and _sem_valor(v2)):
             campos.append({"campo": k, "de": v1, "para": v2})
     return campos

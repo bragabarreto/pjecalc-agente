@@ -1,0 +1,205 @@
+# Projeto: conector MCP do pjecalc-agente
+
+> Status: **proposta em revisão** (06/12/2026). Nada implementado.
+> Origem: análise do conector Calc Machine Connect (Ensino Plus) e da API atual do app.
+
+## Objetivo
+
+Permitir que o usuário faça a liquidação de sentença de dentro do Claude, do
+ChatGPT, do Gemini ou do Grok, por um conector MCP remoto, chegando à mesma
+prévia e ao mesmo PJC que o app já produz — e, no mesmo movimento, dar ao app
+contas de usuário com acesso e histórico próprios.
+
+## Requisito essencial — o cálculo pelo site continua funcionando
+
+> **Regra do usuário (06/12/2026):** preservar íntegro o **funcionamento** do
+> aplicativo. O cálculo deve continuar podendo ser feito pelo site, sem
+> depender do MCP. O MCP é uma opção e um aprimoramento. **Melhorias no app são
+> livres**, inclusive de proteção, desde que não quebrem esse funcionamento.
+
+Na prática:
+
+1. **O fluxo do site não muda**: sentença → resumo → prévia → confirmação →
+   automação → PJC, pelos três caminhos de entrada de hoje (`/novo/ia`,
+   `/processar/v2`, pipeline v1). A única diferença visível é entrar com login.
+2. **O conector é cliente do app.** Usa as mesmas funções e rotas da tela; não
+   há segundo caminho de automação nem cópia de lógica.
+3. **Desligável.** `MCP_ENABLED` (padrão desligado) remove as rotas do
+   conector sem afetar o site.
+4. **Não se mexe no que calcula**: normalizer, bot, schema e texto do prompt
+   ficam como estão.
+5. **Critério de não regressão em toda entrega:** suíte completa de `tests/`
+   verde, mais um cálculo de referência feito pelo site antes e depois, com
+   PJC e relatório de fidelidade equivalentes.
+
+Princípios que continuam valendo: a prévia web é a etapa de revisão; o bot só
+aplica a prévia; fonte única do prompt em `modules/extraction_v2.py`.
+
+## Referência: como o Calc Machine Connect funciona
+
+Observado pelas ferramentas do conector, pela ajuda e pelos planos. O conteúdo
+das regras de montagem do JSON é segredo comercial da Ensino Plus e não foi
+lido nem reproduzido.
+
+- Servidor MCP remoto com login por conta; limite de conexões por login.
+- A IA do usuário faz a extração; o servidor não chama LLM.
+- O prompt vive no servidor: índice de temas lidos sob demanda por ferramenta.
+- Skills finas (um `SKILL.md` cada) que só orquestram o fluxo.
+- Validação gratuita e repetível; geração de arquivo exige assinatura.
+- Arquivos nunca passam pela IA: `file_id` + link; upload por link pessoal.
+- Jobs assíncronos com consulta de status em intervalo mínimo.
+- Preferências por conta, aplicadas só onde a sentença é omissa.
+
+Diferenciais do pjecalc-agente a manter: prévia fiel ao PJE-Calc, verificação
+prévia↔PJC com guardas pós-PJC, e aprendizado pelo PJC definitivo (Plano 3).
+
+## Situação atual do app (06/12/2026)
+
+- Sem autenticação; porta 8000 em IP puro e porta 9257 (PJE-Calc) publicada.
+- Automação nasce na requisição SSE; runners e cache de prévias em memória.
+- Uma instância de PJE-Calc/H2 numa VM de 5,5 GB: um cálculo por vez.
+- Prévias, PJCs e logs em diretórios globais por `sessao_id`, sem dono.
+- Prompt em bloco único (~1.444 linhas).
+
+## Fase 0 — Contas e proteção
+
+- **Login e senha** em todo o app. Quem chega cria a própria conta; a conta
+  nasce pendente e um administrador a libera.
+- **Perfis**: administrador (libera contas, vê diagnósticos, logs e painel de
+  aprendizado) e usuário (faz e vê apenas os próprios cálculos).
+- **Dados próprios por conta**: cada cálculo, prévia, PJC, log e sessão de
+  extração tem dono; home, histórico e downloads mostram só o que é da conta.
+  É isolamento por dono no mesmo banco PostgreSQL, não um banco físico por
+  pessoa.
+- **Aprendizado compartilhado**: as regras aprendidas (Planos 1 a 3) valem
+  para todas as contas. Cada correção e cada PJC definitivo registra quem o
+  enviou, para que uma regra possa ser rastreada até a origem; o painel de
+  aprendizado e a resolução de conflitos ficam com o administrador.
+- **Migração**: tudo o que existe hoje passa a pertencer à conta do André.
+- **Domínio + HTTPS** pelo Caddy; portas 8000 e 9257 fechadas para fora.
+- Chave SSH privada fora da pasta do projeto.
+
+**Pronto quando:** duas contas fazem cálculos pelo site e nenhuma vê os dados
+da outra; nada responde sem login; o cálculo de referência sai igual.
+
+## Fase 1 — Fila única de execução
+
+A VM roda um cálculo por vez; com mais de uma conta, isso precisa ser explícito.
+
+- Fila de execução persistida no banco, com um worker, servindo site e
+  conector igualmente. Quem pede com a máquina ocupada vê a posição na fila.
+- A tela de execução continua a mesma: o log em tempo real segue por SSE, e a
+  regra #80-DW (reconexão nunca reinicia; reexecutar exige clique) é mantida.
+- Runners e cache de prévias passam a sobreviver a um deploy.
+- O cálculo é removido do PJE-Calc após a exportação, para que o banco H2
+  compartilhado não acumule cálculos de contas diferentes.
+
+**Pronto quando:** duas contas pedem cálculo ao mesmo tempo, o segundo espera
+e ambos terminam corretos; um restart não inicia nada sozinho.
+
+**Risco principal:** é a fase que mais toca em código estável (o runner).
+Critério: `tests/test_reexecucao_exige_clique.py` e o cálculo de referência.
+
+## Fase 2 — Temas do guia, sem tocar no prompt
+
+- O texto de `SYSTEM_PROMPT_V2` não é editado. Os temas são fatias calculadas
+  na leitura, a partir dos títulos de seção já existentes.
+- Teste novo: a concatenação das fatias reproduz o prompt original, caractere
+  a caractere. `tests/test_prompt_invariants.py` permanece intocado.
+
+**Pronto quando:** cada tema é servível isoladamente e o prompt em uso é
+idêntico ao de antes.
+
+## Fase 3 — Servidor MCP (dois modos de extração)
+
+Sub-aplicação do mesmo FastAPI, registrada só com `MCP_ENABLED`.
+
+**Compatibilidade ampla** (Claude, ChatGPT, Gemini, Grok): o que a garante não
+é o domínio, e sim seguir o padrão sem extensões de um cliente só — transporte
+HTTP padrão do MCP, OAuth 2.1 com registro dinâmico de cliente, HTTPS com
+certificado válido, ferramentas com esquemas JSON simples e respostas em texto.
+O login do conector é a mesma conta do site.
+
+### Ferramentas comuns
+
+| Ferramenta | O que faz | Base |
+|---|---|---|
+| `pjecalc_status(sessao)` | Fase, posição na fila, pendências | fila da fase 1 |
+| `pjecalc_executar(sessao)` | Enfileira a automação, só se a prévia foi confirmada na tela | `/api/executar/v2` |
+| `pjecalc_resultado(sessao)` | Link do PJC, fidelidade, guardas pós-PJC | `.fidelidade.json`, `/api/pendencias` |
+| `pjecalc_meus_calculos(q)` | Histórico de cálculos da conta | `/api/processos` |
+| `pjecalc_enviar_arquivo` | Link pessoal para subir sentença, documentos ou PJC definitivo | novo |
+
+### Modo B — o app extrai (entrega primeiro)
+
+Reutiliza `modules/webapp_extracao.py` como está. Não depende da fase 2.
+
+| Ferramenta | O que faz | Base |
+|---|---|---|
+| `pjecalc_extrair_iniciar` | Link de upload; inicia a Etapa 1 | `/processar/ia` |
+| `pjecalc_extrair_estado(sessao)` | Fase e resumo de validação em markdown | `/api/ia/{id}/estado` |
+| `pjecalc_extrair_corrigir(sessao, texto)` | Envia correções ao resumo | `/api/ia/{id}/corrigir` |
+| `pjecalc_extrair_confirmar(sessao)` | Dispara a Etapa 2; devolve o link da prévia | `/api/ia/{id}/confirmar` |
+
+Custo: a mesma chave da API Anthropic que o site usa hoje. O consumo já
+registrado em `estado["usage"]` passa a ser somado por conta e exibido ao
+administrador.
+
+### Modo A — a IA do usuário extrai
+
+Depende da fase 2. Não gera custo de API para o app.
+
+| Ferramenta | O que faz | Base |
+|---|---|---|
+| `pjecalc_guia` | Índice de temas e fluxo | fatias da fase 2 |
+| `pjecalc_regras(tema)` | Regras de um tema | fatias da fase 2 |
+| `pjecalc_validar(dados)` | Normaliza e valida; erros em linguagem natural | `normalize_v2_json` + `_explicacao_deterministica` |
+| `pjecalc_criar_previa(dados)` | Grava a prévia e devolve o link | `/processar/v2` |
+
+As regras aprendidas (Planos 2 e 3) são acrescentadas ao texto de
+`pjecalc_regras`, lendo o mesmo `_bloco_aprendizado` que a Etapa 2 já usa.
+
+### Skill
+
+Um `SKILL.md` que orquestra a conversa e escolhe o modo: sentença colada e
+cálculo simples → modo A; processo inteiro em PDF, muitos anexos ou modelo
+fraco no cliente → modo B. O usuário pode fixar um modo por preferência.
+
+**Pronto quando:** da sentença até o PJC baixado, passando pela prévia, em
+cada um dos dois modos, no Claude; e o critério de não regressão atendido.
+
+## Fase 4 — Distribuição e paridade
+
+- Testar e documentar a instalação no ChatGPT, no Gemini e no Grok (suporte
+  atual de cada um a conectores personalizados ainda não confirmado).
+- Anexos estruturados: contracheque → histórico, cartão de ponto → CSV,
+  extrato do FGTS.
+- Resumo de qualquer `.pjc` para conferência, reaproveitando
+  `learning/pjc_diff.py`.
+
+## Capacidade com a VM única
+
+Novos logins não comprometem o funcionamento; o efeito é espera.
+
+- Cada cálculo ocupa o PJE-Calc por alguns minutos (dezenas, nos pesados). Com
+  a fila, o segundo pedido aguarda o primeiro terminar.
+- Extração, resumo e revisão da prévia não usam o PJE-Calc e correm em
+  paralelo para todas as contas.
+- Para a vara (poucas pessoas, alguns cálculos por dia) a fila tende a ficar
+  vazia quase sempre. O limite aparece com muitos pedidos simultâneos ou com
+  uso por terceiros; aí a saída é uma segunda máquina ou uma instância do
+  PJE-Calc por execução.
+- Memória: os 5,5 GB comportam um cálculo; a fila impede dois ao mesmo tempo.
+
+## Decisões
+
+| # | Decisão | Situação |
+|---|---|---|
+| 1 | Modo de extração | **Decidido (05/12): os dois modos**, B primeiro |
+| 2 | Integridade | **Decidido (06/12): o cálculo pelo site continua funcionando; melhorias são livres** |
+| 3 | Público | **Decidido (06/12): André e a vara; contas com login, perfil e histórico próprios; novas pessoas criam a conta** |
+| 4 | Capacidade | **Decidido (06/12): VM única por ora**, com fila |
+| 5 | Custo do modo B | **Decidido (06/12): mesma fonte do site** (chave Anthropic atual), com consumo por conta visível |
+| 6 | Domínio | **Decidido (06/12): domínio próprio** (não institucional); falta escolher e registrar o nome |
+| 7 | Aprendizado | **Decidido (06/12): compartilhado entre todas as contas** |
+| 8 | Cadastro | **Decidido (06/12): conta nova só acessa depois de liberada pelo administrador** |

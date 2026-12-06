@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -54,6 +55,52 @@ def _norm(s: str) -> str:
     nfkd = unicodedata.normalize("NFKD", str(s or ""))
     sem = "".join(c for c in nfkd if not unicodedata.combining(c))
     return " ".join(sem.lower().split())
+
+
+# ── Relevância da regra para o caso (auditoria 06/12/2026) ───────────────────
+# O bloco injetado era o MESMO para qualquer sentença: top-25 por confiança,
+# com 245 regras empatadas no teto — nenhuma regra criada desde 09/2026 chegou
+# à extração. A seleção passa a ser pela VERBA da regra estar presente no caso.
+_STOP_VERBA = {
+    "de", "do", "da", "dos", "das", "e", "a", "o", "em", "por", "com", "sobre",
+    "reflexo", "reflexos", "artigo", "art", "clt", "global",
+}
+
+
+def _secoes_globais_norm() -> set[str]:
+    try:
+        from learning.pjc_diff import _SECOES_GLOBAIS
+        return {_norm(x) for x in _SECOES_GLOBAIS}
+    except Exception:
+        return set()
+
+
+def _tokens(texto: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9]+", _norm(texto))
+            if w not in _STOP_VERBA and (len(w) >= 3 or w.isdigit())]
+
+
+def relevancia_regra(verba: str, tokens_caso: set[str]) -> int:
+    """2 = a verba da regra está no caso; 1 = regra geral (GLOBAL ou seção do
+    cálculo — FGTS, honorários, IRPF…); 0 = verba ausente (não se aplica)."""
+    if _norm(verba) in _secoes_globais_norm():
+        return 1
+    toks = _tokens(verba)
+    if not toks:
+        return 1
+    presentes = sum(1 for t in toks if t in tokens_caso)
+    return 2 if presentes / len(toks) >= 0.6 else 0
+
+
+def _verba_da_regra(r) -> tuple[str, int]:
+    """(verba do 1º exemplo, nº de cálculos distintos que evidenciam a regra)."""
+    try:
+        exs = json.loads(r.exemplos_json or "[]")
+    except (json.JSONDecodeError, TypeError):
+        return "", 0
+    if not exs:
+        return "", 0
+    return str(exs[0].get("verba") or ""), len({e.get("sessao_id") for e in exs})
 
 
 _SYSTEM_PROMPT = """Você é um especialista em Direito do Trabalho e no PJE-Calc.
@@ -190,12 +237,13 @@ def _resposta_valida(result) -> bool:
     return isinstance(result, dict) and isinstance(result.get("regras"), list)
 
 
-def _chamar_llm(orchestrator, task_type, prompt: str) -> tuple[Any, str | None, str | None]:
+def _chamar_llm(orchestrator, task_type, prompt: str,
+                system: str | None = None) -> tuple[Any, str | None, str | None]:
     """Chama o LLM com teto de saída ampliado e UMA reemissão estrita se a
     resposta não for JSON com "regras". Retorna (result, erro, resposta_bruta):
     `erro`/`resposta_bruta` preenchidos APENAS quando a resposta final é
     inválida — vão para o relatório, para o diagnóstico nunca ser inferencial."""
-    kw = dict(system_override=_SYSTEM_PROMPT, inject_knowledge=False,
+    kw = dict(system_override=system or _SYSTEM_PROMPT, inject_knowledge=False,
               inject_learned_rules=False, timeout=180, max_tokens=MAX_TOKENS_ANALISE)
     result = orchestrator.complete(task_type, prompt, **kw)
     if _resposta_valida(result):
@@ -289,8 +337,11 @@ def analisar_diff(sessao_id: str, db, orchestrator=None,
         regras = result.get("regras", []) if isinstance(result, dict) else []
         out["resumo"] = (str(result.get("resumo") or "") if isinstance(result, dict) else "")
 
+        _novas_objs: list = []
         novas, reconf, conflitos = _persistir_regras(db, sessao_id, regras,
-                                                     contexto=contexto)
+                                                     contexto=contexto,
+                                                     novas_objs=_novas_objs)
+        conflitos += _auditar_novas(db, _novas_objs, orchestrator)
         out["regras_novas"], out["regras_reconfirmadas"] = novas, reconf
         out["conflitos_abertos"] = conflitos
         if conflitos:
@@ -311,12 +362,27 @@ def analisar_diff(sessao_id: str, db, orchestrator=None,
     return out
 
 
+def _auditar_novas(db, novas_objs: list, orchestrator=None) -> int:
+    """Regra recém-criada é confrontada com as regras do SISTEMA (prompt).
+    Contradição → pendência para o usuário decidir. Best-effort."""
+    ids = [r.id for r in novas_objs if getattr(r, "id", None)]
+    if not ids:
+        return 0
+    try:
+        from learning.pjc_conflito import auditar_contra_sistema
+        return auditar_contra_sistema(db, orchestrator=orchestrator, ids=ids)
+    except Exception as e:
+        logger.warning("auditoria de contradição das regras novas: %s", e)
+        return 0
+
+
 def _chave_regra(verba: str, campo: str, para: str) -> str:
     return f"{_norm(verba)}::{_norm(campo)}::{_norm(para)}"
 
 
 def _persistir_regras(db, sessao_id: str, regras: list,
-                      contexto: str = "") -> tuple[int, int, int]:
+                      contexto: str = "", origem: str = "pjc_definitivo",
+                      novas_objs: Optional[list] = None) -> tuple[int, int, int]:
     """Cria/reconfirma RegrasAprendidas (tipo_regra='pjc_definitivo').
 
     Dedup por (verba, campo, para) via exemplos_json[0].chave — reincidência da
@@ -387,6 +453,7 @@ def _persistir_regras(db, sessao_id: str, regras: list,
             "chave": chave, "sessao_id": sessao_id, "verba": verba,
             "campo": campo, "de": reg.get("de"), "para": reg.get("para"),
             "justificativa": reg.get("justificativa"),
+            "origem": origem,
         }
         try:
             ja = por_chave.get(chave)
@@ -410,6 +477,8 @@ def _persistir_regras(db, sessao_id: str, regras: list,
                 )
                 db.add(nova)
                 por_chave[chave] = nova
+                if novas_objs is not None:
+                    novas_objs.append(nova)
                 novas += 1
         except Exception as e:
             logger.warning("persistir regra pjc_definitivo: %s", e)
@@ -476,11 +545,43 @@ def _campos_corrigidos(rel: dict) -> set[str]:
     return out
 
 
-def ciclo_confianca_pjc(db, sessao_id: str, rel: dict) -> int:
+def _entidades_do_caso(sessao_id: str) -> Optional[str]:
+    """Nomes de verbas, reflexos e históricos da prévia do caso (texto único)
+    — é contra eles que se decide se uma regra era APLICÁVEL a este cálculo."""
+    try:
+        from modules.webapp_v2 import _load_previa
+        previa = _load_previa(sessao_id)
+    except Exception:
+        return None
+    if not isinstance(previa, dict):
+        return None
+    nomes: list[str] = []
+    for v in previa.get("verbas_principais") or []:
+        if not isinstance(v, dict):
+            continue
+        nomes += [str(v.get("nome_pjecalc") or ""), str(v.get("nome_sentenca") or "")]
+        for r in v.get("reflexos") or []:
+            if isinstance(r, dict):
+                nomes += [str(r.get("nome") or ""), str(r.get("expresso_reflex_alvo") or "")]
+    for h in previa.get("historico_salarial") or []:
+        if isinstance(h, dict):
+            nomes.append(str(h.get("nome") or ""))
+    return " ".join(n for n in nomes if n) or None
+
+
+def ciclo_confianca_pjc(db, sessao_id: str, rel: dict,
+                        entidades: Optional[str] = None) -> int:
     """FATIA 3 — a cada novo PJC definitivo, para cada regra pjc_definitivo
     ATIVA: se a correção que a originou NÃO se repetiu neste diff (a automação
     acertou), a regra ganha acerto (+0.05). A reincidência da MESMA correção é
     tratada pelo dedup do _persistir_regras (+0.1). Confiança < 0.2 arquiva.
+
+    Auditoria 06/12/2026 — o acerto só é EVIDÊNCIA quando a regra podia ter
+    agido neste cálculo: (a) já foi injetada alguma vez (`aplicacoes > 0`) e
+    (b) a verba dela está no caso (`entidades`; default = nomes da prévia).
+    Sem isso todo PJC definitivo bonificava TODAS as regras e a confiança
+    saturava no teto por idade (245 de 302 regras em 0,95), não por acerto.
+    Sem a prévia do caso, nenhuma regra é bonificada.
 
     Retorna o nº de regras com acerto registrado. Best-effort."""
     try:
@@ -489,6 +590,9 @@ def ciclo_confianca_pjc(db, sessao_id: str, rel: dict) -> int:
         return 0
     acertos = 0
     corrigidos = _campos_corrigidos(rel)
+    if entidades is None:
+        entidades = _entidades_do_caso(sessao_id)
+    tokens_caso = set(_tokens(entidades)) if entidades else None
     try:
         regras = (
             db.query(RegrasAprendidas)
@@ -512,6 +616,10 @@ def ciclo_confianca_pjc(db, sessao_id: str, rel: dict) -> int:
                 r.atualizado_em = datetime.utcnow()
                 continue
             verba, campo = exs[0].get("verba", ""), exs[0].get("campo", "")
+            if tokens_caso is None or not (r.aplicacoes or 0):
+                continue  # sem evidência de que a regra agiu neste cálculo
+            if not relevancia_regra(verba, tokens_caso):
+                continue  # verba da regra ausente do caso — nada a concluir
             if f"{_norm(verba)}::{_norm(campo)}" not in corrigidos:
                 r.acertos = (r.acertos or 0) + 1
                 r.confianca = min(_CONF_TETO, (r.confianca or 0.5) + _CONF_ACERTO)
@@ -528,13 +636,30 @@ def ciclo_confianca_pjc(db, sessao_id: str, rel: dict) -> int:
     return acertos
 
 
-# ── FATIA 3 — bloco de injeção p/ a extração (Etapa 2) ───────────────────────
+# ── FATIA 3 — bloco de injeção p/ a extração (todas as etapas) ───────────────
+
+def _prevalece_sobre_sistema(r) -> bool:
+    """Regra que o calculista mandou prevalecer ao decidir uma contradição
+    com regra do sistema (learning/pjc_conflito.decidir_conflito)."""
+    try:
+        exs = json.loads(r.exemplos_json or "[]")
+        return bool(exs and exs[0].get("prevalece_sobre_sistema"))
+    except (json.JSONDecodeError, TypeError, AttributeError):
+        return False
+
 
 def montar_bloco_pjc_definitivo(db, limiar_conf: float = LIMIAR_INJECAO,
-                                top_n: int = 25) -> Optional[str]:
+                                top_n: int = 25,
+                                contexto: Optional[str] = None,
+                                registrar_aplicacao: bool = True) -> Optional[str]:
     """Bloco markdown com as regras aprendidas de PJC definitivo, injetado na
     extração (Etapa 2) no MESMO canal do Plano 2. Retorna None se não há regra
-    qualificada (no-op). Best-effort."""
+    qualificada (no-op). Best-effort.
+
+    `contexto` (resumo validado da Etapa 1 + correções do usuário): quando
+    fornecido, entram SÓ as regras cuja verba está no caso (ou regras gerais),
+    ordenadas por relevância → evidência (nº de cálculos) → confiança →
+    recência. Sem contexto, mantém a ordenação por confiança."""
     try:
         from infrastructure.database import RegrasAprendidas
         rows = (
@@ -543,7 +668,6 @@ def montar_bloco_pjc_definitivo(db, limiar_conf: float = LIMIAR_INJECAO,
                     RegrasAprendidas.ativa == True,  # noqa: E712
                     RegrasAprendidas.confianca >= limiar_conf)
             .order_by(RegrasAprendidas.confianca.desc())
-            .limit(top_n)
             .all()
         )
     except Exception as e:
@@ -551,23 +675,40 @@ def montar_bloco_pjc_definitivo(db, limiar_conf: float = LIMIAR_INJECAO,
         return None
     if not rows:
         return None
+    if contexto:
+        tokens_caso = set(_tokens(contexto))
+        pontuadas = []
+        for r in rows:
+            verba, n_ev = _verba_da_regra(r)
+            rel = relevancia_regra(verba, tokens_caso)
+            if rel:
+                pontuadas.append((rel, n_ev, r.confianca or 0, r.id or 0, r))
+        pontuadas.sort(key=lambda t: t[:4], reverse=True)
+        rows = [t[4] for t in pontuadas]
+        if not rows:
+            return None
+    rows = rows[:top_n]
     linhas = []
     ids = []
     for r in rows:
         linhas.append(f"- QUANDO {r.condicao.strip().rstrip('.')}: {r.acao.strip()} "
-                      f"(confiança {r.confianca:.2f})")
+                      f"(confiança {r.confianca:.2f})"
+                      + (" — DECISÃO EXPRESSA do calculista: prevalece sobre a "
+                         "regra geral do sistema" if _prevalece_sobre_sistema(r) else ""))
         ids.append(r.id)
-    # registrar aplicação (métrica do ciclo de vida)
-    try:
-        from infrastructure.database import RegrasAprendidas as _R
-        db.query(_R).filter(_R.id.in_(ids)).update(
-            {_R.aplicacoes: _R.aplicacoes + 1}, synchronize_session=False)
-        db.commit()
-    except Exception:
+    # registrar aplicação (métrica do ciclo de vida) — só na chamada que gera
+    # o JSON do cálculo; resumo e correções leem as regras sem contar.
+    if registrar_aplicacao:
         try:
-            db.rollback()
+            from infrastructure.database import RegrasAprendidas as _R
+            db.query(_R).filter(_R.id.in_(ids)).update(
+                {_R.aplicacoes: _R.aplicacoes + 1}, synchronize_session=False)
+            db.commit()
         except Exception:
-            pass
+            try:
+                db.rollback()
+            except Exception:
+                pass
     return (
         "# CORREÇÕES APRENDIDAS DE PJCs DEFINITIVOS (revisão do calculista)\n\n"
         "As regras abaixo vêm de correções que o calculista fez manualmente em "

@@ -330,3 +330,16 @@ def test_dp_reprocessar_relatorio_preserva_metadados(tmp_path):
     # sem o PJC gerado → None (nunca levanta)
     ger_path.unlink()
     assert reprocessar_relatorio("s-dk", tmp_path / "apr") is None
+
+
+def test_aud_comentario_apagado_e_tipo_calculo_nao_sao_correcao():
+    """Auditoria 06/12/2026: comentário APAGADO (checklist do calculista) e
+    `tipoCalculo` (perfil de quem abriu o cálculo) eram o grosso do diff."""
+    from learning.pjc_diff import _TAGS_RUIDO, _diff_params
+    assert "tipoCalculo" in _TAGS_RUIDO
+    campos = _diff_params(
+        {"comentarios": "REVISAR BASE", "divisor": "220", "x.comentarios": "A"},
+        {"comentarios": "null", "divisor": "180", "x.comentarios": "B"})
+    nomes = {c["campo"] for c in campos}
+    assert nomes == {"divisor", "x.comentarios"}, (
+        "apagado sai do diff; REESCRITO e parâmetro real permanecem")
