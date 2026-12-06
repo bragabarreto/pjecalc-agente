@@ -94,3 +94,29 @@ def test_prompt_e_esquema():
     assert "LIMITAÇÃO AOS VALORES DA PETIÇÃO INICIAL" in SYSTEM_PROMPT_V2
     W = importlib.import_module("modules.webapp_v2")
     assert "limitacao_inicial" in W.PreviaCalculoV2.model_fields
+
+
+def test_verba_dividida_pela_oj_394_responde_junta_pelo_pedido():
+    xml = ("<Calculo>" + _parc("Calculada", "HORAS EXTRAS 50%", [_oc(6000)])
+           + _parc("Calculada", "HORAS EXTRAS 50% - OJ 394", [_oc(6000)])
+           + _parc("Reflexo", "REPOUSO SEMANAL REMUNERADO E FERIADO  SOBRE HORAS EXTRAS 50%", [_oc(1000, mult="1.00000000")])
+           + _parc("Reflexo", "REPOUSO SEMANAL REMUNERADO E FERIADO  SOBRE HORAS EXTRAS 50% - OJ 394", [_oc(1000, mult="1.00000000")])
+           + "</Calculo>")
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("c.xml", xml.encode("iso-8859-1"))
+    rsr = "REPOUSO SEMANAL REMUNERADO SOBRE HORAS EXTRAS 50%"
+    p = {"limitacao_inicial": {"aplicar": True, "pedidos": [{"parcela": "HORAS EXTRAS 50%", "valor_brl": 9000},
+                                                            {"parcela": rsr, "valor_brl": 1200}]},
+         "verbas_principais": [
+             {"nome_pjecalc": n, "parametros": {"valor": "CALCULADO", "formula_calculado": {"multiplicador": 1.5}},
+              "reflexos": [{"expresso_reflex_alvo": rsr + suf}]}
+             for n, suf in (("HORAS EXTRAS 50%", ""), ("HORAS EXTRAS 50% - OJ 394", " - OJ 394"))]}
+    res = lim.calcular(p, b.getvalue())
+    f = {l["parcela"]: (l["apurado"], l["fator"]) for l in res["linhas"]}
+    assert f["HORAS EXTRAS 50%"] == (12000.0, 0.75)
+    # repouso: 2000 × 0,75 = 1500 > 1200 → 0,8
+    assert list(f.values())[1] == (1500.0, 0.8) and not res["avisos"]
+    lim.aplicar_na_previa(p, res)
+    assert [v["parametros"]["formula_calculado"]["multiplicador"] for v in p["verbas_principais"]] == [1.125, 1.125]
+    assert [v["reflexos"][0]["parametros_override"]["multiplicador_limitado"] for v in p["verbas_principais"]] == [0.8, 0.8]

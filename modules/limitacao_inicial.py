@@ -29,7 +29,25 @@ TOLERANCIA_BRL = 0.05
 def _chave(nome) -> str:
     sem = unicodedata.normalize("NFD", str(nome or ""))
     sem = "".join(c for c in sem if unicodedata.category(c) != "Mn").upper()
-    return re.sub(r"[^A-Z0-9%/+]+", " ", sem).strip()
+    ch = re.sub(r"[^A-Z0-9%/+]+", " ", sem).strip()
+    # rótulo do PJE-Calc: "REPOUSO SEMANAL REMUNERADO E FERIADO SOBRE …"
+    return ch.replace("REPOUSO SEMANAL REMUNERADO E FERIADO", "REPOUSO SEMANAL REMUNERADO")
+
+
+_SUFIXOS_DESDOBRAMENTO = (" OJ 394", " REMUNERACAO VARIAVEL")
+
+
+def _grupo(nome) -> str:
+    """Chave do PEDIDO: a verba dividida pelo sistema (OJ 394, Súmula 340)
+    responde junta pelo valor que a inicial deu ao pedido."""
+    ch = _chave(nome)
+    mudou = True
+    while mudou:
+        mudou = False
+        for suf in _SUFIXOS_DESDOBRAMENTO:
+            if ch.endswith(suf):
+                ch, mudou = ch[: -len(suf)].strip(), True
+    return ch
 
 
 def _num(txt) -> float:
@@ -66,12 +84,23 @@ def apurado_do_pjc(pjc_bytes: bytes) -> dict[str, dict]:
     return parcelas
 
 
-def _principal_do_reflexo(previa: dict, chave_reflexo: str) -> str | None:
+def _principal_do_reflexo(previa: dict, grupo_reflexo: str) -> str | None:
     for v in previa.get("verbas_principais") or []:
         for r in v.get("reflexos") or []:
-            if _chave(r.get("expresso_reflex_alvo") or r.get("nome")) == chave_reflexo:
-                return _chave(v.get("nome_pjecalc") or v.get("expresso_alvo"))
+            if _grupo(r.get("expresso_reflex_alvo") or r.get("nome")) == grupo_reflexo:
+                return _grupo(v.get("nome_pjecalc") or v.get("expresso_alvo"))
     return None
+
+
+def _agrupar(apurado: dict[str, dict]) -> dict[str, dict]:
+    grupos: dict[str, dict] = {}
+    for ch, p in apurado.items():
+        g = grupos.setdefault(_grupo(p["nome"]), {"nome": p["nome"], "valor": 0.0, "reflexo": p["reflexo"], "mult": {}})
+        if len(p["nome"]) < len(g["nome"]):
+            g["nome"] = p["nome"]
+        g["valor"] = round(g["valor"] + p["valor"], 2)
+        g["mult"][ch] = p["multiplicador"]
+    return grupos
 
 
 def calcular(previa: dict, pjc_bytes: bytes) -> dict | None:
@@ -79,7 +108,7 @@ def calcular(previa: dict, pjc_bytes: bytes) -> dict | None:
     lim = previa.get("limitacao_inicial") or {}
     if not lim.get("aplicar"):
         return None
-    apurado = apurado_do_pjc(pjc_bytes)
+    apurado = _agrupar(apurado_do_pjc(pjc_bytes))
     modo = str(lim.get("modo") or "POR_PEDIDO").upper()
     linhas, avisos = [], []
 
@@ -93,16 +122,16 @@ def calcular(previa: dict, pjc_bytes: bytes) -> dict | None:
             if not p["reflexo"]:  # os reflexos acompanham a principal
                 linhas.append({"parcela": p["nome"], "reflexo": False, "inicial": None,
                                "apurado": p["valor"], "fator": round(fator, 8),
-                               "multiplicador_pjc": p["multiplicador"]})
+                               "mult": p["mult"]})
         return {"modo": modo, "linhas": linhas, "avisos": avisos, "total_apurado": total,
                 "valor_global": teto, "ha_reducao": fator < 1.0}
 
     fator_da_principal: dict[str, float] = {}
     pedidos = [p for p in (lim.get("pedidos") or []) if isinstance(p, dict) and p.get("parcela")]
     # principais primeiro: o reflexo já encolhe com a principal
-    pedidos.sort(key=lambda p: bool((apurado.get(_chave(p["parcela"])) or {}).get("reflexo")))
+    pedidos.sort(key=lambda p: bool((apurado.get(_grupo(p["parcela"])) or {}).get("reflexo")))
     for ped in pedidos:
-        ch = _chave(ped["parcela"])
+        ch = _grupo(ped["parcela"])
         ap = apurado.get(ch)
         inicial = _num(ped.get("valor_brl"))
         if ap is None:
@@ -119,8 +148,8 @@ def calcular(previa: dict, pjc_bytes: bytes) -> dict | None:
             fator_da_principal[ch] = fator
         linhas.append({"parcela": ap["nome"], "reflexo": ap["reflexo"], "inicial": round(inicial, 2),
                        "apurado": round(valor, 2), "fator": round(fator, 8),
-                       "multiplicador_pjc": ap["multiplicador"]})
-    com_valor = {_chave(p["parcela"]) for p in pedidos}
+                       "mult": ap["mult"]})
+    com_valor = {_grupo(p["parcela"]) for p in pedidos}
     for ch, p in apurado.items():
         if ch not in com_valor and abs(p["valor"]) > TOLERANCIA_BRL:
             avisos.append(f"'{p['nome']}' (R$ {p['valor']:,.2f}) não tem valor da inicial informado — não limitado")
@@ -139,12 +168,12 @@ def _comentario(atual, linha: dict) -> str:
 def aplicar_na_previa(previa: dict, resultado: dict) -> list[str]:
     """Grava na prévia a redução das parcelas com fator < 1. Devolve o que fez."""
     feitas = []
-    por_chave = {_chave(l["parcela"]): l for l in resultado.get("linhas") or [] if l["fator"] < 1.0}
+    por_chave = {_grupo(l["parcela"]): l for l in resultado.get("linhas") or [] if l["fator"] < 1.0}
     if not por_chave:
         return feitas
     for v in previa.get("verbas_principais") or []:
         p = v.get("parametros") or {}
-        linha = por_chave.get(_chave(v.get("nome_pjecalc") or v.get("expresso_alvo")))
+        linha = por_chave.get(_grupo(v.get("nome_pjecalc") or v.get("expresso_alvo")))
         if linha:
             f = linha["fator"]
             fc, vd = p.get("formula_calculado"), p.get("valor_devido")
@@ -156,20 +185,21 @@ def aplicar_na_previa(previa: dict, resultado: dict) -> list[str]:
                 if isinstance(e, dict) and e.get("valor_devido"):
                     e["valor_devido"] = round(_num(e["valor_devido"]) * f, 2)
             p["comentarios"] = _comentario(p.get("comentarios"), linha)
-            feitas.append(f"{linha['parcela']}: fator {f:.6f}")
+            feitas.append(f"{v.get('nome_pjecalc')}: fator {f:.6f}")
         for r in v.get("reflexos") or []:
-            linha = por_chave.get(_chave(r.get("expresso_reflex_alvo") or r.get("nome")))
+            nome_r = r.get("expresso_reflex_alvo") or r.get("nome")
+            linha = por_chave.get(_grupo(nome_r))
             if not linha:
                 continue
             ov = r.get("parametros_override")
             if not isinstance(ov, dict):
                 ov = r["parametros_override"] = {}
-            base = _num(ov.get("multiplicador_limitado") or linha.get("multiplicador_pjc") or 1.0)
+            base = _num(ov.get("multiplicador_limitado") or (linha.get("mult") or {}).get(_chave(nome_r)) or 1.0)
             ov["multiplicador_limitado"] = round(base * linha["fator"], 8)
             ov["comentarios"] = _comentario(ov.get("comentarios"), linha)
-            feitas.append(f"{linha['parcela']}: fator {linha['fator']:.6f}")
+            feitas.append(f"{nome_r}: fator {linha['fator']:.6f}")
     for ped in (previa.get("limitacao_inicial") or {}).get("pedidos") or []:
-        linha = por_chave.get(_chave(ped.get("parcela")))
+        linha = por_chave.get(_grupo(ped.get("parcela")))
         if linha:
             ped["fator_aplicado"] = round(_num(ped.get("fator_aplicado") or 1.0) * linha["fator"], 8)
     return feitas
