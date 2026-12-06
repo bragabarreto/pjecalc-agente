@@ -425,6 +425,26 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Regra obrigatória — Menus do reflexo são selecionados pelo RÓTULO (#80-ET) — NÃO REVERTER
+
+> **0001484-16 (06/12/2026):** no form de Parâmetros do reflexo, "Período da
+> Média" e "Tratamento da Fração de Mês" são `<h:selectOneMenu>` **sem id**
+> (`verba-calculo.xhtml`, ~845–860). O bot procurava radios
+> (`id*='FracaoDeMes'` / `periodoMediaReflexo`), não achava e pulava em
+> silêncio: a prévia dizia `tratamento_fracao_mes=INTEGRALIZAR` e o PJC saía
+> `MANTER`. Com Comportamento VALOR MENSAL, o reflexo de férias lê a principal
+> no mês do gozo — já cortado pela exclusão de férias gozadas — e o 13º do ano
+> da rescisão lê o mês parcial: férias sobre comissões R$ 0–414,81 em vez de
+> R$ 2.666,67; 13º/2026 R$ 216,67 em vez de R$ 2.166,67.
+>
+> **Fix:** `_selecionar_menu_por_rotulo(rotulo, valor)` — select localizado
+> pelo `<label>`, opção pelo value do enum (fallback pelo texto), valor relido
+> no DOM; select ausente ou valor não fixado entra em `falhas` no log do
+> #80-ED. ⚠ O efeito no valor ainda **não foi medido no PJC** (pendente de
+> reexecução). Protegido por `test_inv185`.
+
+---
+
 ## Regra obrigatória — Confirmação e execução normalizam COM o texto da sentença (#80-ER) — NÃO REVERTER
 
 > **06/12/2026 (0001484-16, teste do conector):** a prévia nasce na Etapa 2 com

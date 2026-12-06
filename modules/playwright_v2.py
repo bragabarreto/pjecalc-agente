@@ -992,6 +992,39 @@ class PlaywrightAutomatorV2:
             self._page.wait_for_timeout(1500)
         self.log(f"    ⚠ #80-H servidor ainda ocupado após {ciclos} ciclos ({contexto}) — prosseguindo mesmo assim")
 
+    def _selecionar_menu_por_rotulo(self, rotulo: str, valor: str) -> bool:
+        """#80-ET: seleciona `valor` (value do enum; fallback pelo texto da opção)
+        no <select> SEM id que segue o <label> de texto `rotulo`, e confirma
+        relendo o DOM. False se o select não existe ou o valor não fixou."""
+        sel = self._page.locator(
+            f"xpath=//label[normalize-space()='{rotulo}']/following::select[1]"
+        )
+        try:
+            if sel.count() == 0:
+                self.log(f"    ⚠ #80-ET menu '{rotulo}' não encontrado no form")
+                return False
+            sel = sel.first
+            try:
+                sel.select_option(value=valor, timeout=5000)
+            except Exception:
+                alvo = valor.replace("_", " ").lower()
+                opcoes = sel.locator("option").all_text_contents()
+                txt = next((o for o in opcoes if o.strip().lower() == alvo), None) or next(
+                    (o for o in opcoes if o.strip().lower().startswith(alvo.split(" ")[0])), None)
+                if txt is None:
+                    self.log(f"    ⚠ #80-ET menu '{rotulo}': opção '{valor}' inexistente (opções: {opcoes})")
+                    return False
+                sel.select_option(label=txt, timeout=5000)
+            self._page.wait_for_timeout(300)
+            atual = sel.evaluate("e => [e.value, (e.selectedOptions[0] || {}).textContent || '']")
+            ok = atual[0] == valor or atual[1].strip().lower().startswith(valor.split("_")[0].lower())
+            self.log(f"    {'✓' if ok else '⚠'} #80-ET menu '{rotulo}' = {atual[1].strip() or atual[0]}"
+                     + ("" if ok else f" (desejado {valor})"))
+            return ok
+        except Exception as e:
+            self.log(f"    ⚠ #80-ET menu '{rotulo}': {str(e).splitlines()[0][:100]}")
+            return False
+
     def _preencher_prazo_aviso_informado(self, dias: int) -> None:
         """Preenche o campo 'prazoAvisoInformado' que aparece condicionalmente
         após selecionar 'APURACAO_INFORMADA' no campo apuracaoPrazoDoAvisoPrevio.
@@ -10967,14 +11000,16 @@ class PlaywrightAutomatorV2:
             (aplicados if self._marcar_radio_verificado("comportamentoDoReflexo", str(comp)) else falhas).append(f"comportamento={comp}")
         pm = getattr(ov, "periodo_media_reflexo", None)
         pm = getattr(pm, "value", pm)
-        if pm and self._page.locator("input[type='radio'][id*='periodoMediaReflexo']").count() > 0:
-            (aplicados if self._marcar_radio_verificado("periodoMediaReflexo", str(pm)) else falhas).append(f"periodoMedia={pm}")
+        if pm:
+            # #80-ET: "Período da Média" é <h:selectOneMenu> SEM id (verba-calculo.xhtml),
+            # não radio — localizado pelo rótulo; ausência nunca é silenciosa.
+            (aplicados if self._selecionar_menu_por_rotulo("Período da Média", str(pm)) else falhas).append(f"periodoMedia={pm}")
         tf = getattr(ov, "tratamento_fracao_mes", None)
         tf = getattr(tf, "value", tf)
         if tf:
             tf = "MANTER" if str(tf) == "NAO_INTEGRALIZAR" else str(tf)
-            if self._page.locator("input[type='radio'][id*='FracaoDeMes']").count() > 0:
-                (aplicados if self._marcar_radio_verificado("FracaoDeMes", tf) else falhas).append(f"fracaoMes={tf}")
+            # #80-ET: "Tratamento da Fração de Mês" também é selectOneMenu sem id.
+            (aplicados if self._selecionar_menu_por_rotulo("Tratamento da Fração de Mês", tf) else falhas).append(f"fracaoMes={tf}")
         inc = getattr(ov, "incidencias", None)
         if inc:
             try:

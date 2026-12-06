@@ -6469,3 +6469,25 @@ def test_inv184_ferias_pagina_morta_refaz_a_fase():
     Bot._ferias_com_recuperacao(ruim)
     assert ruim.chamadas == 3 and ruim._pendencias_ferias_save, (
         "REGRESSÃO #80-ES: esgotadas as tentativas, tem de virar pendência")
+
+
+def test_inv185_menus_do_reflexo_selecionados_pelo_rotulo():
+    """#80-ET (0001484-16, 06/12/2026): "Período da Média" e "Tratamento da
+    Fração de Mês" do reflexo são <h:selectOneMenu> SEM id (verba-calculo.xhtml).
+    O bot procurava radios (`id*='FracaoDeMes'`), não achava e PULAVA em
+    silêncio: a prévia dizia INTEGRALIZAR e o PJC saía MANTER (reflexos das
+    comissões lendo o mês cortado pelo gozo: férias R$ 0–414 em vez de
+    R$ 2.666,67). Agora: select localizado pelo rótulo, valor relido no DOM,
+    ausência/erro vira falha logada."""
+    pw = PLAYWRIGHT_V2
+    assert "def _selecionar_menu_por_rotulo" in pw
+    h = pw.split("def _selecionar_menu_por_rotulo")[1].split("\n    def ")[0]
+    assert "following::select[1]" in h and "selectedOptions" in h
+    assert "return False" in h
+    ov = pw.split("def _aplicar_override_reflexo_checkbox")[1].split("\n    def ")[0]
+    assert '_selecionar_menu_por_rotulo("Tratamento da Fração de Mês", tf)' in ov
+    assert '_selecionar_menu_por_rotulo("Período da Média", str(pm))' in ov
+    assert "id*='FracaoDeMes'" not in ov and "id*='periodoMediaReflexo'" not in ov
+    xhtml = (REPO_ROOT / "pjecalc-dist/tomcat/webapps/pjecalc/pages/calculo/verba/verba-calculo.xhtml").read_text(encoding="iso-8859-1")
+    assert 'selectOneMenu value="#{registro.tratamentoDaFracaoDeMesDoReflexo}"' in xhtml
+    assert 'label value="Tratamento da Fração de Mês"' in xhtml.replace("outputLabel", "label")
