@@ -429,6 +429,18 @@ FERRAMENTAS = [
                  "usuario_pediu": {"type": "boolean", "description":
                      "true somente se o usuário pediu, com as palavras dele, para confirmar esta prévia"}},
                 ["sessao", "usuario_pediu"]),
+    _ferramenta("pjecalc_consultar_reclamada",
+                "Consulta pelo CNPJ da reclamada, nos dados abertos da Receita Federal: (1) se ela é "
+                "optante do Simples Nacional e em que período do contrato; (2) a atividade econômica, "
+                "como consta na tabela do PJE-Calc, e o SAT/RAT correspondente. Use quando há "
+                "contribuição social e a decisão não trata do Simples nem do SAT/RAT (o que a decisão "
+                "diz prevalece). A extração do site já faz esta consulta sozinha ao gerar a prévia; "
+                "use a ferramenta para conferir ou quando a prévia veio sem `empregador_cs`. Para "
+                "gravar, use pjecalc_alterar_previa no caminho `empregador_cs` depois de o usuário aprovar.",
+                {"cnpj": {"type": "string", "description": "CNPJ da reclamada empregadora (devedora principal), com ou sem pontuação"},
+                 "data_admissao": {"type": "string", "description": "DD/MM/AAAA (recorta o período do Simples ao contrato)"},
+                 "data_demissao": {"type": "string", "description": "DD/MM/AAAA — use a data de término do cálculo (inclui a projeção do aviso)"}},
+                ["cnpj"]),
     _ferramenta("pjecalc_executar",
                 "Coloca na fila a automação do PJE-Calc. Só funciona depois que a prévia foi "
                 "confirmada (no site ou por pjecalc_confirmar_previa). Use reexecutar=true apenas a pedido expresso do usuário.",
@@ -1149,6 +1161,32 @@ def _calculo(sid: str):
         db.close()
 
 
+def _t_consultar_reclamada(args: dict, base: str) -> str:
+    from modules.consulta_reclamada import consultar_reclamada
+    res = consultar_reclamada(str(args.get("cnpj") or ""), args.get("data_admissao"), args.get("data_demissao"))
+    if not res["ok"]:
+        return f"Não foi possível consultar: {res['erro']}. Siga sem a consulta e diga isso ao usuário em uma frase."
+    simples, linhas = res["simples"], []
+    periodo = simples["periodo_no_contrato"]
+    if periodo:
+        linhas.append(f"Simples Nacional: optante no contrato de {periodo['inicio']} a {periodo['fim']}. "
+                      "Nesse período não há cota patronal (Empresa, SAT, Terceiros). Pergunte ao usuário se inclui.")
+    else:
+        linhas.append("Simples Nacional: não consta opção no período do contrato"
+                      + (" (é optante hoje)." if simples["optante_hoje"] else "."))
+    if simples["aviso"]:
+        linhas.append("Atenção: " + simples["aviso"])
+    if res["atividade"]:
+        linhas.append(f"Atividade econômica (tabela do PJE-Calc): {res['atividade']} — SAT/RAT {res['rat_pct']:g}%.")
+    else:
+        linhas.append(f"Atividade principal na Receita: {res['cnae_descricao'] or 'não informada'} — "
+                      "sem correspondência única na tabela do PJE-Calc; o usuário escolhe a atividade na prévia.")
+    valor = {"atividade_economica": res["atividade"], "periodos_simples": [periodo] if periodo else []}
+    linhas.append("Para gravar (com a aprovação do usuário): pjecalc_alterar_previa, caminho `empregador_cs`, valor "
+                  + json.dumps(valor, ensure_ascii=False))
+    return "\n".join(linhas)
+
+
 def _t_status(args: dict, base: str) -> str:
     sid = _exigir_sessao(args)
     import webapp
@@ -1279,6 +1317,7 @@ _EXEC = {
     "pjecalc_conferir_previa": _t_conferir_previa,
     "pjecalc_alterar_previa": _t_alterar_previa,
     "pjecalc_confirmar_previa": _t_confirmar_previa,
+    "pjecalc_consultar_reclamada": _t_consultar_reclamada,
     "pjecalc_executar": _t_executar,
     "pjecalc_status": _t_status,
     "pjecalc_acompanhar": _t_acompanhar,

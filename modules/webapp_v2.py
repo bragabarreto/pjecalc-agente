@@ -878,6 +878,14 @@ async def salvar_campos(sessao_id: str, payload: dict):
 # ─── GET /api/previa/v2/{sessao_id}/validar ────────────────────────────────
 
 
+@router_v2.get("/api/atividades-economicas")
+async def atividades_economicas():
+    """Descrições da tabela de atividades do PJE-Calc (opções do campo
+    "Atividade Econômica" da prévia)."""
+    from modules.consulta_reclamada import _atividades
+    return sorted({item["descricao"] for itens in _atividades().values() for item in itens})
+
+
 @router_v2.get("/api/progresso/v2/{sessao_id}")
 async def progresso_automacao_v2(sessao_id: str):
     """Andamento da automação: {pct 0–100, etapa, estado}. Alimenta a barra da

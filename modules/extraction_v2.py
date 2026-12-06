@@ -2038,6 +2038,15 @@ Outras regras FGTS:
 - **Preencher APENAS quando** a sentença determinar explicitamente: regime de caixa (IR), CS pelo empregador FIXA com alíquotas próprias, dependentes (com `possui_dependentes: true` + `quantidade_dependentes: N`), aposentado maior de 65, RRA aplicado de modo distinto, vinculação manual de históricos de CS, etc.
 - Quando preencher, manter apenas os campos relevantes; os demais ficam com os defaults do schema.
 
+**`empregador_cs` (Simples Nacional e atividade econômica da reclamada)** — campo irmão de
+`contribuicao_social`, da tela Contribuição Social > Ocorrências > Regerar:
+`{"atividade_economica": "<descrição da atividade>", "periodos_simples": [{"inicio": "MM/AAAA", "fim": "MM/AAAA"}]}`.
+Preencha SOMENTE quando a sentença ou os documentos disserem que a reclamada é (ou foi) optante
+do Simples Nacional — o período é o do Simples dentro do cálculo (até `data_termino_calculo`) — ou
+indicarem a atividade para o SAT/RAT. Sentença omissa: OMITA o campo; o sistema consulta o CNPJ da
+reclamada na Receita Federal ao gerar a prévia. Por isso, informe o CNPJ em `processo.reclamado.doc_fiscal`
+sempre que ele constar dos autos.
+
 ⚠️ Para `contribuicao_social.vinculacao_historicos_devidos` (quando preencher CS), deixar `{"modo": "automatica", "intervalos": []}` por padrão. Só usar `manual_por_periodo` se a sentença determinar bases diferentes por período.
 
 ⚠️ **REGRA CRÍTICA — `correcao_juros_multa` (INVARIANTE PERMANENTE — NÃO REVERTER)**:

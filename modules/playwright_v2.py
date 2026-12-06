@@ -14305,6 +14305,11 @@ class PlaywrightAutomatorV2:
             self.log("  ✓ CS página salva (ocorrências de inssSobreSalariosDevidos geradas)")
         except Exception as e:
             self.log(f"  ⚠ save CS falhou: {e}")
+        # Atividade econômica e períodos do Simples (tela Ocorrências > Regerar)
+        if self._aplicar_empregador_cs() and not somente_visitar:
+            if not self._navegar_menu_via_click("li_calculo_inss"):
+                self._navegar_menu("li_calculo_inss")
+            self._aguardar_ajax(8000)
         # Quando somente_visitar=True, retornar aqui (não há sub-páginas a explorar)
         if somente_visitar:
             return
@@ -14343,6 +14348,111 @@ class PlaywrightAutomatorV2:
         else:
             self.log("  ⏭ CS sem apuração — pulando ocorrências")
         self.log("Fase 9 concluída")
+
+    def _aplicar_empregador_cs(self) -> bool:
+        """Aplica `previa.empregador_cs` em Contribuição Social > Ocorrências >
+        Regerar: "Atividade Econômica" (Alíquota do Empregador = Por Atividade
+        Econômica; o PJE-Calc deriva Empresa e SAT da sua tabela) e "Períodos em
+        que o RECLAMADO optava pelo SIMPLES". Parte da página inss.jsf já salva.
+
+        DOM confirmado em 06/12/2026 (regerar-inss.xhtml): radio
+        `aliquotaEmpregador:0`, textarea `atividadesEconomicas` + suggestionbox
+        `suggestionautoCompleteAtividades:suggest` (a escolha grava o id no
+        hidden `codigoAtividade`), calendários `dataInicioSimples` /
+        `dataTerminoSimples` (MM/AAAA) + `cmdIncluirPeriodoSimples`, tabela
+        `listagem`, botão `confirmarGeracao`. Cada passo é relido no DOM.
+
+        Devolve True se navegou para a sub-página (o chamador volta à inss.jsf).
+        """
+        emp = getattr(self.previa, "empregador_cs", None)
+        atividade = (getattr(emp, "atividade_economica", None) or "").strip() if emp else ""
+        periodos = list(getattr(emp, "periodos_simples", None) or []) if emp else []
+        if not atividade and not periodos:
+            return False
+        pg, falhas = self._page, []
+        self.log(f"  → Empregador (CS): atividade={atividade or '—'} | períodos do Simples={len(periodos)}")
+        try:
+            self._aguardar_servidor_ocioso("CS empregador")
+            pg.locator("[id$=':ocorrencias']").first.click()
+            pg.wait_for_selector("[id='formulario:regerar']", timeout=20000)
+            self._aguardar_ajax(8000)
+            pg.locator("[id='formulario:regerar']").first.click()
+            pg.wait_for_selector("[id='formulario:confirmarGeracao']", timeout=20000)
+            self._aguardar_ajax(8000)
+
+            if atividade:
+                pg.locator("[id='formulario:aliquotaEmpregador:0']").check()
+                pg.wait_for_selector("[id='formulario:atividadesEconomicas']", state="visible", timeout=15000)
+                self._aguardar_ajax(6000)
+                campo = pg.locator("[id='formulario:atividadesEconomicas']")
+                campo.click()
+                campo.fill("")
+                campo.press_sequentially(atividade, delay=30)
+                linhas = pg.locator("[id='formulario:suggestionautoCompleteAtividades:suggest'] tr.richfaces_suggestionEntry")
+                try:
+                    linhas.first.wait_for(state="visible", timeout=10000)
+                except Exception:
+                    pass
+                alvo = None
+                for k in range(linhas.count()):
+                    if self._norm_ascii(linhas.nth(k).inner_text()) == self._norm_ascii(atividade):
+                        alvo = linhas.nth(k)
+                        break
+                if alvo is None:
+                    falhas.append(f"atividade '{atividade}' não está na lista do PJE-Calc")
+                else:
+                    alvo.click()
+                    self._aguardar_ajax(6000)
+                    cod = pg.evaluate("() => (document.getElementById('formulario:codigoAtividade') || {}).value || ''")
+                    if cod:
+                        self.log(f"    ✓ Atividade Econômica = {atividade} (id {cod})")
+                    else:
+                        falhas.append("atividade escolhida não fixou (codigoAtividade vazio)")
+
+            def _periodos_na_tela():
+                return pg.evaluate("""() => { const t = document.getElementById('formulario:listagem');
+                    return t ? [...t.querySelectorAll('tbody tr')].map(r => [...r.querySelectorAll('td')]
+                        .map(d => d.textContent.trim()).filter(x => /^\\d{2}\\/\\d{4}$/.test(x))).filter(r => r.length === 2) : []; }""")
+
+            for per in periodos:
+                ini, fim = per.inicio, per.fim
+                if [ini, fim] in _periodos_na_tela():
+                    self.log(f"    ✓ Período do Simples {ini}–{fim} já lançado")
+                    continue
+                for cid, valor in (("dataInicioSimplesInputDate", ini), ("dataTerminoSimplesInputDate", fim)):
+                    c = pg.locator(f"[id='formulario:{cid}']")
+                    c.click()
+                    c.fill("")
+                    c.press_sequentially(valor, delay=50)
+                    c.press("Tab")
+                    pg.wait_for_timeout(400)
+                pg.locator("[id='formulario:cmdIncluirPeriodoSimples']").click()
+                self._aguardar_ajax(8000)
+                pg.wait_for_timeout(800)
+                if [ini, fim] in _periodos_na_tela():
+                    self.log(f"    ✓ Período do Simples {ini}–{fim} incluído")
+                else:
+                    falhas.append(f"período do Simples {ini}–{fim} não entrou na tabela")
+
+            if falhas:
+                pg.locator("[id='formulario:cancelarGeracao']").first.click()
+                self._aguardar_ajax(8000)
+            else:
+                pg.locator("[id='formulario:confirmarGeracao']").first.click()
+                pg.wait_for_selector("[id='formulario:regerar']", timeout=60000)
+                self._aguardar_ajax(15000)
+                self._clicar("salvar")
+                self._aguardar_ajax(10000)
+                if self._aguardar_operacao_sucesso(timeout_ms=15000, bloqueante=False):
+                    self.log("  ✓ Empregador (CS) aplicado e ocorrências salvas")
+                else:
+                    falhas.append("save das ocorrências sem mensagem de sucesso")
+        except Exception as e:
+            falhas.append(f"{type(e).__name__}: {str(e)[:140]}")
+        if falhas:
+            self.log("  🛑 Empregador (CS) NÃO aplicado — " + "; ".join(falhas)
+                     + " — a contribuição do empregador fica com o padrão do PJE-Calc (conferir manualmente)")
+        return True
 
     def fase_imposto_de_renda(self) -> None:
         self.log("Fase 10 — IRPF")

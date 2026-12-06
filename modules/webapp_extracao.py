@@ -774,6 +774,15 @@ def _worker_etapa2(sessao_id: str) -> None:
         payload = normalize_v2_json(
             payload, sentenca_texto=_texto_sentenca_para_normalizer(estado)
         )
+        # Simples Nacional e atividade econômica pelo CNPJ da reclamada, quando
+        # a sentença não decide (best-effort: falha nunca impede a prévia).
+        try:
+            from modules.consulta_reclamada import aplicar_na_previa
+            _cons = aplicar_na_previa(payload, _texto_sentenca_para_normalizer(estado))
+            if _cons is not None:
+                estado["consulta_reclamada"] = _cons
+        except Exception as _e_cons:
+            logger.warning("consulta da reclamada falhou: %s", _e_cons)
         previa = PreviaCalculoV2.model_validate(payload)
         _previa_dump = previa.model_dump()
         _save_previa(sessao_id, _previa_dump)

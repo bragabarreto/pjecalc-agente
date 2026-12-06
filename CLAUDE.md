@@ -444,6 +444,37 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Simples Nacional e atividade econômica da reclamada pelo CNPJ (06/12/2026)
+
+> **Achado:** todo cálculo saía com Alíquota do Empregador **FIXA** (Empresa 20%
+> + SAT 3%, Terceiros vazio) — o padrão do PJE-Calc — sem atividade nem Simples.
+> O PJE-Calc tem a própria tabela de atividades (1.509 descrições, sem código
+> CNAE) com Empresa/SAT/Terceiros por período (`TBATIVIDADEECONOMICA`,
+> `TBALIQUOTARATPORATIVIDADE`); as descrições são as das subclasses do CNAE.
+>
+> **Campo novo `empregador_cs`** (irmão de `contribuicao_social`, para não tirar a
+> Fase 9 do modo "só visitar" quando a CS é omitida): `atividade_economica`
+> (descrição da tabela do PJE-Calc) e `periodos_simples[{inicio, fim}]` (MM/AAAA)
+> — os dois campos reais da tela Contribuição Social > Ocorrências > Regerar.
+>
+> **Camadas:** `modules/consulta_reclamada.py` consulta a Receita (BrasilAPI) e
+> casa a descrição do CNAE com `knowledge/pje_calc_official/atividades_economicas.json`
+> (cópia da tabela do PJE-Calc; descrição repetida com SAT diferente não é
+> escolhida). `aplicar_na_previa` roda na Etapa 2 da extração, só quando a
+> sentença não trata de Simples/SAT/RAT e a prévia não traz o campo; o período
+> vai até `data_termino_calculo`. Best-effort: falha de rede não impede a prévia.
+> A Receita informa só a ÚLTIMA opção pelo Simples — período anterior é
+> desconhecido (o conector avisa). Conector: `pjecalc_consultar_reclamada`.
+> Bot: `_aplicar_empregador_cs` (radio `aliquotaEmpregador:0`, textarea
+> `atividadesEconomicas` + suggestionbox, hidden `codigoAtividade`,
+> `dataInicioSimples`/`dataTerminoSimples`, `cmdIncluirPeriodoSimples`, tabela
+> `listagem`, `confirmarGeracao`), cada passo relido no DOM; falha cancela e
+> loga 🛑. Testes: `tests/test_consulta_reclamada.py`.
+>
+> ⚠️ O RAT não é gravado na prévia: quem o aplica é o PJE-Calc, pela atividade.
+
+---
+
 ## Regra obrigatória — Menus do reflexo são selecionados pelo RÓTULO (#80-ET) — NÃO REVERTER
 
 > **0001484-16 (06/12/2026):** no form de Parâmetros do reflexo, "Período da

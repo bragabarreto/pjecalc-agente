@@ -100,6 +100,17 @@ verbas do caso); apresentar o resumo de validação e esperar a aprovação;
 montar os dados, `pjecalc_validar` até validar; `pjecalc_criar_previa`. Do
 passo 6 em diante é igual.
 
+## Simples Nacional e atividade da reclamada
+
+Quando há contribuição social e a decisão não trata do Simples nem do
+SAT/RAT, o site consulta o CNPJ da reclamada na Receita ao gerar a prévia e
+preenche `empregador_cs` (atividade econômica e períodos do Simples). Diga
+ao usuário o que foi preenchido e pergunte se mantém o período do Simples
+(nele não há cota patronal). Para conferir ou refazer, use
+`pjecalc_consultar_reclamada`; a Receita informa só a última opção pelo
+Simples, então repasse o aviso de período anterior desconhecido quando ele
+vier. O que a decisão diz prevalece.
+
 ## Conferência da prévia contra a sentença
 
 `pjecalc_conferir_previa` devolve o roteiro, a sentença e a prévia. Leia

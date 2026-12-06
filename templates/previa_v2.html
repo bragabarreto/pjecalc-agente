@@ -937,6 +937,16 @@ details.fieldgroup[open] { border-color: #adb5bd; }
             </select>
           </div>
         </div>
+        <div class="campo" style="margin-top:10px;">
+          <label>Atividade Econômica</label>
+          <input type="text" list="lista-atividades-economicas" data-campo="empregador_cs.atividade_economica">
+          <datalist id="lista-atividades-economicas"></datalist>
+        </div>
+        <div class="fieldgroup" style="margin-top:10px;">
+          <label>Períodos em que o RECLAMADO optava pelo SIMPLES</label>
+          <div id="lista-periodos-simples"></div>
+          <button type="button" onclick="adicionarPeriodoSimples()">+ Adicionar</button>
+        </div>
       </div>
     </div>
 
@@ -1291,6 +1301,7 @@ function carregarPrevia() {
   renderFerias();
   renderRecolhimentosFGTS();
   renderSaldosFGTS();
+  renderPeriodosSimples();
   renderHonorarios();
   renderMultas();
   renderPP();
@@ -2839,6 +2850,43 @@ function adicionarRecolhimentoFGTS() {
   previaData.fgts.recolhimentos_existentes.push({tipo:'DEPOSITO_REGULAR',competencia_inicio:'',competencia_fim:'',valor_total_depositado_brl:0});
   renderRecolhimentosFGTS(); validarPrevia();
 }
+
+// ─── Períodos do Simples (Contribuição Social > Ocorrências > Regerar) ───
+function renderPeriodosSimples() {
+  const list = document.getElementById('lista-periodos-simples');
+  if (!list) return;
+  list.innerHTML = '';
+  const arr = (previaData.empregador_cs || {}).periodos_simples || [];
+  arr.forEach((p, idx) => {
+    const div = document.createElement('div');
+    div.className = 'grid-3';
+    div.style.cssText = 'align-items:end;margin-bottom:6px;';
+    div.innerHTML = `
+      <div class="campo"><label>Início</label>
+        <input type="text" placeholder="MM/AAAA" value="${p.inicio||''}"
+          onchange="previaData.empregador_cs.periodos_simples[${idx}].inicio=this.value;validarPrevia()"></div>
+      <div class="campo"><label>Fim</label>
+        <input type="text" placeholder="MM/AAAA" value="${p.fim||''}"
+          onchange="previaData.empregador_cs.periodos_simples[${idx}].fim=this.value;validarPrevia()"></div>
+      <div style="padding-bottom:4px;">
+        <button type="button" onclick="previaData.empregador_cs.periodos_simples.splice(${idx},1);renderPeriodosSimples();validarPrevia()"
+          style="color:#e74c3c;background:none;border:1px solid #e74c3c;border-radius:4px;padding:4px 8px;cursor:pointer;">✕ Remover</button>
+      </div>`;
+    list.appendChild(div);
+  });
+}
+
+function adicionarPeriodoSimples() {
+  if (!previaData.empregador_cs) previaData.empregador_cs = {atividade_economica: null, periodos_simples: []};
+  if (!previaData.empregador_cs.periodos_simples) previaData.empregador_cs.periodos_simples = [];
+  previaData.empregador_cs.periodos_simples.push({inicio: '', fim: ''});
+  renderPeriodosSimples(); validarPrevia();
+}
+
+fetch('/api/atividades-economicas').then(r => r.ok ? r.json() : []).then(lista => {
+  const dl = document.getElementById('lista-atividades-economicas');
+  if (dl) dl.innerHTML = lista.map(d => '<option value="' + String(d).replace(/"/g, '&quot;') + '">').join('');
+}).catch(() => {});
 
 // ─── Saldo FGTS a Deduzir (espelha "Saldo e/ou Saque" do PJE-Calc) ───
 function renderSaldosFGTS() {

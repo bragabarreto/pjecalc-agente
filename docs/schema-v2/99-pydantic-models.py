@@ -1176,6 +1176,20 @@ class ContribuicaoSocial(BaseModel):
     vinculacao_historicos_devidos: VinculacaoHistoricos = Field(default_factory=VinculacaoHistoricos)
 
 
+class PeriodoSimples(BaseModel):
+    inicio: str  # MM/AAAA
+    fim: str     # MM/AAAA
+
+
+class EmpregadorCS(BaseModel):
+    """Campos da tela "Contribuição Social > Ocorrências > Regerar" que dependem
+    da reclamada (preenchidos pela consulta ao CNPJ quando a sentença é omissa):
+    "Atividade Econômica" (descrição da tabela do PJE-Calc; ele deriva Empresa,
+    SAT e Terceiros) e "Períodos em que o RECLAMADO optava pelo SIMPLES"."""
+    atividade_economica: Optional[str] = None
+    periodos_simples: list[PeriodoSimples] = Field(default_factory=list)
+
+
 class IRPFDeducoes(BaseModel):
     contribuicao_social: bool = True
     previdencia_privada: bool = False
@@ -1570,6 +1584,8 @@ class PreviaCalculoV2(BaseModel):
     # separada RRA, etc.). A IA só deve preencher quando a sentença
     # determinar EXPLICITAMENTE algo diferente.
     contribuicao_social: Optional[ContribuicaoSocial] = None
+    # Atividade econômica e períodos do Simples da reclamada (consulta ao CNPJ).
+    empregador_cs: Optional[EmpregadorCS] = None
     imposto_de_renda: Optional[ImpostoDeRenda] = None
     honorarios: list[Honorario] = Field(default_factory=list)
     custas_judiciais: CustasJudiciais = Field(default_factory=CustasJudiciais)
