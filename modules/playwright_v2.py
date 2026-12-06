@@ -14039,7 +14039,15 @@ class PlaywrightAutomatorV2:
 
             # Marcar checkbox "Deduzir do FGTS" — APÓS a(s) operação(ões), pois o
             # checkbox fica disabled com a lista vazia. Verificação pós-AJAX.
-            if getattr(f, "deduzir_do_fgts", False) or saldos:
+            # A prévia manda nos DOIS sentidos: saldo lançado só para compor a
+            # base da multa ("Devido (+) Saldo" — multa de 40% sobre os depósitos
+            # já feitos) NÃO é deduzido do FGTS devido. O normalizer garante
+            # deduzir_do_fgts=true quando o saldo não teria outro efeito.
+            if saldos and not getattr(f, "deduzir_do_fgts", False):
+                _safe(lambda: self._marcar_checkbox("deduzirDoFGTS", False), "deduzirDoFGTS")
+                self._aguardar_ajax(3000)
+                self.log("  ℹ 'Deduzir do FGTS' desmarcado — a prévia lança o saldo sem dedução")
+            if getattr(f, "deduzir_do_fgts", False):
                 marcado = False
                 for cb_suf in ("deduzirDoFGTS", "deduzirDoFgts", "deduzirFGTS"):
                     try:

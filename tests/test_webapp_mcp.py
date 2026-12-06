@@ -124,12 +124,12 @@ def test_fluxo_completo_token_e_protocolo(amb):
     assert again.status_code == 400
     ini = _rpc(ia, tk["access_token"], "initialize", {"protocolVersion": "2025-06-18"}).json()["result"]
     assert ini["protocolVersion"] == "2025-06-18" and "tools" in ini["capabilities"]
-    assert "CONFIRMADA PELO USUÁRIO NO SITE" in ini["instructions"]
+    assert "CONFIRMADA PELO USUÁRIO" in ini["instructions"] and "Nunca confirme por iniciativa própria" in ini["instructions"]
     assert ia.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"},
                    headers={"authorization": f"Bearer {tk['access_token']}"}).status_code == 202
     nomes = [t["name"] for t in _rpc(ia, tk["access_token"], "tools/list").json()["result"]["tools"]]
     assert "pjecalc_extrair_iniciar" in nomes and "pjecalc_executar" in nomes
-    assert not any("confirmar_previa" in n for n in nomes)      # conector não confirma prévia
+    assert "pjecalc_confirmar_previa" in nomes      # só a pedido expresso do usuário
     # renovação gira o token
     novo = ia.post("/mcp/oauth/token", data={"grant_type": "refresh_token",
                                              "refresh_token": tk["refresh_token"]})
@@ -442,7 +442,7 @@ def test_alterar_previa_altera_acrescenta_remove_e_nao_confirma(amb, monkeypatch
     assert [v["nome_pjecalc"] for v in g["verbas_principais"]] == ["A", "C"]
     assert g["fgts"] == {"multa": {"ativa": True}} and g["parametros_calculo"]["data_demissao"] is None
     assert g["meta"]["confirmada"] is False
-    assert "01/01/2020 → 01/06/2021" in txt and "confirmar no site" in txt
+    assert "01/01/2020 → 01/06/2021" in txt and "NÃO confirmada" in txt
     assert previa["verbas_principais"][0]["parametros"]["periodo_inicio"] == "01/01/2020"  # original intacto
 
 
@@ -494,5 +494,53 @@ def test_confirmacao_e_execucao_normalizam_com_o_texto_da_sentenca(amb, monkeypa
     import shutil
     shutil.rmtree(WE._STORE_DIR / sid)
     assert W2.texto_sentenca_da_sessao(sid) == "CONDENO ao FGTS do contrato."
-    for fn in (W2.confirmar_previa, W2.executar_v2_como_generator):
+    for fn in (W2.confirmar_previa_dados, W2.executar_v2_como_generator):
         assert "sentenca_texto=texto_sentenca_da_sessao(sessao_id)" in inspect.getsource(fn)
+
+
+def test_confirmar_previa_so_a_pedido_do_usuario(amb, monkeypatch):
+    from fastapi import HTTPException
+    import modules.webapp_v2 as W2
+    previa = {"meta": {"confirmada": False}, "verbas_principais": [{"nome_pjecalc": "A"}]}
+    ia, t, sid, loja, webapp = _amb_alterar(amb, monkeypatch, previa)
+    chamadas = []
+
+    def confirmar(s, payload):
+        chamadas.append(s)
+        if payload.get("invalida"):
+            raise HTTPException(status_code=422, detail={"humanizado": "A verba «A» está sem período."})
+        loja[s] = {**payload, "meta": {"confirmada": True}}
+        return {"status": "confirmada"}
+    monkeypatch.setattr(W2, "confirmar_previa_dados", confirmar)
+    conf = lambda **k: _chamar(ia, t, "pjecalc_confirmar_previa", sessao=sid, **k)
+    # sem o pedido expresso do usuário: recusa e nada muda
+    for k in ({}, {"usuario_pediu": False}, {"usuario_pediu": "sim"}):
+        txt, erro = conf(**k)
+        assert erro and "usuario_pediu=true" in txt
+    assert not chamadas and loja[sid] is previa
+    # prévia recusada pela validação: erro em linguagem natural, segue não confirmada
+    loja[sid] = {"meta": {"confirmada": False}, "invalida": True}
+    txt, erro = conf(usuario_pediu=True)
+    assert erro and "NÃO foi confirmada" in txt and "sem período" in txt
+    assert loja[sid]["meta"]["confirmada"] is False
+    # a pedido: confirma pelo MESMO caminho do site e não inicia a automação
+    loja[sid] = previa
+    txt, erro = conf(usuario_pediu=True)
+    assert not erro and "ainda NÃO começou" in txt and loja[sid]["meta"]["confirmada"] is True
+    assert previa["meta"]["confirmada"] is False        # a prévia lida não é mutada
+    n = len(chamadas)
+    txt, erro = conf(usuario_pediu=True)                # já confirmada: não repete
+    assert not erro and "já está confirmada" in txt and len(chamadas) == n
+    # sessão de outra conta / em execução
+    assert _chamar(ia, t, "pjecalc_confirmar_previa", sessao="99999999-2222-3333-4444-555555555555",
+                   usuario_pediu=True)[1]
+
+
+def test_saldo_fgts_sem_deducao_so_quando_a_base_da_multa_usa_o_saldo():
+    from modules.json_normalizer import _norm_fgts
+    s = [{"data": "30/11/2026", "valor_brl": 100.0}]
+    assert _norm_fgts({"saldos_a_deduzir": s, "deduzir_do_fgts": False,
+                       "incidencia": "SOBRE_O_TOTAL_DEVIDO"})["deduzir_do_fgts"] is True
+    assert _norm_fgts({"saldos_a_deduzir": s, "deduzir_do_fgts": False,
+                       "incidencia": "SOBRE_TOTAL_DEVIDO_MAIS_SAQUE_E_OU_SALDO"})["deduzir_do_fgts"] is False
+    assert _norm_fgts({"saldos_a_deduzir": [], "deduzir_do_fgts": False})["deduzir_do_fgts"] is False

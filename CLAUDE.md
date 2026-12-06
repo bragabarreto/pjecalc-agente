@@ -422,6 +422,30 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Regra obrigatória — Saldo do FGTS na base da multa, sem dedução (06/12/2026) — NÃO REVERTER
+
+> **0001484-16 (teste do conector):** rescisão indireta com "multa de 40% sobre
+> o montante dos depósitos realizados durante o contrato". O saldo do extrato
+> entra em "Saldo e/ou Saque" e a Base da Multa vai para "Devido (+) Saldo" —
+> **sem** "Deduzir do FGTS" (os depósitos são do salário de folha; o FGTS devido
+> no cálculo é o das diferenças). Dois defeitos impediam isso:
+>
+> 1. o select "Base da Multa" da prévia gravava `fgts.multa.base_multa`, campo
+>    que ninguém lê — o bot usa `fgts.incidencia`. A edição na tela era
+>    ignorada. O select agora grava `fgts.incidencia`.
+> 2. o bot marcava "Deduzir do FGTS" sempre que havia saldo (`or saldos`),
+>    mesmo com a prévia em `deduzir_do_fgts=false`. Agora aplica o campo nos
+>    dois sentidos; o normalizer (`_norm_fgts`) mantém `deduzir_do_fgts=true`
+>    quando a base da multa não usa o saldo (senão o saldo seria inócuo —
+>    comportamento anterior preservado, `test_inv95`).
+>
+> ⚠️ Ainda **não validado no PJE-Calc** (nenhuma execução com essa combinação).
+> Por isso o prompt NÃO ensina este caso. Protegido por
+> `tests/test_webapp_mcp.py::test_saldo_fgts_sem_deducao_so_quando_a_base_da_multa_usa_o_saldo`.
+> Extrato fictício usado no teste: `docs/exemplos/extrato_fgts_simulado_0001484-16.csv`.
+
+---
+
 ## Regra obrigatória — Condenação SÓ de FGTS: `verbas_principais` VAZIA é válida (#80-DV)
 
 > **A prévia NÃO pode exigir "ao menos 1 verba principal".** A condenação pode

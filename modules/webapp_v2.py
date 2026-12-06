@@ -893,6 +893,12 @@ async def confirmar_previa(sessao_id: str, payload: dict):
     Em sucesso, salva e marca como pronta para automação.
     Em erro, retorna 422 com lista de pendências.
     """
+    return confirmar_previa_dados(sessao_id, payload)
+
+
+def confirmar_previa_dados(sessao_id: str, payload: dict) -> dict:
+    """Confirmação da prévia — a mesma para o botão do site e para o conector
+    MCP (pjecalc_confirmar_previa). Levanta HTTPException 422 se inválida."""
     # CRÍTICO (22/05/2026): aplicar normalize_v2_json AQUI também — não só em
     # /processar/v2. Sem isso, edições do usuário ou re-submissões podem
     # introduzir inconsistências que o JSF rejeita (ex.: prescricao_quinquenal

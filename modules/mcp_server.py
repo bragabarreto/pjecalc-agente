@@ -13,8 +13,9 @@ Ligado apenas com `MCP_ENABLED=1` (webapp.py). Três partes:
    respostas em JSON simples, sem estado de sessão — o subconjunto do
    transporte HTTP do MCP que todos os clientes aceitam.
 3. FERRAMENTAS — modo em que o APP extrai (a sentença é enviada e a IA do app
-   faz o resumo e a prévia). A prévia continua sendo revisada e confirmada
-   por uma pessoa, no site: o conector NÃO confirma prévia.
+   faz o resumo e a prévia). A prévia é revisada e confirmada por uma pessoa:
+   no site, ou no próprio chat (pjecalc_confirmar_previa), só a pedido
+   expresso dela — o assistente nunca confirma por iniciativa própria.
 """
 from __future__ import annotations
 
@@ -195,8 +196,8 @@ border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.1);width:400px">
 <p><strong>{cliente}</strong> quer usar o Agente PJE-Calc em nome da conta
 <strong>{conta}</strong>.</p>
 <p style="color:#6c757d;font-size:.9em">Ele poderá enviar sentenças para extração, ver os
-resumos e as prévias desta conta, alterar dados das prévias, colocar na fila cálculos cuja prévia você já tenha
-confirmado no site e consultar o resultado. Não poderá confirmar prévias.</p>
+resumos e as prévias desta conta, alterar dados das prévias, confirmar uma prévia quando você
+pedir no chat, colocar o cálculo confirmado na fila e consultar o resultado.</p>
 {campos}
 <button name="decisao" value="permitir" style="width:100%;padding:10px;background:#1a3a6b;
 color:#fff;border:0;border-radius:6px;font-weight:600;cursor:pointer">Autorizar</button>
@@ -326,9 +327,10 @@ MODO B — o app extrai (sempre nesta ordem):
 1. pjecalc_extrair_iniciar com o TEXTO INTEGRAL da sentença e/ou o envio do passo 0 → devolve a sessão.
 2. pjecalc_extrair_estado até a fase "resumo_pronto" (a extração leva de 1 a 3 minutos; consulte no máximo a cada 20 segundos). Mostre o resumo INTEIRO ao usuário, sem resumir.
 3. Se o usuário apontar erro ou trouxer documento novo, pjecalc_extrair_corrigir com as palavras dele (e o envio, se houver arquivo); volte ao passo 2. Quando ele aprovar, pjecalc_extrair_confirmar.
-4. pjecalc_extrair_estado até a fase "previa_pronta" e entregue o link da prévia. A prévia é revisada e CONFIRMADA PELO USUÁRIO NO SITE — você não confirma, e não deve dizer que o cálculo está pronto antes disso.
-4b. Com a prévia pronta (em qualquer dos modos), faça a conferência de conformidade: pjecalc_conferir_previa devolve a prévia, a sentença e o roteiro. Apresente os achados (divergência, falta, sobra, dúvida) com o trecho da sentença e o campo a corrigir; as correções podem ser feitas pelo usuário na tela da prévia ou por você, com pjecalc_alterar_previa, DEPOIS de ele aprovar cada uma. Confira de novo após alterar. Só então ele confirma no site — você nunca confirma.
-5. Depois que o usuário disser que confirmou a prévia, pjecalc_executar. O cálculo entra numa fila (um por vez) e leva de 10 a 40 minutos.
+4. pjecalc_extrair_estado até a fase "previa_pronta" e entregue o link da prévia. A prévia é revisada e CONFIRMADA PELO USUÁRIO — você não confirma por conta própria, e não deve dizer que o cálculo está pronto antes disso.
+4b. Com a prévia pronta (em qualquer dos modos), faça a conferência de conformidade: pjecalc_conferir_previa devolve a prévia, a sentença e o roteiro. Apresente os achados (divergência, falta, sobra, dúvida) com o trecho da sentença e o campo a corrigir; as correções podem ser feitas pelo usuário na tela da prévia ou por você, com pjecalc_alterar_previa, DEPOIS de ele aprovar cada uma. Confira de novo após alterar.
+4c. Confirmação da prévia: é decisão do usuário. Ele pode confirmar no site ou pedir a você, aqui no chat. Antes de chamar pjecalc_confirmar_previa, mostre o que ficou em aberto na conferência (ou diga que não há pendências) e espere ele dizer, com as palavras dele, que confirma. Nunca confirme por iniciativa própria, nem por "ok" dado a outra pergunta.
+5. Depois de confirmada a prévia (no site ou por pjecalc_confirmar_previa) e de o usuário mandar executar, pjecalc_executar. O cálculo entra numa fila (um por vez) e leva de 10 a 40 minutos.
 6. pjecalc_status para acompanhar (no máximo a cada 60 segundos) e pjecalc_resultado para o link do .PJC e as pendências.
 
 Nunca invente dados da sentença, não altere o que o usuário escreveu nas correções e relate as pendências exatamente como vierem."""
@@ -400,8 +402,8 @@ FERRAMENTAS = [
                 "seguir). Leia antes a prévia com pjecalc_conferir_previa e use os caminhos dela. "
                 "As alterações de uma chamada são aplicadas em ordem e gravadas todas ou nenhuma; a "
                 "prévia é validada pelas regras do sistema antes de gravar. Não confirma a prévia: "
-                "depois de alterar, o usuário revisa e confirma no site. Altere só o que o usuário "
-                "aprovou.",
+                "depois de alterar, o usuário revisa e confirma (no site ou pedindo a você). Altere "
+                "só o que o usuário aprovou.",
                 {**_SESSAO,
                  "alteracoes": {"type": "array", "description":
                      "Lista de alterações. Definir campo: {\"caminho\": \"verbas_principais[2].parametros.periodo_inicio\", "
@@ -414,9 +416,18 @@ FERRAMENTAS = [
                          "required": ["caminho"]}},
                  "reabrir": {"type": "boolean", "description": "Só a pedido expresso do usuário: alterar uma prévia que ele já confirmou (a confirmação é desfeita)"}},
                 ["sessao", "alteracoes"]),
+    _ferramenta("pjecalc_confirmar_previa",
+                "Confirma a prévia do cálculo em nome do usuário, liberando a automação — o mesmo "
+                "que o botão Confirmar do site. SOMENTE a pedido expresso do usuário nesta conversa, "
+                "depois de ele ter visto a conferência (pjecalc_conferir_previa) e o que ficou em "
+                "aberto. Nunca por iniciativa sua. Não inicia a automação: para isso, pjecalc_executar.",
+                {**_SESSAO,
+                 "usuario_pediu": {"type": "boolean", "description":
+                     "true somente se o usuário pediu, com as palavras dele, para confirmar esta prévia"}},
+                ["sessao", "usuario_pediu"]),
     _ferramenta("pjecalc_executar",
-                "Coloca na fila a automação do PJE-Calc. Só funciona depois que o usuário "
-                "confirmou a prévia no site. Use reexecutar=true apenas a pedido expresso do usuário.",
+                "Coloca na fila a automação do PJE-Calc. Só funciona depois que a prévia foi "
+                "confirmada (no site ou por pjecalc_confirmar_previa). Use reexecutar=true apenas a pedido expresso do usuário.",
                 {**_SESSAO, "reexecutar": {"type": "boolean", "description": "Refazer um cálculo já executado ou interrompido"}},
                 ["sessao"]),
     _ferramenta("pjecalc_status",
@@ -1064,7 +1075,41 @@ def _t_alterar_previa(args: dict, base: str) -> str:
     logger.info("mcp: prévia %s alterada pelo conector (%d alteração(ões))", sid, len(feitas))
     return ("Prévia alterada e gravada.\n" + "\n".join(linhas) + "\n\n" + _avisos(previa) + "\n\n"
             + ("A confirmação anterior foi DESFEITA. " if estava_confirmada else "")
-            + f"O usuário precisa revisar e confirmar no site: {base}/previa/v2/{sid}")
+            + f"A prévia segue NÃO confirmada. O usuário revisa em {base}/previa/v2/{sid} e confirma "
+              "lá, ou pede a você (pjecalc_confirmar_previa).")
+
+
+def _t_confirmar_previa(args: dict, base: str) -> str:
+    import copy
+
+    import webapp
+    from fastapi import HTTPException
+    from modules.webapp_v2 import confirmar_previa_dados
+    sid = _exigir_sessao(args)
+    atual = _previa(sid)
+    if atual is None:
+        raise ErroFerramenta("Este cálculo ainda não tem prévia.")
+    if args.get("usuario_pediu") is not True:
+        raise ErroFerramenta("A confirmação é do usuário. Mostre a ele o que ficou em aberto na conferência e "
+                             "só chame esta ferramenta, com usuario_pediu=true, depois de ele pedir a confirmação.")
+    if (atual.get("meta") or {}).get("confirmada"):
+        return "Esta prévia já está confirmada. Para rodar o cálculo, pjecalc_executar (quando o usuário mandar)."
+    runner = webapp._automacao_runners.get(sid)
+    if runner is not None and not runner.done:
+        raise ErroFerramenta("Este cálculo está na fila ou em execução no PJE-Calc.")
+    try:
+        confirmar_previa_dados(sid, copy.deepcopy(atual))
+    except HTTPException as e:
+        d = e.detail if isinstance(e.detail, dict) else {"mensagem": str(e.detail)}
+        h = d.get("humanizado")
+        if isinstance(h, (dict, list)):
+            h = json.dumps(h, ensure_ascii=False, indent=1)
+        raise ErroFerramenta("A prévia NÃO foi confirmada: o sistema a recusou.\n\n"
+                             + str(h or d.get("mensagem") or d)
+                             + "\n\nCorrija com pjecalc_alterar_previa (com a aprovação do usuário) e tente de novo.")
+    logger.info("mcp: prévia %s confirmada pelo conector, a pedido do usuário", sid)
+    return ("Prévia confirmada a pedido do usuário. A automação ainda NÃO começou: quando ele mandar "
+            f"executar, chame pjecalc_executar. Tela do cálculo: {base}/instrucoes/v2/{sid}")
 
 
 def _t_executar(args: dict, base: str) -> str:
@@ -1074,8 +1119,8 @@ def _t_executar(args: dict, base: str) -> str:
         raise ErroFerramenta("Este cálculo ainda não tem prévia.")
     if not (previa.get("meta") or {}).get("confirmada"):
         raise ErroFerramenta(
-            "A prévia ainda não foi confirmada. O usuário precisa revisá-la e clicar em "
-            f"Confirmar no site: {base}/previa/v2/{sid}")
+            "A prévia ainda não foi confirmada. O usuário precisa revisá-la e confirmar — no site "
+            f"({base}/previa/v2/{sid}) ou pedindo a você (pjecalc_confirmar_previa).")
     import webapp
     r = webapp.iniciar_execucao_v2(sid, rerun=bool(args.get("reexecutar")))
     return f"{r['msg']}\nAcompanhe com pjecalc_status ou em {base}/instrucoes/v2/{sid}"
@@ -1175,6 +1220,7 @@ _EXEC = {
     "pjecalc_criar_previa": _t_criar_previa,
     "pjecalc_conferir_previa": _t_conferir_previa,
     "pjecalc_alterar_previa": _t_alterar_previa,
+    "pjecalc_confirmar_previa": _t_confirmar_previa,
     "pjecalc_executar": _t_executar,
     "pjecalc_status": _t_status,
     "pjecalc_resultado": _t_resultado,

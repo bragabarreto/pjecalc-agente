@@ -173,8 +173,9 @@ Autorização OAuth 2.1 com PKCE e registro dinâmico; a tela de autorização f
 atrás do login do site e o token é amarrado à conta (tabelas `mcp_clientes`,
 `mcp_tokens`; só o hash do token é guardado). Ferramentas entregues:
 `pjecalc_extrair_iniciar|estado|corrigir|confirmar`, `pjecalc_executar`,
-`pjecalc_status`, `pjecalc_resultado`, `pjecalc_meus_calculos`. O conector não
-confirma prévia — isso é sempre da pessoa, no site. Ainda não entregue: envio
+`pjecalc_status`, `pjecalc_resultado`, `pjecalc_meus_calculos`. A confirmação da
+prévia é sempre da pessoa: no site ou, a pedido expresso dela, pelo chat
+(`pjecalc_confirmar_previa`). Ainda não entregue: envio
 de arquivos (`pjecalc_enviar_arquivo`; hoje só texto da sentença), o modo A e
 a skill. Testes: `tests/test_webapp_mcp.py`.
 
@@ -218,7 +219,7 @@ As regras aprendidas são um tema à parte: `pjecalc_regras(tema="aprendizado",
 verbas_do_caso=...)` devolve o mesmo `_bloco_aprendizado` que a extração do
 app usa, selecionado pelas verbas do caso.
 
-**Como ficou (06/12/2026, ainda não publicado):** as quatro ferramentas estão
+**Como ficou (06/12/2026):** as quatro ferramentas estão
 em `modules/mcp_server.py`. `pjecalc_guia` devolve o índice de temas e o fluxo
 de duas etapas; `pjecalc_validar` nada grava; `pjecalc_criar_previa` valida de
 novo, grava a prévia com dono e a cópia original (para o aprendizado da
@@ -227,7 +228,7 @@ Sem custo de API para o app. Não testado com um assistente real.
 
 ### Envio de arquivos
 
-**Como ficou (06/12/2026, ainda não publicado):** o assistente não consegue
+**Como ficou (06/12/2026):** o assistente não consegue
 repassar um arquivo anexado ao chat. `pjecalc_enviar_arquivo` devolve um link
 pessoal (`/mcp/envio/<código>`, 30 minutos, sem login — o código aleatório é a
 credencial) em que o usuário escolhe a sentença e os documentos no navegador
@@ -240,7 +241,7 @@ A não há envio: a IA do usuário lê os anexos da própria conversa.
 
 ### Conferência de conformidade (prévia × sentença)
 
-**Como ficou (06/12/2026, ainda não publicado):** pedido do usuário — a IA do
+**Como ficou (06/12/2026):** pedido do usuário — a IA do
 usuário confere se a prévia é 100% fiel à condenação. `pjecalc_conferir_previa`
 é só leitura e devolve: o roteiro de conferência (achados classificados em
 divergência, falta, sobra e dúvida, com trecho da sentença e campo a corrigir),
@@ -252,7 +253,7 @@ tela da prévia ou, com a aprovação dele, pela IA (abaixo).
 
 ### Alteração da prévia pela IA do usuário
 
-**Como ficou (06/12/2026, ainda não publicado):** pedido do usuário — a prévia
+**Como ficou (06/12/2026):** pedido do usuário — a prévia
 é o que a automação segue, então a IA do usuário pode alterar qualquer dado
 dela. `pjecalc_alterar_previa(sessao, alteracoes, reabrir?)` recebe uma lista
 de `{caminho, valor}` (definir), caminho terminado em `[+]` (acrescentar a uma
@@ -263,9 +264,9 @@ lista) ou `{caminho, remover: true}`. Regras:
   mesmos do site); o erro volta em linguagem natural;
 - a resposta mostra antes → depois de cada campo e lista o que as regras do
   sistema ajustaram além do pedido;
-- **o conector continua sem confirmar**: a seção `meta` não é alterável, toda
-  alteração deixa a prévia como não confirmada, e `pjecalc_executar` só anda
-  depois de o usuário confirmar no site;
+- alterar não confirma: a seção `meta` não é alterável, toda alteração deixa
+  a prévia como não confirmada, e `pjecalc_executar` só anda depois da
+  confirmação (ver "Confirmação da prévia pelo chat");
 - prévia já confirmada só é alterada com `reabrir=true` (pedido expresso do
   usuário), e a confirmação é desfeita; cálculo na fila ou em execução não é
   alterável.
@@ -275,6 +276,27 @@ re-normalizavam a prévia sem o texto da sentença e desfaziam em silêncio
 decisões que dependem dele (medido no 0001484-16: FGTS do histórico COMISSÕES
 passava de true a false). O texto agora é guardado junto da prévia
 (`previa_v2/sentencas/<sessao>.txt`) e usado nos três momentos.
+
+### Confirmação da prévia pelo chat
+
+**Como ficou (06/12/2026):** pedido do usuário — a pessoa pode confirmar a
+prévia sem sair do chat (Claude, ChatGPT e outros). Substitui a decisão
+anterior de que o conector nunca confirma.
+
+- `pjecalc_confirmar_previa(sessao, usuario_pediu=true)` usa o MESMO caminho
+  do botão do site (`confirmar_previa_dados` em `modules/webapp_v2.py`:
+  normalizer com o texto da sentença, validação, registro no banco,
+  aprendizado da revisão);
+- só a pedido expresso do usuário: sem `usuario_pediu=true` a ferramenta
+  recusa; as instruções do conector mandam mostrar antes o que ficou em aberto
+  na conferência e proíbem confirmar por iniciativa própria;
+- não inicia a automação — `pjecalc_executar` continua sendo um passo à parte;
+- prévia recusada pela validação volta com o erro em linguagem natural e
+  segue não confirmada; cálculo na fila ou em execução não é confirmável.
+
+A garantia é de instrução e de parâmetro, não técnica: o servidor não tem como
+provar que a pessoa pediu. Quem autoriza o conector vê isso na tela de
+autorização.
 
 ### Skill
 

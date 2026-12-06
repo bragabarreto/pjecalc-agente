@@ -104,6 +104,13 @@ def _norm_fgts(fgts: dict[str, Any], *, parametros: dict | None = None) -> dict[
                 data_extrato = _date.today().strftime("%d/%m/%Y")
             fgts["saldos_a_deduzir"] = [{"data": data_extrato, "valor_brl": round(total, 2)}]
             fgts["deduzir_do_fgts"] = True
+    # Saldo lançado sem dedução só tem efeito quando a Base da Multa o usa
+    # ("Saldo e/ou Saque", "Devido (+) Saldo", "Devido (-) Saldo"). Fora disso
+    # o saldo seria inócuo: mantém-se o comportamento de sempre (deduzir).
+    if fgts.get("saldos_a_deduzir") and not fgts.get("deduzir_do_fgts") \
+            and "SALDO" not in str(fgts.get("incidencia") or "").upper() \
+            and "DEPOSITADO" not in str(fgts.get("incidencia") or "").upper():
+        fgts["deduzir_do_fgts"] = True
     return fgts
 
 
