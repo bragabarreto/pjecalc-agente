@@ -1234,6 +1234,9 @@ def _t_status(args: dict, base: str) -> str:
         ult = [m for m in runner.logs if not m.startswith("PROGRESS:")][-8:]
         if ult:
             linhas.append("Últimas linhas do registro:\n" + "\n".join(ult))
+    elif calc.get("pjc") and prog["estado"] in ("erro", "interrompido"):
+        linhas.append("A última execução não chegou ao fim e não gerou .PJC. O arquivo disponível "
+                      "em pjecalc_resultado é o de uma execução ANTERIOR. Reexecute só a pedido do usuário.")
     elif calc.get("pjc"):
         linhas.append("Concluído: o .PJC foi gerado. Use pjecalc_resultado.")
     elif runner is not None:
@@ -1270,6 +1273,9 @@ def _t_acompanhar(args: dict, base: str) -> str:
     if estado == "concluido":
         return ("Andamento: 100% — automação concluída. Diga isso ao usuário e chame "
                 "pjecalc_resultado para o link do .PJC e as pendências.")
+    if etapa.startswith("Interrompida pelo usuário"):
+        return (f"A automação foi interrompida pelo usuário em {pct}% ({etapa}); esta execução não "
+                "gerou .PJC. Diga isso ao usuário; reexecute só a pedido dele.")
     if estado in ("erro", "interrompido"):
         return (f"A automação PAROU em {pct}% ({etapa}) sem gerar o .PJC. Diga isso ao usuário "
                 "e chame pjecalc_resultado para ver o motivo.")
@@ -1294,6 +1300,14 @@ def _t_resultado(args: dict, base: str) -> str:
     partes = []
     if calc.get("pjc"):
         partes.append(f"Arquivo .PJC pronto. Download (exige estar logado no site): {base}/download/{sid}/pjc")
+        try:
+            from modules.progresso_automacao import progresso_da_sessao
+            _prog = progresso_da_sessao(sid)
+            if _prog["estado"] in ("erro", "interrompido"):
+                partes.append(f"Atenção: a última execução não chegou ao fim ({_prog['etapa']}). "
+                              "Este arquivo é o de uma execução ANTERIOR.")
+        except Exception:
+            pass
     else:
         partes.append("O .PJC ainda não foi gerado.")
         runner = webapp._automacao_runners.get(sid)

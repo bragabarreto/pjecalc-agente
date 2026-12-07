@@ -109,6 +109,16 @@ def linhas_da_ultima_execucao(caminho_log: Path) -> list[str]:
     return linhas
 
 
+_PARADA_USUARIO = "⏹ Automação interrompida"
+
+
+def _rotulo_parada(linhas: list, etapa: str, padrao: str) -> str:
+    """Parada pedida pelo usuário não é erro nem queda: diz-se quem parou."""
+    if any(str(m).startswith(_PARADA_USUARIO) for m in linhas[-5:]):
+        return f"Interrompida pelo usuário em: {etapa}"
+    return f"{padrao}: {etapa}"
+
+
 def progresso_da_sessao(sessao_id: str) -> dict:
     """Andamento de uma sessão: {"pct", "etapa", "estado"}.
 
@@ -129,11 +139,14 @@ def progresso_da_sessao(sessao_id: str) -> dict:
             return {**prog, "estado": "executando"}
         if prog["pct"] >= 100:
             return {**prog, "estado": "concluido"}
-        return {**prog, "etapa": f"Parou em: {prog['etapa']}", "estado": "erro"}
+        etapa = _rotulo_parada(runner.logs, prog["etapa"], "Parou em")
+        return {**prog, "etapa": etapa,
+                "estado": "interrompido" if etapa.startswith("Interrompida") else "erro"}
     linhas = linhas_da_ultima_execucao(Path(_STORE_DIR) / "logs" / f"{sessao_id}_automation.log")
     if not linhas:
         return {"pct": 0, "etapa": "Automação ainda não iniciada", "estado": "sem_execucao"}
     prog = calcular_progresso(linhas)
     if prog["pct"] >= 100:
         return {**prog, "estado": "concluido"}
-    return {**prog, "etapa": f"Interrompida em: {prog['etapa']}", "estado": "interrompido"}
+    return {**prog, "etapa": _rotulo_parada(linhas, prog["etapa"], "Interrompida em"),
+            "estado": "interrompido"}

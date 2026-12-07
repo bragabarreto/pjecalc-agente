@@ -138,3 +138,31 @@ def test_marcos_intermediarios_nao_deixam_o_andamento_parado():
     for linha, pct in passos:
         linhas.append(linha)
         assert calcular_progresso(linhas)["pct"] == pct, linha
+
+
+def test_parada_pelo_usuario_nao_e_dada_como_conclusao(amb_mcp, monkeypatch, tmp_path):
+    """Depois de um 'parar', a situação diz quem parou e que o .PJC é de antes."""
+    A, M, app, ia, t = amb_mcp
+    import modules.progresso_automacao as P
+    import modules.webapp_v2 as W2
+    sid = str(uuid.uuid4())
+    A.registrar_dono(sid, 0)
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / f"{sid}_automation.log").write_text(
+        "===== RUN x =====\nFase 1 — Dados do Processo\nFase 4 — Verbas Principais\n"
+        "⏹ Automação interrompida pelo usuário.\n[FIM DA EXECUÇÃO]\n", encoding="utf-8")
+    monkeypatch.setattr(W2, "_STORE_DIR", tmp_path)
+    falso = types.SimpleNamespace(_automacao_runners={}, posicao_na_fila=lambda s: None)
+    monkeypatch.setitem(sys.modules, "webapp", falso)
+    prog = P.progresso_da_sessao(sid)
+    assert prog["estado"] == "interrompido" and prog["etapa"].startswith("Interrompida pelo usuário em: ")
+    # runner ainda em memória: mesma leitura, não "erro"
+    falso._automacao_runners[sid] = types.SimpleNamespace(
+        done=True, logs=["Fase 4 — Verbas Principais", "⏹ Automação interrompida pelo usuário.", "[FIM DA EXECUÇÃO]"])
+    assert P.progresso_da_sessao(sid)["estado"] == "interrompido"
+    falso._automacao_runners.clear()
+    monkeypatch.setattr(M, "_calculo", lambda s: {"pjc": "/x/anterior.pjc"})
+    txt = _chamar(ia, t, "pjecalc_status", sessao=sid)[0]
+    assert "Interrompida pelo usuário" in txt and "ANTERIOR" in txt and "Concluído" not in txt
+    assert "interrompida pelo usuário" in _chamar(ia, t, "pjecalc_acompanhar", sessao=sid, ja_informado=0)[0]
+    assert "ANTERIOR" in _chamar(ia, t, "pjecalc_resultado", sessao=sid)[0]
