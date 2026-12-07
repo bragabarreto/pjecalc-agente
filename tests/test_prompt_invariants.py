@@ -255,3 +255,15 @@ def test_aviso_previo_periodo_fim_na_demissao():
     assert "NUNCA a data projetada" in PROMPT
     assert "projeta_aviso_indenizado=true" in PROMPT
 
+
+
+def test_fidelidade_ao_dispositivo_vale_para_qualquer_verba():
+    """Caso 0001125-66 (07/12/2026): SALDO DE SALÁRIO lançado sem alínea do
+    dispositivo, por ser típico da dispensa e frequente nos padrões aprendidos.
+    Toda verba precisa de alínea do dispositivo; modalidade e padrões não
+    acrescentam verba."""
+    assert "FIDELIDADE AO DISPOSITIVO" in PROMPT
+    assert "Verba que o dispositivo NÃO nomeia NÃO entra" in PROMPT
+    assert "nunca para ACRESCENTAR parcelas" in PROMPT
+    assert "fonte no dispositivo" in PROMPT
+    assert "são devidas (conforme deferimento)" not in PROMPT

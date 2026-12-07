@@ -123,6 +123,8 @@ def test_injecao_dispara_quando_padrao_reincide(db):
     assert "senten" in bloco.lower() and "prevalece" in bloco.lower()
     assert "invariantes" in bloco.lower()
     assert "2 cálculos" in bloco
+    # padrão ensina COMO parametrizar, nunca QUAIS verbas lançar (0001125-66)
+    assert "NUNCA inclua uma verba só porque ela aparece aqui" in bloco
 
 
 def test_injecao_respeita_limiar_customizado(db):

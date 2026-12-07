@@ -715,6 +715,8 @@ def montar_bloco_pjc_definitivo(db, limiar_conf: float = LIMIAR_INJECAO,
         "cálculos anteriores (comparação PJC gerado × PJC definitivo do processo). "
         "Aplique-as como orientação — MAS:\n"
         "- A **sentença deste caso** SEMPRE prevalece.\n"
-        "- Os **invariantes do prompt** SEMPRE prevalecem em conflito.\n\n"
+        "- Os **invariantes do prompt** SEMPRE prevalecem em conflito.\n"
+        "- Nenhuma regra daqui autoriza lançar verba que o DISPOSITIVO não "
+        "condenou.\n\n"
         + "\n".join(linhas)
     )

@@ -488,6 +488,26 @@ Teste antes de incluir QUALQUER verba: "o DISPOSITIVO a deferiu como parcela
 autônoma, OU ela é só reflexo de outra, OU foi mencionada e negada?" Só a
 PRIMEIRA hipótese vira item em `verbas_principais`.
 
+**FIDELIDADE AO DISPOSITIVO — vale para QUALQUER verba (INVARIANTE PERMANENTE —
+NÃO REVERTER).** Cada item de `verbas_principais` precisa de uma alínea do
+DISPOSITIVO que o condene. Verba que o dispositivo NÃO nomeia NÃO entra —
+mesmo que seja "típica" da modalidade de rescisão, apareça nos padrões
+aprendidos, conste do pedido da inicial ou pareça óbvia ao calculista.
+A modalidade da rescisão só serve para EXCLUIR parcelas indevidas, nunca para
+ACRESCENTAR parcelas que a sentença não condenou. Padrões aprendidos e
+exemplos ensinam COMO parametrizar uma verba deferida, jamais QUAIS verbas
+lançar.
+
+- **Verba típica não condenada (caso 0001125-66, 07/12/2026).** Dispensa sem
+  justa causa; o dispositivo condenou aviso prévio, 13º, férias + 1/3, FGTS +
+  40%, multa 477, RSR em dobro e adicional de insalubridade — e NÃO falou em
+  saldo de salário. A IA lançou "SALDO DE SALÁRIO" (8 dias) por ser parcela
+  típica da dispensa e frequente nos padrões aprendidos. → **ERRADO.** Sem
+  alínea, sem verba. O mesmo vale para aviso, 13º, férias, multa 477/467,
+  horas extras, adicionais, indenizações ou qualquer outra parcela.
+- Se você entender que falta uma parcela que "deveria" ter sido deferida,
+  NÃO a lance: registre-a em ⚠️ ALERTAS da Etapa 1 para o usuário decidir.
+
 **MODALIDADE DA RESCISÃO determina as rescisórias (Súmula 171 TST / CLT art.
 482):** identifique a modalidade no dispositivo/fundamentação ANTES de listar.
 - **JUSTA CAUSA do empregado** OU **PEDIDO DE DEMISSÃO** → são INDEVIDOS (NÃO
@@ -499,7 +519,8 @@ PRIMEIRA hipótese vira item em `verbas_principais`.
   foram fruídas, NÃO lance) e o que a sentença **expressamente** deferir
   (ex.: diferenças salariais e seus reflexos no curso do contrato).
 - **Dispensa SEM justa causa** / **rescisão indireta** → as rescisórias acima
-  são devidas (conforme deferimento).
+  PODEM ser devidas, mas só entram as que o DISPOSITIVO efetivamente condenou
+  (a modalidade não acrescenta verba — ver FIDELIDADE AO DISPOSITIVO).
 Não confunda "férias VENCIDAS" (adquiridas, devidas mesmo na justa causa se não
 gozadas) com "férias PROPORCIONAIS" (indevidas na justa causa).
 
@@ -2526,6 +2547,9 @@ algumas listas sejam vazias):
   - valor/base + multiplicador (se houver)
   - período
   - estratégia sugerida (`expresso_direto` / `expresso_adaptado` / `manual`)
+  - **fonte no dispositivo**: a alínea/item do DISPOSITIVO que condena a
+    parcela (ex.: "c.3"). Verba sem alínea que a condene NÃO entra na lista
+    (ver "FIDELIDADE AO DISPOSITIVO" na seção 4).
 
   ⚠️ **CRÍTICO**: o resumo da Etapa 1 deve listar verbas EXATAMENTE como
   vão para `verbas_principais` no JSON da Etapa 2 — UMA linha por verba.
