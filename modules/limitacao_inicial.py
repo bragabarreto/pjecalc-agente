@@ -34,7 +34,10 @@ def _chave(nome) -> str:
     return ch.replace("REPOUSO SEMANAL REMUNERADO E FERIADO", "REPOUSO SEMANAL REMUNERADO")
 
 
-_SUFIXOS_DESDOBRAMENTO = (" OJ 394", " REMUNERACAO VARIAVEL")
+# " E REPOUSO SEMANAL REMUNERADO": com o repouso na base (OJ 394) o PJE-Calc
+# renomeia o reflexo para "<reflexo> SOBRE <verba> E REPOUSO SEMANAL REMUNERADO
+# E FERIADO" — segue sendo o mesmo pedido.
+_SUFIXOS_DESDOBRAMENTO = (" OJ 394", " REMUNERACAO VARIAVEL", " E REPOUSO SEMANAL REMUNERADO")
 
 
 def _grupo(nome) -> str:
@@ -177,7 +180,8 @@ def aplicar_na_previa(previa: dict, resultado: dict) -> list[str]:
         if linha:
             f = linha["fator"]
             fc, vd = p.get("formula_calculado"), p.get("valor_devido")
-            if str(p.get("valor") or "").upper() == "CALCULADO" and isinstance(fc, dict):
+            # a prévia em memória pode trazer o enum do schema (model_dump), não a string
+            if str(getattr(p.get("valor"), "value", p.get("valor")) or "").upper() == "CALCULADO" and isinstance(fc, dict):
                 fc["multiplicador"] = round(_num(fc.get("multiplicador") or 1.0) * f, 8)
             elif isinstance(vd, dict) and vd.get("valor_informado_brl"):
                 vd["valor_informado_brl"] = round(_num(vd["valor_informado_brl"]) * f, 2)
@@ -194,7 +198,11 @@ def aplicar_na_previa(previa: dict, resultado: dict) -> list[str]:
             ov = r.get("parametros_override")
             if not isinstance(ov, dict):
                 ov = r["parametros_override"] = {}
-            base = _num(ov.get("multiplicador_limitado") or (linha.get("mult") or {}).get(_chave(nome_r)) or 1.0)
+            _mults = linha.get("mult") or {}
+            _ch_r = _chave(nome_r)
+            _m_pjc = _mults.get(_ch_r) or next(
+                (m for k, m in _mults.items() if k.startswith(_ch_r + " E ")), None)
+            base = _num(ov.get("multiplicador_limitado") or _m_pjc or 1.0)
             ov["multiplicador_limitado"] = round(base * linha["fator"], 8)
             ov["comentarios"] = _comentario(ov.get("comentarios"), linha)
             feitas.append(f"{nome_r}: fator {linha['fator']:.6f}")

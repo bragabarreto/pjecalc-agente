@@ -4408,7 +4408,7 @@ def test_inv137_ferias_salva_pelo_botao_certo():
     de férias — tem de ser setado antes do click."""
     src = PLAYWRIGHT_V2
     ini = src.find("def fase_ferias")
-    corpo = src[ini:ini + 32000]
+    corpo = src[ini:ini + 36000]
     i_save = corpo.find("#80-CV")
     assert i_save > 0, "REGRESSÃO #80-CV: save específico das Férias removido"
     bloco = corpo[i_save:i_save + 2000]

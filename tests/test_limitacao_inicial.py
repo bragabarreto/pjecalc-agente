@@ -120,3 +120,26 @@ def test_verba_dividida_pela_oj_394_responde_junta_pelo_pedido():
     lim.aplicar_na_previa(p, res)
     assert [v["parametros"]["formula_calculado"]["multiplicador"] for v in p["verbas_principais"]] == [1.125, 1.125]
     assert [v["reflexos"][0]["parametros_override"]["multiplicador_limitado"] for v in p["verbas_principais"]] == [0.8, 0.8]
+
+
+def test_reflexo_renomeado_pelo_repouso_na_base_e_o_mesmo_pedido():
+    from modules import limitacao_inicial as L
+    a = L._grupo("13º SALÁRIO SOBRE HORAS EXTRAS 50% - OJ 394 E REPOUSO SEMANAL REMUNERADO E FERIADO")
+    assert a == L._grupo("13º SALÁRIO SOBRE HORAS EXTRAS 50%")
+    assert L._grupo("REPOUSO SEMANAL REMUNERADO E FERIADO SOBRE HORAS EXTRAS 50% - OJ 394") \
+        == L._grupo("REPOUSO SEMANAL REMUNERADO SOBRE HORAS EXTRAS 50%")
+
+
+def test_fator_entra_no_multiplicador_com_valor_em_enum():
+    """A prévia em memória vem de model_dump(): `valor` é o enum, não a string."""
+    import enum
+    from modules import limitacao_inicial as L
+
+    class TipoValor(str, enum.Enum):
+        CALCULADO = "CALCULADO"
+
+    previa = {"verbas_principais": [{"nome_pjecalc": "HORAS EXTRAS 50%", "parametros": {
+        "valor": TipoValor.CALCULADO, "formula_calculado": {"multiplicador": 1.5}}}]}
+    res = {"linhas": [{"parcela": "HORAS EXTRAS 50%", "fator": 0.5, "apurado": 100.0, "inicial": 50.0, "mult": {}}]}
+    assert L.aplicar_na_previa(previa, res)
+    assert previa["verbas_principais"][0]["parametros"]["formula_calculado"]["multiplicador"] == 0.75

@@ -77,6 +77,16 @@ def _split_cnj(numero_processo: str) -> dict:
     }
 
 
+def _cnj_digito_esperado(cnj: dict) -> "str | None":
+    """Dígito verificador do número CNJ (Res. CNJ 65/2008, módulo 97 base 10).
+    None quando o número não é decomponível em dígitos."""
+    try:
+        base = cnj["numero"] + cnj["ano"] + cnj["justica"] + cnj["regiao"] + cnj["vara"]
+        return f"{98 - (int(base + '00') % 97):02d}"
+    except Exception:
+        return None
+
+
 # ─── Classe principal ──────────────────────────────────────────────────────
 
 
@@ -2146,6 +2156,19 @@ class PlaywrightAutomatorV2:
         self.log("Fase 1 — Dados do Processo")
         proc = self.previa.processo
         cnj = _split_cnj(proc.numero_processo)
+        # O PJE-Calc recusa o save com "Dígito não confere" e o cálculo nunca
+        # é gravado — todas as fases seguintes rodam no vazio. Parar aqui.
+        _dv = _cnj_digito_esperado(cnj)
+        if _dv is not None and _dv != cnj["digito"]:
+            self.log(
+                f"🛑 Número do processo {proc.numero_processo} com dígito verificador "
+                f"inválido (o correto seria {_dv}) — o PJE-Calc recusa o cálculo. "
+                f"Corrija o número na prévia e execute de novo."
+            )
+            raise RuntimeError(
+                f"Número do processo com dígito verificador inválido: "
+                f"{proc.numero_processo} (esperado {_dv})"
+            )
         self._preencher("numero", cnj["numero"])
         self._preencher("digito", cnj["digito"])
         self._preencher("ano", cnj["ano"])
@@ -13815,6 +13838,52 @@ class PlaywrightAutomatorV2:
                         self._aguardar_ajax(2000)
                         break
 
+            # GOZADAS sem gozo declarado: ao trocar a situação o PJE-Calc sugere
+            # o gozo padrão (fim do concessivo − prazo). Quando o concessivo
+            # ainda corre na dispensa, essa sugestão cai DEPOIS da demissão e o
+            # save da aba INTEIRA é recusado ("O período deve estar contido
+            # entre a Data Inicial do Período Aquisitivo e a Data de Demissão").
+            # A linha fica sem gozo (é o que o PJC mostra no #80-DS) e a
+            # ocorrência cai no desligamento.
+            _dem_txt = getattr(self.previa.parametros_calculo, "data_demissao", None)
+            if (_sit_alvo in ("GOZADAS", "PARCIAL_GOZADAS", "GOZADAS_PARCIALMENTE") and _dem_txt
+                    and not any(g and g.data_inicio for g in (p.gozo_1, p.gozo_2, p.gozo_3))):
+                for rp in row_prefix_candidates:
+                    try:
+                        _limpos = self._page.evaluate(
+                            """([rp, dem]) => {
+                                const dt = (t) => { const m = /^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/.exec((t || '').trim());
+                                                    return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
+                                const lim = dt(dem); let n = 0;
+                                if (!lim) return 0;
+                                for (const j of [1, 2, 3]) {
+                                    const campos = [];
+                                    for (const suf of ['dataInicialDoPeriodoDeGozo' + j, 'dataFinalDoPeriodoDeGozo' + j])
+                                        for (const el of document.querySelectorAll(
+                                                `input[id$='${rp}${suf}'], input[id$='${rp}${suf}InputDate']`))
+                                            campos.push(el);
+                                    if (!campos.some(el => { const d = dt(el.value); return d && d > lim; })) continue;
+                                    for (const el of campos) if (el.value) {
+                                        el.value = '';
+                                        el.dispatchEvent(new Event('input', {bubbles: true}));
+                                        el.dispatchEvent(new Event('change', {bubbles: true}));
+                                        n++;
+                                    }
+                                }
+                                return n;
+                            }""",
+                            [rp, _dem_txt],
+                        )
+                    except Exception:
+                        _limpos = 0
+                    if _limpos:
+                        self.log(
+                            f"    ✓ gozo sugerido após a demissão limpo no período {i+1} "
+                            f"({_limpos} campo(s)) — GOZADAS sem gozo declarado"
+                        )
+                        self._aguardar_ajax(2000)
+                        break
+
             # Gozos (até 3)
             for j, gozo in enumerate([p.gozo_1, p.gozo_2, p.gozo_3], start=1):
                 if not (gozo and gozo.data_inicio):
@@ -17503,7 +17572,15 @@ class PlaywrightAutomatorV2:
             if m_at and m_at.group(1) == "false":
                 continue
             refl_ativos_raw.append(nm)
-        refl_ativos = [(nm, self._tokens_fidelidade(nm)) for nm in refl_ativos_raw]
+        # OJ 394: com o repouso na base, o PJE-Calc renomeia o reflexo para
+        # "<reflexo> SOBRE <verba> E REPOUSO SEMANAL REMUNERADO E FERIADO". O
+        # sufixo é a BASE somada, não outro reflexo — sem tirá-lo, o 13º/férias/
+        # aviso casavam o reflexo de repouso (falso "faltante" + "×3").
+        _suf_base = _re.compile(
+            r"(?<=\S)\s+E\s+REPOUSO\s+SEMANAL\s+REMUNERADO(\s+E\s+FERIADO)?\s*$", _re.I)
+        refl_ativos = [(nm, self._tokens_fidelidade(
+                            _suf_base.sub("", nm) if _re.search(r"\sSOBRE\s.+\sE\s+REPOUSO", nm, _re.I) else nm))
+                       for nm in refl_ativos_raw]
 
         def _match_tokens(cand_tokens: frozenset, universo) -> bool:
             if not cand_tokens:
