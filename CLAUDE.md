@@ -2435,6 +2435,7 @@ para impedir a recorrência de um problema concreto:
 | **Histórico salarial CALCULADO: schema = `{quantidade_pct, base_referencia}`** | IA confundia com schema de verba (`base_calculo.tipo`) |
 | **Etapa 1 do resumo consolida verbas recorrentes** | IA listava períodos como itens separados no resumo, induzindo JSON errado |
 | **`prescricao_quinquenal=true` SÓ se contrato ≥5 anos** | JSF rejeitava save da Fase 2 — cálculo nunca commitava no DB — cascata de falhas em todas as fases pós Fase 2 (Scarlette 22/05/2026) |
+| **Fidelidade ao dispositivo: toda verba precisa de alínea do DISPOSITIVO** (modalidade e padrões aprendidos nunca acrescentam verba; Etapa 1 cita a alínea de cada verba) | SALDO DE SALÁRIO lançado sem condenação por ser típico da dispensa e frequente nos padrões aprendidos (0001125-66, 07/12/2026) |
 
 ### Validação automática
 

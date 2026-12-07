@@ -382,6 +382,9 @@ def montar_bloco_aprendizado(
         "- Os **invariantes e regras do prompt acima** SEMPRE prevalecem em caso "
         "de conflito.\n"
         "- Aplique o padrão APENAS quando a verba correspondente aparecer nesta "
-        "sentença e o caso for compatível; ignore os demais.\n\n"
+        "sentença e o caso for compatível; ignore os demais.\n"
+        "- Estes padrões ensinam COMO parametrizar uma verba já condenada; NUNCA "
+        "inclua uma verba só porque ela aparece aqui. Verba sem alínea do "
+        "DISPOSITIVO que a condene NÃO é lançada.\n\n"
         + "\n".join(linhas)
     )
