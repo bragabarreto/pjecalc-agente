@@ -3037,6 +3037,40 @@ async def download_pjc(sessao_id: str, db: Session = Depends(get_db)):
     )
 
 
+def relatorio_pdf_da_sessao(calculo) -> Path | None:
+    """Relatório do Cálculo (PDF) gravado pela automação ao lado do .PJC
+    (mesmo nome, extensão .pdf). None quando não houver."""
+    if not calculo or not calculo.arquivo_pjc:
+        return None
+    pdf = Path(calculo.arquivo_pjc).with_suffix(".pdf")
+    try:
+        if pdf.exists() and pdf.read_bytes()[:4] == b"%PDF":
+            return pdf
+    except OSError:
+        return None
+    return None
+
+
+@app.get("/download/{sessao_id}/relatorio")
+async def download_relatorio_pdf(sessao_id: str, db: Session = Depends(get_db)):
+    """Relatório do Cálculo em PDF (PJE-Calc > Operações > Imprimir), gerado
+    pela automação logo após liquidar e exportar o .PJC."""
+    calculo = RepositorioCalculo(db).buscar_sessao(sessao_id)
+    if not calculo:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada")
+    pdf = relatorio_pdf_da_sessao(calculo)
+    if not pdf:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "Relatório em PDF não disponível para este cálculo. Ele é gerado "
+                "pela automação depois da liquidação; reexecute a automação ou "
+                "imprima no PJE-Calc (Operações > Imprimir)."
+            ),
+        )
+    return FileResponse(path=str(pdf), filename=pdf.name, media_type="application/pdf")
+
+
 @app.get("/download/{sessao_id}/launcher")
 async def download_launcher(
     request: Request,

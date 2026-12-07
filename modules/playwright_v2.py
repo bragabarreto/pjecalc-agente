@@ -146,6 +146,9 @@ class PlaywrightAutomatorV2:
         self._calculo_url_base: str | None = None
         self._calculo_conversation_id: str | None = None
         self._pjc_path: str | None = None
+        # Relatório do Cálculo (Operações > Imprimir, PDF) gerado após a
+        # liquidação e salvo ao lado do .PJC (mesmo nome, extensão .pdf).
+        self._relatorio_pdf_path: str | None = None
         self._calculo_numero: str | None = None  # ID do cálculo extraído do DOM
         # Proteção do Regerar Sobrescrever (fix THAÍS 10/06/2026): True após a
         # primeira edição de ocorrências (valorDevido) — Regerar global passa
@@ -16972,7 +16975,150 @@ class PlaywrightAutomatorV2:
         except Exception as _e:
             self.log(f"  ⚠ #80-CG guarda de escopo deferido falhou: {str(_e)[:150]}")
 
+        # Relatório do Cálculo em PDF (Operações > Imprimir). Roda DEPOIS do
+        # .PJC gravado: falha aqui nunca derruba o PJC, mas é sempre logada.
+        try:
+            self._gerar_relatorio_pdf(dest.with_suffix(".pdf"))
+        except Exception as _e:
+            self.log(f"  🛑 Relatório PDF não gerado: {str(_e)[:200]} — "
+                     "o .PJC está pronto; o relatório pode ser impresso no PJE-Calc "
+                     "(Operações > Imprimir).")
+
         return self._pjc_path
+
+    # ─── Relatório do Cálculo (PDF) ────────────────────────────────────────
+
+    def _abrir_pagina_relatorio(self) -> bool:
+        """Abre Operações > Imprimir (relatorio-calculo.jsf) por CLIQUE no menu.
+
+        A URL direta não invoca o bean Seam (mesma regra do Exportar). A página
+        só conta como aberta com o radio `formatoSaida` E o botão
+        `imprimirConsolidado` no DOM (relatorio-calculo.xhtml).
+        """
+        self._aguardar_servidor_ocioso(contexto="relatório PDF")
+        clicou = self._page.evaluate(
+            """() => {
+                const li = document.getElementById('li_operacoes_imprimir');
+                if (li) { const a = li.querySelector('a'); if (a) { a.click(); return 'li_operacoes_imprimir'; } }
+                for (const a of document.querySelectorAll('li[id^=li_operacoes] a')) {
+                    const t = (a.textContent || '').replace(/\\s+/g, ' ').trim();
+                    if (t === 'Imprimir') { a.click(); return 'texto:' + a.closest('li').id; }
+                }
+                return null;
+            }"""
+        )
+        if not clicou:
+            _ids = self._page.evaluate(
+                "() => [...document.querySelectorAll('li[id^=li_]')].map(li => li.id)"
+            )
+            self.log(f"  ⚠ Relatório: item Imprimir não está no menu — itens={_ids[:20]}")
+            return False
+        try:
+            self._page.wait_for_selector(
+                "[id$='imprimirConsolidado']", state="attached", timeout=30000
+            )
+            self._page.wait_for_selector(
+                "input[name$='formatoSaida']", state="attached", timeout=10000
+            )
+        except Exception:
+            self.log(f"  ⚠ Relatório: página não carregou após o clique ({clicou}) "
+                     f"— URL {self._page.url[-70:]}")
+            return False
+        self.log(f"  ✓ Página Relatório do Cálculo aberta ({clicou})")
+        return True
+
+    def _capturar_pdf_relatorio(self) -> bytes | None:
+        """Marca PDF + todos os relatórios habilitados e clica Imprimir.
+
+        Como no Exportar, o re-render A4J do botão traz um <script> que
+        dispara `jsfcljs(linkDownloadConsolidado)` na hora: o download só é
+        capturado com o listener registrado ANTES do clique.
+        """
+        marcados = self._page.evaluate(
+            """() => {
+                const pdf = [...document.querySelectorAll("input[type=radio][name$='formatoSaida']")]
+                    .find(r => r.value === 'PDF');
+                if (!pdf) return {pdf: false, n: 0};
+                pdf.checked = true;
+                let n = 0;
+                for (const cb of document.querySelectorAll("input[type=checkbox][name$='tipoDeRelatorio']")) {
+                    if (!cb.disabled) { cb.checked = true; n++; }
+                }
+                return {pdf: pdf.checked, n};
+            }"""
+        )
+        if not marcados.get("pdf"):
+            raise RuntimeError("opção PDF não encontrada em 'Formato de Saída'")
+        if not marcados.get("n"):
+            raise RuntimeError("nenhum relatório habilitado em 'Selecione para imprimir'")
+        self.log(f"  → Relatório: formato PDF, {marcados['n']} seção(ões) marcada(s)")
+
+        import pathlib as _pl
+        btn = self._page.locator("[id$='imprimirConsolidado']").first
+        try:
+            with self._page.expect_download(timeout=180000) as _dl_info:
+                btn.click(force=True)
+            _p = _dl_info.value.path()
+            if _p:
+                return _pl.Path(_p).read_bytes()
+        except Exception as e:
+            self.log(f"  ⚠ Relatório: download não veio do clique ({str(e)[:120]}) — tentando o link")
+        # Fallback: o link de download já renderizado (s:span downloadConsolidadoDisponivel)
+        if self._page.locator("[id$='linkDownloadConsolidado']").count() > 0:
+            with self._page.expect_download(timeout=120000) as _dl_info:
+                self._page.evaluate(
+                    """() => {
+                        const f = document.getElementById('formulario');
+                        jsfcljs(f, {'formulario:linkDownloadConsolidado':'formulario:linkDownloadConsolidado'}, '');
+                    }"""
+                )
+            _p = _dl_info.value.path()
+            if _p:
+                return _pl.Path(_p).read_bytes()
+        msgs = self._page.evaluate(
+            """() => [...document.querySelectorAll('.rich-messages, .rf-msgs, span[class*=error]')]
+                .map(e => e.textContent.trim().slice(0, 120)).filter(Boolean).slice(0, 3)"""
+        )
+        raise RuntimeError(f"PJE-Calc não devolveu o arquivo do relatório (mensagens: {msgs})")
+
+    def _gerar_relatorio_pdf(self, dest: Path) -> str:
+        """Gera o Relatório do Cálculo em PDF (manual §22.2) e grava em `dest`.
+
+        Até 3 tentativas; a partir da 2ª reabre o cálculo pelos Recentes
+        (conversa nova). Só aceita bytes que começam com `%PDF`.
+        """
+        self.log("Fase 15 — Relatório do Cálculo (PDF)")
+        ultimo_erro = "página Imprimir não abriu"
+        for tentativa in range(1, 4):
+            if tentativa > 1:
+                self.log(f"  ↻ Relatório PDF: tentativa {tentativa}/3 com o cálculo reaberto")
+                self._aguardar_servidor_ocioso(contexto="relatório PDF reabertura")
+                if not self._reabrir_calculo_via_recentes():
+                    ultimo_erro = "não reabriu o cálculo pelos Recentes"
+                    continue
+                self._aguardar_ajax(8000)
+            if not self._abrir_pagina_relatorio():
+                continue
+            try:
+                pdf = self._capturar_pdf_relatorio()
+            except Exception as e:
+                ultimo_erro = str(e)[:200]
+                self.log(f"  ⚠ Relatório PDF: {ultimo_erro}")
+                continue
+            if not pdf or pdf[:4] != b"%PDF":
+                ultimo_erro = (f"arquivo devolvido não é PDF "
+                               f"({len(pdf) if pdf else 0} bytes, início {pdf[:8] if pdf else b''!r})")
+                self.log(f"  ⚠ Relatório PDF: {ultimo_erro}")
+                continue
+            dest.write_bytes(pdf)
+            self._relatorio_pdf_path = str(dest)
+            self.log(f"RELATORIO_PDF_GERADO:{dest}")
+            self.log(f"✓ Relatório do Cálculo em PDF: {dest.name} ({len(pdf)} bytes)")
+            return str(dest)
+        raise RuntimeError(f"após 3 tentativas: {ultimo_erro}")
+
+    def get_relatorio_pdf_path(self) -> str | None:
+        return self._relatorio_pdf_path
 
     def _verificar_escopo_deferido_pjc(self, pjc_bytes: bytes) -> dict:
         """#80-CG — GUARDA DE ESCOPO DEFERIDO (13º / Férias). READ-ONLY.

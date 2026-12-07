@@ -1301,6 +1301,16 @@ def _t_resultado(args: dict, base: str) -> str:
     if calc.get("pjc"):
         partes.append(f"Arquivo .PJC pronto. Download (exige estar logado no site): {base}/download/{sid}/pjc")
         try:
+            from pathlib import Path as _P
+            _pdf = _P(calc["pjc"]).with_suffix(".pdf")
+            if _pdf.exists():
+                partes.append(f"Relatório do cálculo em PDF: {base}/download/{sid}/relatorio")
+            else:
+                partes.append("Relatório em PDF: não gerado nesta execução "
+                              "(pode ser impresso no PJE-Calc em Operações > Imprimir).")
+        except Exception:
+            pass
+        try:
             from modules.progresso_automacao import progresso_da_sessao
             _prog = progresso_da_sessao(sid)
             if _prog["estado"] in ("erro", "interrompido"):
