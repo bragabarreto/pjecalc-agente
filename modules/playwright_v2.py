@@ -17567,7 +17567,25 @@ class PlaywrightAutomatorV2:
         # 37 estavam false, MASCARANDO a perda total dos reflexos. Sem <ativo>
         # no bloco (fixtures/versões antigas), mantém a heurística do nome.
         refl_ativos_raw = []
-        for bloco in _re.findall(r"<Reflexo>(.*?)</Reflexo>", xml, _re.S):
+        # Com o repouso na BASE de outro reflexo (OJ 394), o XStream serializa
+        # a definição do reflexo de repouso ANINHADA dentro do reflexo que o
+        # usa; o corte por regex fechava o bloco no </Reflexo> interno e o
+        # repouso sumia (falso "faltante"). Ler a árvore; regex só se falhar.
+        _blocos_regex = True
+        try:
+            import xml.etree.ElementTree as _ET
+            _raiz = _ET.fromstring(z.read(z.namelist()[0]))
+            for _el in _raiz.iter("Reflexo"):
+                _nm = (_el.findtext("nome") or "").strip()
+                if not _nm or " SOBRE " not in self._norm_desc_fidelidade(_nm):
+                    continue
+                if (_el.findtext("ativo") or "").strip() == "false":
+                    continue
+                refl_ativos_raw.append(_nm)
+            _blocos_regex = False
+        except Exception:
+            refl_ativos_raw = []
+        for bloco in (_re.findall(r"<Reflexo>(.*?)</Reflexo>", xml, _re.S) if _blocos_regex else []):
             m = _re.search(r"<nome>(.*?)</nome>", bloco, _re.S)
             nm = (m.group(1).strip() if m and m.group(1) else "")
             if not nm or " SOBRE " not in self._norm_desc_fidelidade(nm):

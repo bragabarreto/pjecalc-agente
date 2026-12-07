@@ -484,8 +484,18 @@ playwright_pjecalc.py (Automação)
 ## OJ 394 e limitação aos valores da inicial — só quando a SENTENÇA manda (06/12/2026)
 
 > **Regras do usuário (06/12/2026).** Nenhuma das duas é aplicada por omissão.
-> ⚠️ Implementadas e testadas (pytest); **ainda sem execução completa no
-> PJE-Calc** — validar com um caso real antes de confiar.
+> Validadas no PJE-Calc em 06–07/12/2026 com caso FICTÍCIO (0000123-38, PJC
+> 004956): duas verbas de HE, repouso na base de 13º/férias/aviso só da
+> "- OJ 394", redução lançada na reexecução e todas as parcelas ≤ inicial.
+> Lições: (a) com o repouso na base o PJE-Calc RENOMEIA o reflexo ("<reflexo>
+> SOBRE <verba> E REPOUSO SEMANAL REMUNERADO E FERIADO") e o XStream aninha o
+> reflexo de repouso dentro dele — limitação e fidelidade tratam os dois;
+> (b) o override de reflexo só procura na linha da verba DONA (duas verbas do
+> mesmo alvo: o repouso entrou na base dos reflexos anteriores a 20/03/2023);
+> (c) a passada extra do Expresso repete em erro transitório — no Manual a 2ª
+> verba nasce sem reflexos; (d) a prévia em memória vem de `model_dump()`
+> (`valor` é enum); (e) a limitação só REDUZ: se uma execução intermediária
+> apurar a maior, o fator fica aquém do pedido (8.636 × 9.000 no teste).
 >
 > **OJ 394 SDI-1 (redação de 2023)** — gatilho: referência à OJ, ao precedente
 > (**IRR 9 do TST** — IncJulgRREmbRep 10169-57.2013.5.05.0024, que superou a
