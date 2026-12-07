@@ -1068,6 +1068,25 @@ def ja_houve_execucao_v2(sessao_id: str) -> bool:
         return False
 
 
+class AutomacaoInterrompida(BaseException):
+    """Parada pedida pelo usuário. Herda de BaseException de propósito: os
+    `except Exception` do bot (retries, recoveries) não a engolem."""
+
+
+# sessao_id → evento de parada da execução em curso
+_PARADAS: dict = {}
+
+
+def solicitar_parada(sessao_id: str) -> bool:
+    """Pede a parada da execução v2 em curso. O bot encerra (e fecha o
+    navegador) na próxima linha de log. Devolve False se não há execução."""
+    ev = _PARADAS.get(sessao_id)
+    if ev is None:
+        return False
+    ev.set()
+    return True
+
+
 def executar_v2_como_generator(sessao_id: str):
     """Generator que roda a automação v2 e yields cada linha de log.
 
@@ -1136,11 +1155,21 @@ def executar_v2_como_generator(sessao_id: str):
     SENTINEL = object()
     pjc_path_holder: dict = {}
 
+    # "Parar" (07/12/2026): fechar o generator não alcança a thread do bot —
+    # ela seguia viva e mexia no mesmo cálculo junto com a reexecução. O bot
+    # é interrompido de dentro, na própria thread, pela função de log.
+    parar = threading.Event()
+    _PARADAS[sessao_id] = parar
+
     def log_fn(msg: str) -> None:
+        if parar.is_set():
+            raise AutomacaoInterrompida()
         log_q.put(msg)
 
     def _executar_bot() -> None:
         try:
+            if parar.is_set():
+                raise AutomacaoInterrompida()
             with PlaywrightAutomatorV2(previa, log_fn=log_fn, sessao_id=sessao_id) as bot:
                 pjc = bot.run()
                 pjc_path_holder["pjc"] = pjc
@@ -1184,6 +1213,8 @@ def executar_v2_como_generator(sessao_id: str):
                         )
                 except Exception as _e_fid:
                     log_q.put(f"  ⚠ #80-CB persistência da fidelidade: {_e_fid}")
+        except AutomacaoInterrompida:
+            log_q.put("⏹ Automação interrompida pelo usuário.")
         except Exception as e:
             log_q.put(f"ERRO na automação v2: {e}")
             log_q.put(traceback.format_exc())
@@ -1240,6 +1271,10 @@ def executar_v2_como_generator(sessao_id: str):
         _persist("[FIM DA EXECUÇÃO]")
         yield "[FIM DA EXECUÇÃO]"
     finally:
+        # generator abandonado antes do fim: o bot não pode seguir sozinho
+        parar.set()
+        if _PARADAS.get(sessao_id) is parar:
+            _PARADAS.pop(sessao_id, None)
         if _log_file is not None:
             try:
                 _log_file.close()

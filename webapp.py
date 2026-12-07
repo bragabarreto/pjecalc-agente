@@ -305,6 +305,17 @@ class _AutomacaoRunner:
         if self.done:
             return
         logger.info(f"Runner stop solicitado [{self._sessao_id}]")
+        # Execução v2: o bot roda em thread própria, que `gen.close()` não
+        # alcança (e que, chamado daqui, falha com "generator already
+        # executing"). Pede-se a parada ao próprio bot e espera-se ele sair.
+        try:
+            from modules.webapp_v2 import solicitar_parada
+            if solicitar_parada(self._sessao_id) and self._thread is not None:
+                self._thread.join(timeout=90)
+                if self.done:
+                    return
+        except Exception as _exc:
+            logger.warning(f"Runner stop v2 falhou [{self._sessao_id}]: {_exc}")
         if self._gen:
             try:
                 self._gen.close()  # dispara GeneratorExit → fecha browser
@@ -4678,7 +4689,8 @@ async def parar_automacao(sessao_id: str):
         return JSONResponse({"ok": False, "msg": "Nenhuma automação ativa para esta sessão."})
     if runner.done:
         return JSONResponse({"ok": True, "msg": "Automação já finalizada."})
-    runner.stop()
+    from starlette.concurrency import run_in_threadpool
+    await run_in_threadpool(runner.stop)
     return JSONResponse({"ok": True, "msg": "Automação interrompida."})
 
 
