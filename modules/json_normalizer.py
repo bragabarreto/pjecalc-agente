@@ -2757,6 +2757,23 @@ def _norm_ferias_situacao_coerente_com_contrato(
             pa["periodo_concessivo_fim"] = _fer_mais_anos(fim_1ano, 1).strftime("%d/%m/%Y")
         if proporcional:
             continue
+        # (a2) GOZADAS sem gozo declarado num PA cujo concessivo ainda corre
+        # na dispensa: o PJE-Calc não salva a aba (o gozo é obrigatório e o
+        # sugerido cai depois da demissão — "O período deve estar contido
+        # entre a Data Inicial do Período Aquisitivo e a Data de Demissão"), e
+        # a aba INTEIRA fica com a sugestão default. A sugestão do próprio
+        # PJE-Calc para esse PA é INDENIZADAS (manual §7). `deferido` intocado.
+        _conc_fim_a2 = _fer_parse(pa.get("periodo_concessivo_fim")) or _fer_mais_anos(fim_1ano, 1)
+        _tem_gozo = any(isinstance(pa.get(k), dict) and pa[k].get("data_inicio")
+                        for k in ("gozo_1", "gozo_2", "gozo_3"))
+        if (str(pa.get("situacao") or "").upper() == "GOZADAS" and not _tem_gozo
+                and _conc_fim_a2 > dem_d):
+            _log.warning(
+                "Normalizer: PA %s GOZADAS sem gozo declarado e concessivo até %s (após a "
+                "dispensa) — situação ajustada para INDENIZADAS (o PJE-Calc recusa a aba)",
+                pa.get("periodo_aquisitivo_inicio"), _conc_fim_a2.strftime("%d/%m/%Y"))
+            pa["situacao"] = "INDENIZADAS"
+            continue
         # (b) INDENIZADAS num PA cujo concessivo terminou antes da dispensa
         if str(pa.get("situacao") or "").upper() != "INDENIZADAS":
             continue

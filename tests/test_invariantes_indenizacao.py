@@ -4408,7 +4408,7 @@ def test_inv137_ferias_salva_pelo_botao_certo():
     de férias — tem de ser setado antes do click."""
     src = PLAYWRIGHT_V2
     ini = src.find("def fase_ferias")
-    corpo = src[ini:ini + 36000]
+    corpo = src[ini:ini + 32000]
     i_save = corpo.find("#80-CV")
     assert i_save > 0, "REGRESSÃO #80-CV: save específico das Férias removido"
     bloco = corpo[i_save:i_save + 2000]
@@ -4808,7 +4808,7 @@ def test_inv145_situacao_nao_gozada_limpa_o_gozo():
     na prévia era descartado em silêncio."""
     src = PLAYWRIGHT_V2
     ini = src.find("def fase_ferias")
-    corpo = src[ini:ini + 36000]
+    corpo = src[ini:ini + 32000]
     assert "#80-DG" in corpo, (
         "REGRESSÃO #80-DG: limpeza do gozo em período não-gozado removida")
     assert "dataInicialDoPeriodoDeGozo" in corpo, (
@@ -4874,7 +4874,7 @@ def test_inv147_pagina_de_ferias_confirmada_antes_de_preencher():
     F+R + retry ×3 → pendência explícita (nunca silencioso)."""
     src = PLAYWRIGHT_V2
     ini = src.find("def fase_ferias")
-    corpo = src[ini:ini + 36000]
+    corpo = src[ini:ini + 32000]
     assert "#80-DI" in corpo, (
         "REGRESSÃO #80-DI: confirmação da página de Férias removida")
     assert "prazoFeriasProporcionais" in corpo and "regerarFeriasColetivas" in corpo, (

@@ -26,3 +26,22 @@ def test_esquema_aceita_demissao_ausente_e_prompt_ensina():
     assert not campo.is_required()
     from modules.extraction_v2 import SYSTEM_PROMPT_V2
     assert "CONTRATO EM CURSO" in SYSTEM_PROMPT_V2 and "NUNCA invente uma data de dispensa" in SYSTEM_PROMPT_V2
+
+
+def test_gozadas_sem_gozo_com_concessivo_apos_a_dispensa_vira_indenizadas():
+    """O PJE-Calc recusa a aba Férias inteira (gozo obrigatório; o sugerido cai
+    depois da demissão). Caso fictício 0000123-38, 06/12/2026."""
+    from modules.json_normalizer import _norm_ferias_situacao_coerente_com_contrato
+    d = {"parametros_calculo": {"data_admissao": "01/03/2021", "data_demissao": "30/06/2024"},
+         "ferias": {"periodos": [
+             {"periodo_aquisitivo_inicio": "01/03/2022", "periodo_aquisitivo_fim": "28/02/2023",
+              "periodo_concessivo_fim": "29/02/2024", "situacao": "GOZADAS", "deferido": False},
+             {"periodo_aquisitivo_inicio": "01/03/2023", "periodo_aquisitivo_fim": "29/02/2024",
+              "periodo_concessivo_fim": "28/02/2025", "situacao": "GOZADAS", "deferido": False},
+             {"periodo_aquisitivo_inicio": "01/03/2023", "periodo_aquisitivo_fim": "29/02/2024",
+              "periodo_concessivo_fim": "28/02/2025", "situacao": "GOZADAS", "deferido": False,
+              "gozo_1": {"data_inicio": "01/04/2024", "data_fim": "30/04/2024"}}]}}
+    _norm_ferias_situacao_coerente_com_contrato(d)
+    sit = [p["situacao"] for p in d["ferias"]["periodos"]]
+    assert sit == ["GOZADAS", "INDENIZADAS", "GOZADAS"]
+    assert d["ferias"]["periodos"][1]["deferido"] is False

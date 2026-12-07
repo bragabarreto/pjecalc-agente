@@ -3597,11 +3597,19 @@ class PlaywrightAutomatorV2:
             _restantes_by12 = []
             for v in _falhadas:
                 _criou = False
-                try:
-                    if getattr(v, "expresso_alvo", None):
-                        _criou = self._lancar_expresso_passada_extra(v)
-                except Exception as _e:
-                    self.log(f"  ⚠ #80-BY-12 passada extra '{v.nome_pjecalc}': {str(_e)[:100]}")
+                # Erro transitório (página trocando sob o evaluate) não pode
+                # mandar a verba para o Manual: sem Expresso ela nasce SEM os
+                # checkboxes de reflexo (caso fictício 0000123-38: os 4
+                # reflexos da "- OJ 394" sumiram do PJC).
+                for _t12 in range(1, 4):
+                    try:
+                        if getattr(v, "expresso_alvo", None):
+                            _criou = self._lancar_expresso_passada_extra(v)
+                        break
+                    except Exception as _e:
+                        self.log(f"  ⚠ #80-BY-12 passada extra '{v.nome_pjecalc}' "
+                                 f"(tentativa {_t12}/3): {str(_e)[:100]}")
+                        self._page.wait_for_timeout(3000)
                 if not _criou:
                     _restantes_by12.append(v)
             self._verbas_expresso_falhadas = _restantes_by12
@@ -10925,17 +10933,38 @@ class PlaywrightAutomatorV2:
             # expandir o "Exibir" da linha DONA do reflexo (mesma técnica do
             # #80-DX em _ajustar_periodo_reflexo: a linha é a do próprio link)
             self._page.evaluate(
-                """(alvos) => {
+                """([alvos, principal]) => {
                     // #80-ED run 2: o alvo da prévia vem sem acento/ordinal
                     // ("13 SALARIO SOBRE…") e o rótulo do PJE-Calc tem
                     // "13º SALÁRIO…" — includes() cru nunca casava. Normalizar
                     // NFD sem diacríticos, º/ª removidos, espaços colapsados.
                     const norm = s => (s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'')
-                        .replace(/[ºª°]/g,'').toUpperCase().replace(/\\s+/g,' ').trim();
+                        .replace(/[ºª°]/g,'').toUpperCase().replace(/\\s+/g,' ').trim()
+                        .replace(/REPOUSO SEMANAL REMUNERADO E FERIADO/g, 'REPOUSO SEMANAL REMUNERADO');
+                    // Só os reflexos da linha DONA (célula EXATA = nome da
+                    // principal). Com duas verbas do mesmo alvo ("HORAS EXTRAS
+                    // 50%" e "… - OJ 394"), o candidato "<tipo> SOBRE <alvo>"
+                    // casava o reflexo da OUTRA verba e o repouso entrou na
+                    // base dos reflexos anteriores a 20/03/2023.
+                    const dono = (() => {
+                        const p = norm(principal);
+                        for (const a of document.querySelectorAll('a.linkParametrizar')) {
+                            if (!a.id || a.id.includes(':listaReflexo:')) continue;
+                            const tr = a.closest('tr');
+                            if (!tr) continue;
+                            for (const td of tr.querySelectorAll('td'))
+                                if (norm(td.textContent.replace(/Exibir|Ocultar/gi,'')) === p) {
+                                    const m = a.id.match(/^(.*:listagem:\\d+:)/);
+                                    return m ? m[1] : null;
+                                }
+                        }
+                        return null;
+                    })();
                     const cands = alvos.map(norm).filter(Boolean);
                     const links = [...document.querySelectorAll('a[id*=":listaReflexo:"]')]
                         .filter(a => (a.className||'').includes('linkParametrizar')
-                                  || (a.title||'').toUpperCase().includes('PARAMETRIZAR'));
+                                  || (a.title||'').toUpperCase().includes('PARAMETRIZAR'))
+                        .filter(a => !dono || a.id.startsWith(dono));
                     let lk = null;
                     for (const c of cands) {
                         lk = links.find(a => { const tr = a.closest('tr');
@@ -10952,18 +10981,39 @@ class PlaywrightAutomatorV2:
                     if (ex) { ex.click(); return 'exibir:' + m[1]; }
                     return 'sem-exibir';
                 }""",
-                alvos,
+                [alvos, verba_principal.nome_pjecalc or ""],
             )
             self._aguardar_ajax(3000)
             self._page.wait_for_timeout(800)
             link_id = self._page.evaluate(
-                """(alvos) => {
+                """([alvos, principal]) => {
                     const norm = s => (s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'')
-                        .replace(/[ºª°]/g,'').toUpperCase().replace(/\\s+/g,' ').trim();
+                        .replace(/[ºª°]/g,'').toUpperCase().replace(/\\s+/g,' ').trim()
+                        .replace(/REPOUSO SEMANAL REMUNERADO E FERIADO/g, 'REPOUSO SEMANAL REMUNERADO');
+                    // Só os reflexos da linha DONA (célula EXATA = nome da
+                    // principal). Com duas verbas do mesmo alvo ("HORAS EXTRAS
+                    // 50%" e "… - OJ 394"), o candidato "<tipo> SOBRE <alvo>"
+                    // casava o reflexo da OUTRA verba e o repouso entrou na
+                    // base dos reflexos anteriores a 20/03/2023.
+                    const dono = (() => {
+                        const p = norm(principal);
+                        for (const a of document.querySelectorAll('a.linkParametrizar')) {
+                            if (!a.id || a.id.includes(':listaReflexo:')) continue;
+                            const tr = a.closest('tr');
+                            if (!tr) continue;
+                            for (const td of tr.querySelectorAll('td'))
+                                if (norm(td.textContent.replace(/Exibir|Ocultar/gi,'')) === p) {
+                                    const m = a.id.match(/^(.*:listagem:\\d+:)/);
+                                    return m ? m[1] : null;
+                                }
+                        }
+                        return null;
+                    })();
                     const cands = alvos.map(norm).filter(Boolean);
                     const links = [...document.querySelectorAll('a[id*=":listaReflexo:"]')]
                         .filter(a => (a.title||'').toUpperCase().includes('PARAMETRIZAR')
-                                  || (a.className||'').includes('linkParametrizar'));
+                                  || (a.className||'').includes('linkParametrizar'))
+                        .filter(a => !dono || a.id.startsWith(dono));
                     for (const c of cands) {
                         for (const a of links) {
                             const tr = a.closest('tr');
@@ -10972,7 +11022,7 @@ class PlaywrightAutomatorV2:
                     }
                     return null;
                 }""",
-                alvos,
+                [alvos, verba_principal.nome_pjecalc or ""],
             )
             if link_id:
                 break
@@ -13834,52 +13884,6 @@ class PlaywrightAutomatorV2:
                         self.log(
                             f"    ✓ #80-DG {_limpos} campo(s) de gozo limpos "
                             f"(período {i+1} é {_sit_alvo}, não gozado)"
-                        )
-                        self._aguardar_ajax(2000)
-                        break
-
-            # GOZADAS sem gozo declarado: ao trocar a situação o PJE-Calc sugere
-            # o gozo padrão (fim do concessivo − prazo). Quando o concessivo
-            # ainda corre na dispensa, essa sugestão cai DEPOIS da demissão e o
-            # save da aba INTEIRA é recusado ("O período deve estar contido
-            # entre a Data Inicial do Período Aquisitivo e a Data de Demissão").
-            # A linha fica sem gozo (é o que o PJC mostra no #80-DS) e a
-            # ocorrência cai no desligamento.
-            _dem_txt = getattr(self.previa.parametros_calculo, "data_demissao", None)
-            if (_sit_alvo in ("GOZADAS", "PARCIAL_GOZADAS", "GOZADAS_PARCIALMENTE") and _dem_txt
-                    and not any(g and g.data_inicio for g in (p.gozo_1, p.gozo_2, p.gozo_3))):
-                for rp in row_prefix_candidates:
-                    try:
-                        _limpos = self._page.evaluate(
-                            """([rp, dem]) => {
-                                const dt = (t) => { const m = /^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/.exec((t || '').trim());
-                                                    return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
-                                const lim = dt(dem); let n = 0;
-                                if (!lim) return 0;
-                                for (const j of [1, 2, 3]) {
-                                    const campos = [];
-                                    for (const suf of ['dataInicialDoPeriodoDeGozo' + j, 'dataFinalDoPeriodoDeGozo' + j])
-                                        for (const el of document.querySelectorAll(
-                                                `input[id$='${rp}${suf}'], input[id$='${rp}${suf}InputDate']`))
-                                            campos.push(el);
-                                    if (!campos.some(el => { const d = dt(el.value); return d && d > lim; })) continue;
-                                    for (const el of campos) if (el.value) {
-                                        el.value = '';
-                                        el.dispatchEvent(new Event('input', {bubbles: true}));
-                                        el.dispatchEvent(new Event('change', {bubbles: true}));
-                                        n++;
-                                    }
-                                }
-                                return n;
-                            }""",
-                            [rp, _dem_txt],
-                        )
-                    except Exception:
-                        _limpos = 0
-                    if _limpos:
-                        self.log(
-                            f"    ✓ gozo sugerido após a demissão limpo no período {i+1} "
-                            f"({_limpos} campo(s)) — GOZADAS sem gozo declarado"
                         )
                         self._aguardar_ajax(2000)
                         break
