@@ -566,3 +566,29 @@ def test_pagina_do_conector_skill_e_instrucoes(amb):
     assert citadas and citadas <= set(M._EXEC), citadas - set(M._EXEC)
     for regra in ("pjecalc_conferir_previa", "pjecalc_confirmar_previa", "só o que o usuário aprovou"):
         assert regra in skill
+
+
+def test_link_assinado_baixa_pjc_e_pdf_sem_login_e_vence(amb, monkeypatch, tmp_path):
+    """O conector entrega .PJC e PDF por link assinado: um clique, sem login do
+    site; assinatura adulterada, tipo trocado ou link vencido não abrem."""
+    A, D, M, WE, app, _ = amb
+    sid = str(uuid.uuid4())
+    arqs = {"pjc": tmp_path / "CALC.PJC", "pdf": tmp_path / "CALC.pdf"}
+    arqs["pjc"].write_bytes(b"PK zip"); arqs["pdf"].write_bytes(b"%PDF-1.4")
+    monkeypatch.setattr(M, "_arquivo_da_sessao", lambda s, t: arqs[t] if s == sid else None)
+    c = _cli(app)  # sem cookie de login
+    for tipo, ctype in (("pjc", "application/zip"), ("pdf", "application/pdf")):
+        url = M.link_arquivo("https://calc.example", sid, tipo)
+        caminho = url.replace("https://calc.example", "")
+        r = c.get(caminho)
+        assert r.status_code == 200 and r.headers["content-type"].startswith(ctype)
+        assert r.content == arqs[tipo].read_bytes()
+        assert c.get(caminho[:-1] + ("0" if caminho[-1] != "0" else "1")).status_code == 404
+    # assinatura de um tipo não serve para o outro
+    url_pjc = M.link_arquivo("", sid, "pjc")
+    assert c.get(url_pjc.replace("/pjc/", "/pdf/")).status_code == 404
+    # vencido
+    velho = M.link_arquivo("", sid, "pjc", agora=0)
+    assert c.get(velho).status_code == 404
+    # as demais rotas continuam exigindo login
+    assert c.get(f"/download/{sid}/pjc").status_code == 401

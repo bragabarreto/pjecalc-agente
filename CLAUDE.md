@@ -460,6 +460,14 @@ playwright_pjecalc.py (Automação)
 > ⚠️ O id `li_operacoes_imprimir` é inferido do padrão dos irmãos
 > (`li_operacoes_liquidar/exportar`); há fallback pelo texto "Imprimir" no
 > menu de Operações. Ainda não validado em execução real. `tests/test_relatorio_pdf.py`.
+>
+> **Download pela conversa, sem login:** `pjecalc_resultado` entrega o .PJC e o
+> PDF por link ASSINADO `/mcp/arquivo/<sessao>/<pjc|pdf>/<expira>/<hmac>`
+> (HMAC-SHA256 com o `segredo` do `acesso.json`, validade 24 h; trocar a senha
+> invalida os links). A rota é aberta no `AcessoMiddleware` (a assinatura é a
+> credencial); o link só é gerado para sessão da própria conta
+> (`_exigir_sessao`). O .PJC passa pela mesma validação de liquidação do
+> `/download`. `test_link_assinado_baixa_pjc_e_pdf_sem_login_e_vence`.
 
 ---
 

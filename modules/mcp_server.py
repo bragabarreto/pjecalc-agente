@@ -644,6 +644,70 @@ def _t_enviar_arquivo(args: dict, base: str) -> str:
             "pjecalc_extrair_corrigir com sessao + envio (documentos novos numa extração em curso).")
 
 
+# ── Download por link assinado (07/12/2026) ──────────────────────────────────
+# O conector entrega o .PJC e o relatório PDF na conversa com um link que abre
+# com UM clique, sem o login do site: a assinatura HMAC (segredo do acesso) e a
+# validade embutidas no caminho são a credencial. Só o conector gera o link, e
+# só para sessão da própria conta (`_exigir_sessao`).
+_TTL_ARQUIVO = 24 * 3600
+_TIPOS_ARQUIVO = ("pjc", "pdf")
+
+
+def _segredo_links() -> bytes:
+    from modules.acesso import _credenciais
+    cred = _credenciais() or {}
+    return (cred.get("segredo") or os.environ.get("APP_SECRET") or "pjecalc-local").encode()
+
+
+def _assinar_arquivo(sid: str, tipo: str, exp: int) -> str:
+    import hmac as _hmac
+    msg = f"{sid}|{tipo}|{exp}".encode()
+    return _hmac.new(_segredo_links(), msg, hashlib.sha256).hexdigest()[:40]
+
+
+def link_arquivo(base: str, sid: str, tipo: str, agora: float | None = None) -> str:
+    exp = int((agora if agora is not None else time.time()) + _TTL_ARQUIVO)
+    return f"{base}/mcp/arquivo/{sid}/{tipo}/{exp}/{_assinar_arquivo(sid, tipo, exp)}"
+
+
+def _arquivo_da_sessao(sid: str, tipo: str):
+    """Path do .PJC (liquidado) ou do relatório PDF da sessão; None se não houver."""
+    from pathlib import Path as _P
+    calc = _calculo(sid) or {}
+    if not calc.get("pjc"):
+        return None
+    pjc = _P(calc["pjc"])
+    if tipo == "pjc":
+        import webapp
+        return pjc if webapp._validar_pjc_para_download(pjc)[0] else None
+    pdf = pjc.with_suffix(".pdf")
+    try:
+        return pdf if pdf.exists() and pdf.read_bytes()[:4] == b"%PDF" else None
+    except OSError:
+        return None
+
+
+_ARQUIVO_INVALIDO = HTMLResponse(
+    "<p style=\"font-family:sans-serif\">Este link não existe ou venceu (vale 24 horas). "
+    "Peça o resultado de novo ao assistente.</p>", status_code=404)
+
+
+@router_mcp.get("/mcp/arquivo/{sid}/{tipo}/{exp}/{sig}")
+async def arquivo_assinado(sid: str, tipo: str, exp: str, sig: str):
+    import hmac as _hmac
+    from fastapi.responses import FileResponse
+    from modules.acesso import _RE_SESSAO
+    if (tipo not in _TIPOS_ARQUIVO or not _RE_SESSAO.fullmatch(sid)
+            or not exp.isdigit() or int(exp) < time.time()
+            or not _hmac.compare_digest(sig, _assinar_arquivo(sid, tipo, int(exp)))):
+        return _ARQUIVO_INVALIDO
+    arq = await run_in_threadpool(_arquivo_da_sessao, sid, tipo)
+    if arq is None:
+        return _ARQUIVO_INVALIDO
+    media = "application/pdf" if tipo == "pdf" else "application/zip"
+    return FileResponse(path=str(arq), filename=arq.name, media_type=media)
+
+
 def _exigir_sessao(args: dict) -> str:
     from modules.acesso import _RE_SESSAO, pode_ver
     sid = str(args.get("sessao") or "").strip()
@@ -1299,17 +1363,15 @@ def _t_resultado(args: dict, base: str) -> str:
     calc = _calculo(sid) or {}
     partes = []
     if calc.get("pjc"):
-        partes.append(f"Arquivo .PJC pronto. Download (exige estar logado no site): {base}/download/{sid}/pjc")
-        try:
-            from pathlib import Path as _P
-            _pdf = _P(calc["pjc"]).with_suffix(".pdf")
-            if _pdf.exists():
-                partes.append(f"Relatório do cálculo em PDF: {base}/download/{sid}/relatorio")
-            else:
-                partes.append("Relatório em PDF: não gerado nesta execução "
-                              "(pode ser impresso no PJE-Calc em Operações > Imprimir).")
-        except Exception:
-            pass
+        partes.append("Arquivo .PJC pronto. Mostre ao usuário como link clicável (baixa com um "
+                      "clique, sem login no site; vale 24 horas): "
+                      + link_arquivo(base, sid, "pjc"))
+        if _arquivo_da_sessao(sid, "pdf") is not None:
+            partes.append("Relatório do cálculo em PDF (mesmo tipo de link): "
+                          + link_arquivo(base, sid, "pdf"))
+        else:
+            partes.append("Relatório em PDF: não gerado nesta execução "
+                          "(pode ser impresso no PJE-Calc em Operações > Imprimir).")
         try:
             from modules.progresso_automacao import progresso_da_sessao
             _prog = progresso_da_sessao(sid)
