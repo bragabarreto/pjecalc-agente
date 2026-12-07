@@ -421,6 +421,12 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
                     f'<span style="color:#6c757d;font-size:0.85rem;">'
                     f'({_P(_calc.arquivo_pjc).name})</span>'
                 )
+                _pdf = _P(_calc.arquivo_pjc).with_suffix(".pdf")
+                if _pdf.exists():
+                    _download_html += (
+                        f' <a class="download-pjc" href="/download/{sessao_id}/relatorio">'
+                        f'⬇ Relatório (PDF)</a>'
+                    )
                 _download_html = f'<span id="pjc-anterior">{_download_html}</span>'
         finally:
             _db.close()

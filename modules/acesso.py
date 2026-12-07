@@ -312,7 +312,11 @@ class AcessoMiddleware:
         # tela de autorização (/mcp/oauth/authorize) NÃO está aqui: exige login.
         # /mcp/envio/<código>: link pessoal de envio de arquivos (30 min) — o
         # código aleatório do link é a credencial.
-        if path in _MCP_ABERTAS or path.startswith(("/.well-known/oauth-", "/mcp/envio/")):
+        # /mcp/arquivo/<...>/<assinatura>: link de download do .PJC/PDF gerado
+        # pelo conector para a conversa — a assinatura HMAC com validade é a
+        # credencial (abre com um clique, sem o login do site).
+        if path in _MCP_ABERTAS or path.startswith(("/.well-known/oauth-", "/mcp/envio/",
+                                                     "/mcp/arquivo/")):
             return await self.app(scope, receive, send)
         ck = _cookie(h, COOKIE)
         if hmac.compare_digest(ck, _token(cred)):

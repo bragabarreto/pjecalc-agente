@@ -38,6 +38,7 @@ _MARCOS: list[tuple[re.Pattern, int, str]] = [
     (re.compile(r"^\s*✓ Navegação Liquidar"), 93, "Liquidação"),
     (re.compile(r"^\s*→ Botão Exportar"), 96, "Exportando o arquivo"),
     (re.compile(r"^✓ PJC gerado"), 98, "Conferência do arquivo"),
+    (re.compile(r"^Fase 15 —"), 99, "Relatório do cálculo em PDF"),
     (re.compile(r"^PJC_GERADO:"), 100, "Concluído"),
 ]
 # Dentro das verbas o avanço é por verba: metade ao começar o ajuste dos
