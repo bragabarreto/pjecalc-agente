@@ -111,6 +111,18 @@ ao usuário o que foi preenchido e pergunte se mantém o período do Simples
 Simples, então repasse o aviso de período anterior desconhecido quando ele
 vier. O que a decisão diz prevalece.
 
+## Limitação aos valores da inicial
+
+Só existe quando a sentença manda limitar a condenação aos valores dos
+pedidos. O PJE-Calc não tem campo para isso e a redução só pode ser medida
+depois de liquidar: ao fim da execução o sistema compara cada pedido com o
+apurado e, havendo excesso, **ajusta a prévia** — `pjecalc_resultado` traz o
+quadro inicial × apurado e as reduções gravadas. Havendo redução, o .PJC
+gerado **ainda está acima da inicial e não é o definitivo**: mostre o quadro
+ao usuário, diga quais parcelas foram reduzidas e pergunte se ele quer
+reexecutar para lançar a redução. Não reexecute sem esse pedido. Depois da
+reexecução, confira no resultado que nenhuma parcela passa do valor pedido.
+
 ## Conferência da prévia contra a sentença
 
 `pjecalc_conferir_previa` devolve o roteiro, a sentença e a prévia. Leia
