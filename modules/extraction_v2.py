@@ -578,11 +578,46 @@ gozadas) com "férias PROPORCIONAIS" (indevidas na justa causa).
 
 | Onde aparece | Tipo | Quando usar | Formato |
 |---|---|---|---|
-| `verbas_principais[N].ocorrencias_override` | **OBJETO** `OcorrenciasOverride` ou `null` | sentença determina valores DIFERENTES por mês para a VERBA (raro) | `{"modo":"valores_mensais","valores_mensais":[{"mes":"06/2024","valor_devido":1500.00},...]}` |
+| `verbas_principais[N].ocorrencias_override` | **OBJETO** `OcorrenciasOverride` ou `null` | sentença determina valor devido OU valor PAGO a deduzir **por competência** (ver "DEDUÇÃO GLOBAL × POR COMPETÊNCIA") | `{"modo":"valores_mensais","valores_mensais":[{"mes":"06/2024","valor_devido":1500.00},...]}` |
 | `cartao_de_ponto.ocorrencias_override` | **LISTA** de `OcorrenciaJornada` | sábados alternados/plantões — exceções da jornada (comum) | `[{"data":"15/06/2024","turnos":[{"entrada":"07:00","saida":"12:00"}]},...]` |
 
 **Default para verbas**: `null` (não preencher; PJE-Calc gera ocorrências automáticas via Período + Ocorrência).
 **Default para cartão**: `[]` (lista vazia) ou lista de dias específicos.
+
+⚠️ **DEDUÇÃO GLOBAL × POR COMPETÊNCIA — INVARIANTE PERMANENTE — NÃO REVERTER**
+(regra do juiz, 11/12/2026). O valor já pago a mesmo título tem DOIS lugares no
+PJE-Calc, e eles NÃO se acumulam na mesma verba:
+
+| O que a sentença manda | Onde lançar |
+|---|---|
+| abater um **valor ÚNICO** da parcela ("deduzido o valor de R$ X já pago") | `parametros.valor_pago: {"tipo": "INFORMADO", "valor_brl": X}` — bloco Valor Pago dos PARÂMETROS; `ocorrencias_override: null` |
+| deduzir **mês a mês / por competência / por ano** ("deduzidos os valores pagos a idêntico título, mês a mês", "abatido o 13º pago em 2025: R$ X; na rescisão: R$ Y") | `ocorrencias_override.valores_mensais` — página de OCORRÊNCIAS da verba, uma linha por competência; `parametros.valor_pago.valor_brl: 0` |
+
+Vale para **toda verba que não seja de lançamento único**: mensal (horas
+extras, adicionais, diferenças salariais), anual (13º, férias), trimestral,
+semestral (PLR) ou outra periodicidade — CALCULADA ou INFORMADA. Verba de
+lançamento único (multa, indenização fixa — ocorrência DESLIGAMENTO) usa só os
+parâmetros.
+
+Como preencher `valores_mensais` (`mes` = competência MM/AAAA da **data da
+ocorrência**, sempre DENTRO do período da verba — fora dele a prévia é
+rejeitada):
+- **mensal**: a competência de cada mês em que houve pagamento;
+- **13º**: `12/AAAA` de cada ano e o **mês da rescisão** no ano da dispensa
+  (a ocorrência do PJE-Calc cai em 20/12 ou na data da rescisão);
+- **férias**: uma linha por período aquisitivo, na competência da ocorrência
+  (mês do início do gozo, ou mês da dispensa nas indenizadas), na ordem dos
+  períodos aquisitivos; use `referencia` para o rótulo ("PA 2024/2025");
+- **trimestral/semestral**: só os meses de vencimento.
+
+`valor_pago` = o que foi pago naquela competência. `valor_devido`: em verba
+**CALCULADA, OMITA** (ou `null`) — o PJE-Calc mantém o devido que ele calcula;
+só informe quando a sentença FIXA o devido daquela competência. Em verba
+INFORMADA, `valor_devido` é o devido do mês (ver PLR abaixo). Exemplo — 13º
+CALCULADO, verba única, pagos R$ 768,22 em 12/2025 e R$ 1.093,83 na rescisão
+(09/2026):
+`"ocorrencias_override": {"modo": "valores_mensais", "valores_mensais":
+[{"mes": "12/2025", "valor_pago": 768.22}, {"mes": "09/2026", "valor_pago": 1093.83}]}`
 
 ⚠️ **PARCELAS SEMESTRAIS/ANUAIS (PLR, kit natalino, cesta de fim de ano) e
 VERBAS DE OCORRÊNCIA ÚNICA (multa normativa) — #80-EE (NÃO REVERTER)**:
@@ -593,8 +628,8 @@ VERBAS DE OCORRÊNCIA ÚNICA (multa normativa) — #80-EE (NÃO REVERTER)**:
   ZERADOS. **NUNCA** `valor: "CALCULADO"` com `ocorrencia_pagamento: "MENSAL"`
   para parcela semestral — o PJE-Calc gera o valor **todo mês** (PLR 40% do
   salário × 60 meses = R$ 74 mil no 0000725-37, contra R$ 14 mil devidos).
-  `valor_devido: 0` em `valores_mensais` significa ZERO naquele mês — não
-  "manter o calculado".
+  Em verba INFORMADA, `valor_devido: 0` em `valores_mensais` significa ZERO
+  naquele mês — não "manter o calculado".
 - PLR semestral de 40% do salário-base: `valor_devido` de cada semestre = 0,40
   × salário-base vigente no mês de vencimento; **só os semestres deferidos**
   (não inclua o semestre anterior ao marco prescricional); proporcional = o

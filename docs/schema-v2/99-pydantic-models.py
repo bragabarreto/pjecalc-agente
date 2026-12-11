@@ -524,6 +524,8 @@ class OcorrenciaMensalOverride(BaseModel):
     quantidade: Optional[float] = None  # ex: HE 50% qtd horas/mês
     multiplicador: Optional[float] = None
     divisor: Optional[float] = None
+    # Rótulo da linha na prévia (ex.: "PA 2024/2025", "13º de 2025") — informativo.
+    referencia: Optional[str] = None
 
 
 class OcorrenciasOverride(BaseModel):
@@ -825,6 +827,38 @@ class VerbaPrincipal(BaseModel):
                 raise ValueError(
                     f"Estratégia {self.estrategia_preenchimento} requer expresso_alvo"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _check_competencias_das_ocorrencias(self) -> "VerbaPrincipal":
+        """Competência de `ocorrencias_override.valores_mensais` fora do período
+        da verba é ERRO: o PJE-Calc não gera ocorrência ali e o devido/pago
+        daquela competência se perderia (11/12/2026)."""
+        ov = self.ocorrencias_override
+        if ov is None or ov.modo != "valores_mensais" or not ov.valores_mensais:
+            return self
+        import re as _re
+
+        def _ym(txt, pat):
+            m = _re.fullmatch(pat, str(txt or "").strip())
+            return (int(m.group(2)) * 12 + int(m.group(1))) if m else None
+
+        ini = _ym(self.parametros.periodo_inicio, r"\d{2}/(\d{2})/(\d{4})")
+        fim = _ym(self.parametros.periodo_fim, r"\d{2}/(\d{2})/(\d{4})")
+        nome = self.nome_pjecalc or self.nome_sentenca
+        fora = []
+        for o in ov.valores_mensais:
+            ym = _ym(o.mes, r"(\d{2})/(\d{4})")
+            if ym is None:
+                raise ValueError(
+                    f"Verba '{nome}': competência '{o.mes}' das ocorrências inválida — use MM/AAAA")
+            if (ini is not None and ym < ini) or (fim is not None and ym > fim):
+                fora.append(str(o.mes))
+        if fora:
+            raise ValueError(
+                f"Verba '{nome}': competência(s) {', '.join(fora)} das ocorrências (devido/pago por "
+                f"competência) fora do período da verba ({self.parametros.periodo_inicio} a "
+                f"{self.parametros.periodo_fim}) — corrija a competência ou o período da verba")
         return self
 
 

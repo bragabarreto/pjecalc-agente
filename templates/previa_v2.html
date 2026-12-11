@@ -2070,122 +2070,198 @@ function htmlOcorrenciasReflexo(v, idx, r, ri) {
 // Espelha as colunas reais: Ativo?, Data Inicial, Data Final, Valor (Calc/Inf),
 // Divisor, Multiplicador, Quantidade, Dobra, Devido, Pago.
 // Bloco superior "Alteração em Lote" permite aplicar valores a sub-período.
-function htmlTabelaOcorrencias(v, idx) {
-  const t = v.tabela_ocorrencias || {
-    regerar_ao_abrir: false,
-    sobrescrever_ao_regerar: false,
-    alteracoes_em_lote: [],
-    linhas: []
-  };
-  if (!v.tabela_ocorrencias) previaData.verbas_principais[idx].tabela_ocorrencias = t;
-  const escSingle = s => String(s||'').replace(/'/g, "\\'");
-
-  const headerCols = ['Ativo?', 'Data Inicial', 'Data Final', 'Valor', 'Divisor', 'Multiplicador', 'Quantidade', 'Dobra', 'Devido (R$)', 'Pago (R$)', ''];
-
+// ─── Ocorrências da verba: DEVIDO e PAGO por competência ──────────────
+// Espelha as colunas Devido/Pago da página de Ocorrências da verba
+// (parametrizar-ocorrencia.jsf). Grava em
+// verbas_principais[idx].ocorrencias_override (modo valores_mensais) — o campo
+// que a automação lança, linha a linha, depois de salvar os parâmetros.
+// Só as competências preenchidas são gravadas; Devido vazio = manter o
+// calculado pelo PJE-Calc.
+const _ocUI = {};  // idx → {comp: bool|undefined, soPreenchidas: bool}
+function _ocData(s) {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || '').trim());
+  return m ? {d: +m[1], m: +m[2], a: +m[3], n: (+m[3]) * 10000 + (+m[2]) * 100 + (+m[1])} : null;
+}
+function _ocMes(m, a) { return String(m).padStart(2, '0') + '/' + a; }
+function _ocYm(mes) {
+  const m = /^(\d{2})\/(\d{4})$/.exec(String(mes || '').trim());
+  return m ? (+m[2]) * 12 + (+m[1]) : null;
+}
+function ocNoPeriodo(v, mes) {
+  const p = v.parametros || {}, pi = _ocData(p.periodo_inicio), pf = _ocData(p.periodo_fim), ym = _ocYm(mes);
+  if (ym === null) return false;
+  return !((pi && ym < pi.a * 12 + pi.m) || (pf && ym > pf.a * 12 + pf.m));
+}
+// Competências que o PJE-Calc gera para a verba (período × ocorrência de pagamento).
+function ocCompetencias(v) {
+  const p = v.parametros || {}, pi = _ocData(p.periodo_inicio), pf = _ocData(p.periodo_fim);
+  if (!pi || !pf || pf.n < pi.n) return [];
+  const op = p.ocorrencia_pagamento || 'MENSAL', out = [];
+  if (op === 'DEZEMBRO') {            // 13º: 20/12 de cada ano e a rescisão
+    const ji = _ocData(p.janela_ocorrencias_inicio), jf = _ocData(p.janela_ocorrencias_fim);
+    for (let a = pi.a; a <= pf.a; a++) {
+      const dez = a * 10000 + 1220;
+      const resc = (a === pf.a && pf.n < dez);
+      const n = resc ? pf.n : dez;
+      if (n < pi.n || (ji && n < ji.n) || (jf && n > jf.n)) continue;
+      out.push({mes: resc ? _ocMes(pf.m, pf.a) : _ocMes(12, a),
+                rotulo: resc ? `rescisão (${p.periodo_fim})` : `20/12/${a}`});
+    }
+  } else if (op === 'PERIODO_AQUISITIVO') {  // férias: uma linha por período aquisitivo deferido
+    const dem = _ocData(previaData.parametros_calculo?.data_demissao) || pf;
+    (previaData.ferias?.periodos || []).forEach(pa => {
+      if (pa.deferido === false) return;
+      const goz = (pa.situacao === 'GOZADAS' || pa.situacao === 'PARCIAL_GOZADAS') ? _ocData(pa.gozo_1?.data_inicio) : null;
+      const dt = goz || dem;
+      if (dt.n < pi.n || dt.n > pf.n) return;
+      out.push({mes: _ocMes(dt.m, dt.a), rotulo: `PA ${pa.periodo_aquisitivo_inicio} a ${pa.periodo_aquisitivo_fim}`});
+    });
+  } else if (op === 'MENSAL') {
+    for (let ym = pi.a * 12 + pi.m - 1; ym <= pf.a * 12 + pf.m - 1; ym++) {
+      out.push({mes: _ocMes(ym % 12 + 1, Math.floor(ym / 12)), rotulo: ''});
+    }
+  }
+  return out;
+}
+function _ocItens(v) {
+  const ov = v.ocorrencias_override;
+  return (ov && ov.modo === 'valores_mensais' && Array.isArray(ov.valores_mensais)) ? ov.valores_mensais : [];
+}
+// Linhas da seção: competências geradas + itens gravados (k = ordem entre itens da mesma competência).
+function ocLinhas(v) {
+  const itens = _ocItens(v), usados = new Set(), cont = {};
+  const doMes = (mes, k) => { let n = -1; for (let i = 0; i < itens.length; i++) { if (String(itens[i].mes).trim() === mes && ++n === k) return i; } return -1; };
+  const linhas = ocCompetencias(v).map(g => {
+    const k = cont[g.mes] = (cont[g.mes] ?? -1) + 1, j = doMes(g.mes, k);
+    if (j >= 0) usados.add(j);
+    return {...g, k, item: j >= 0 ? itens[j] : null};
+  });
+  itens.forEach((it, i) => {
+    if (usados.has(i)) return;
+    const mes = String(it.mes || '').trim();
+    const k = itens.slice(0, i).filter(o => String(o.mes).trim() === mes).length;
+    linhas.push({mes, rotulo: it.referencia || '', k, item: it, extra: true, fora: !ocNoPeriodo(v, mes)});
+  });
+  return linhas;
+}
+function ocModo(v, idx) {
+  if (_ocUI[idx] && _ocUI[idx].comp !== undefined) return _ocUI[idx].comp ? 'competencia' : 'global';
+  return _ocItens(v).some(it => (it.valor_pago || 0) > 0) ? 'competencia' : 'global';
+}
+function ocPodar(v) {
+  const lst = _ocItens(v);
+  const vazio = it => it.valor_devido == null && !(it.valor_pago > 0) && it.quantidade == null && it.multiplicador == null && it.divisor == null;
+  for (let i = lst.length - 1; i >= 0; i--) {
+    const mes = String(lst[i].mes).trim();
+    if (vazio(lst[i]) && !lst.slice(i + 1).some(o => String(o.mes).trim() === mes)) lst.splice(i, 1);
+  }
+  const ord = lst.map((it, i) => [it, i]).sort((x, y) => ((_ocYm(x[0].mes) ?? 0) - (_ocYm(y[0].mes) ?? 0)) || (x[1] - y[1])).map(x => x[0]);
+  lst.splice(0, lst.length, ...ord);
+  if (v.ocorrencias_override && v.ocorrencias_override.modo === 'valores_mensais' && !lst.length) v.ocorrencias_override = null;
+}
+function ocSet(idx, mes, k, campo, raw, ref) {
+  const v = previaData.verbas_principais[idx];
+  if (!v.ocorrencias_override || v.ocorrencias_override.modo !== 'valores_mensais') {
+    v.ocorrencias_override = {modo: 'valores_mensais', valores_mensais: []};
+  }
+  const lst = v.ocorrencias_override.valores_mensais;
+  const mesmos = lst.filter(it => String(it.mes).trim() === mes);
+  while (mesmos.length <= k) { const n = {mes: mes, valor_devido: null, valor_pago: 0}; lst.push(n); mesmos.push(n); }
+  const it = mesmos[k], num = (raw === '' || raw == null) ? null : parseFloat(raw);
+  if (ref && !it.referencia) it.referencia = ref;
+  if (campo === 'valor_devido') it.valor_devido = (num === null || isNaN(num)) ? null : num;
+  else it.valor_pago = (num === null || isNaN(num)) ? 0 : num;
+  ocPodar(v);
+  validarPrevia();
+}
+function ocRerender(idx) {
+  renderVerbas();
+  const card = document.getElementById('lista-verbas').children[idx];
+  if (card) card.classList.remove('collapsed');
+  const sec = document.getElementById('oc-verba-' + idx);
+  if (sec) { sec.open = true; sec.scrollIntoView({block: 'nearest'}); }
+  validarPrevia();
+}
+function ocSetModo(idx, modo) {
+  const v = previaData.verbas_principais[idx], p = v.parametros || (v.parametros = {});
+  _ocUI[idx] = _ocUI[idx] || {};
+  if (modo === 'competencia') {
+    const vp = p.valor_pago || {};
+    if (((vp.valor_brl || 0) > 0 || vp.tipo === 'CALCULADO') &&
+        !confirm('O Valor Pago dos Parâmetros desta verba será zerado: a dedução passa a ser lançada por competência, nas Ocorrências. Continuar?')) { ocRerender(idx); return; }
+    p.valor_pago = {tipo: 'INFORMADO', valor_brl: 0, proporcionalizar: false};
+    _ocUI[idx].comp = true;
+  } else {
+    const lst = _ocItens(v);
+    if (lst.some(it => (it.valor_pago || 0) > 0) &&
+        !confirm('Os valores pagos por competência desta verba serão apagados. Continuar?')) { ocRerender(idx); return; }
+    lst.forEach(it => { it.valor_pago = 0; });
+    ocPodar(v);
+    _ocUI[idx].comp = false;
+  }
+  ocRerender(idx);
+}
+function ocAdicionar(idx) {
+  const mes = (prompt('Competência (MM/AAAA):') || '').trim();
+  if (!mes) return;
+  const v = previaData.verbas_principais[idx];
+  if (_ocYm(mes) === null) { alert('Competência inválida — use MM/AAAA.'); return; }
+  if (!ocNoPeriodo(v, mes)) { alert('Competência fora do período da verba.'); return; }
+  if (!v.ocorrencias_override || v.ocorrencias_override.modo !== 'valores_mensais') v.ocorrencias_override = {modo: 'valores_mensais', valores_mensais: []};
+  v.ocorrencias_override.valores_mensais.push({mes: mes, valor_devido: null, valor_pago: 0});
+  ocRerender(idx);
+}
+function htmlOcorrenciasVerba(v, idx) {
+  const p = v.parametros || {};
+  if (p.ocorrencia_pagamento === 'DESLIGAMENTO') return '';  // lançamento único: só os parâmetros
+  const ui = _ocUI[idx] || {}, modo = ocModo(v, idx), informada = p.valor === 'INFORMADO';
+  let linhas = ocLinhas(v);
+  const total = linhas.length, preenchidas = linhas.filter(l => l.item).length;
+  const soPreenchidas = ui.soPreenchidas !== undefined ? ui.soPreenchidas : (informada && preenchidas > 0);
+  if (soPreenchidas) linhas = linhas.filter(l => l.item);
+  const somaPago = _ocItens(v).reduce((s, it) => s + (it.valor_pago || 0), 0);
+  const esc = s => String(s || '').replace(/'/g, "\\'");
   return `
-  <details class="fieldgroup" style="background:#fffaf0; border-left:3px solid #f0ad4e;">
-    <summary class="fieldgroup-title" style="cursor:pointer;">📊 Tabela de Ocorrências — espelho da página parametrizar-ocorrencia.jsf</summary>
-
-    <div style="display:flex; gap:12px; margin-bottom:8px; align-items:center; flex-wrap:wrap;">
-      <div class="checkbox-row">
-        <input type="checkbox"${t.regerar_ao_abrir?' checked':''}
-          onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.regerar_ao_abrir=this.checked">
-        <label>Regerar Ocorrências ao abrir</label>
-      </div>
-      ${t.regerar_ao_abrir ? `
-        <div class="checkbox-row">
-          <input type="checkbox"${t.sobrescrever_ao_regerar?' checked':''}
-            onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.sobrescrever_ao_regerar=this.checked">
-          <label>Sobrescrever (vs. Manter alterações)</label>
-        </div>
-      ` : ''}
+  <details class="fieldgroup" id="oc-verba-${idx}" style="background:#fffaf0; border-left:3px solid #f0ad4e;">
+    <summary class="fieldgroup-title" style="cursor:pointer;">Ocorrências da verba — devido e pago por competência
+      <span style="font-weight:400; color:#6c757d;">(${preenchidas} preenchida(s)${somaPago > 0 ? ', pago R$ ' + somaPago.toFixed(2) : ''})</span></summary>
+    <div style="display:flex; gap:18px; flex-wrap:wrap; margin:6px 0;">
+      <strong style="font-size:0.85rem;">Dedução de valores pagos:</strong>
+      <label style="font-size:0.85rem;"><input type="radio" name="oc-modo-${idx}"${modo === 'global' ? ' checked' : ''}
+        onchange="ocSetModo(${idx}, 'global')"> Global — bloco Valor Pago dos Parâmetros</label>
+      <label style="font-size:0.85rem;"><input type="radio" name="oc-modo-${idx}"${modo === 'competencia' ? ' checked' : ''}
+        onchange="ocSetModo(${idx}, 'competencia')"> Por competência — coluna Pago das Ocorrências</label>
     </div>
-
-    <div class="fieldgroup" style="background:#fff; margin:6px 0; padding:8px;">
-      <div class="fieldgroup-title" style="font-size:0.85rem;">Alterações em Lote (aplicar a sub-período de linhas)</div>
-      ${(t.alteracoes_em_lote||[]).map((lote, li) => `
-        <div class="grid-4" style="border:1px dashed #f0ad4e; padding:6px; margin-bottom:6px; border-radius:4px;">
-          <div class="campo"><label>Data Inicial</label>
-            <input type="text" placeholder="DD/MM/YYYY" value="${lote.data_inicial||''}"
-              onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.alteracoes_em_lote[${li}].data_inicial=this.value"></div>
-          <div class="campo"><label>Data Final</label>
-            <input type="text" placeholder="DD/MM/YYYY" value="${lote.data_final||''}"
-              onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.alteracoes_em_lote[${li}].data_final=this.value"></div>
-          <div class="campo"><label>Divisor</label>
-            <input type="number" step="0.01" value="${lote.divisor??''}"
-              onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.alteracoes_em_lote[${li}].divisor=this.value?parseFloat(this.value):null"></div>
-          <div class="campo"><label>Multiplicador</label>
-            <input type="number" step="0.00000001" value="${lote.multiplicador??''}"
-              onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.alteracoes_em_lote[${li}].multiplicador=this.value?parseFloat(this.value):null"></div>
-          <div class="campo"><label>Quantidade</label>
-            <input type="number" step="0.01" value="${lote.quantidade??''}"
-              onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.alteracoes_em_lote[${li}].quantidade=this.value?parseFloat(this.value):null"></div>
-          <div class="checkbox-row" style="grid-column:span 1;">
-            <input type="checkbox"${lote.dobra?' checked':''}
-              onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.alteracoes_em_lote[${li}].dobra=this.checked">
-            <label>Dobra</label></div>
-          <div class="campo"><label>Devido (R$)</label>
-            <input type="number" step="0.01" value="${lote.devido_brl??''}"
-              onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.alteracoes_em_lote[${li}].devido_brl=this.value?parseFloat(this.value):null"></div>
-          <div class="campo"><label>Pago (R$)</label>
-            <input type="number" step="0.01" value="${lote.pago_brl??''}"
-              onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.alteracoes_em_lote[${li}].pago_brl=this.value?parseFloat(this.value):null"></div>
-          <button style="grid-column:span 4; color:#e74c3c; background:none; border:none; cursor:pointer; font-size:0.85rem; justify-self:start;"
-            onclick="previaData.verbas_principais[${idx}].tabela_ocorrencias.alteracoes_em_lote.splice(${li},1); renderVerbas()">✕ Remover lote</button>
-        </div>
-      `).join('')}
-      <button style="font-size:0.85rem;"
-        onclick="if(!previaData.verbas_principais[${idx}].tabela_ocorrencias.alteracoes_em_lote) previaData.verbas_principais[${idx}].tabela_ocorrencias.alteracoes_em_lote=[]; previaData.verbas_principais[${idx}].tabela_ocorrencias.alteracoes_em_lote.push({}); renderVerbas()">+ Adicionar bloco de Alteração em Lote</button>
+    <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:6px; font-size:0.82rem;">
+      <label><input type="checkbox"${soPreenchidas ? ' checked' : ''}
+        onchange="_ocUI[${idx}] = _ocUI[${idx}] || {}; _ocUI[${idx}].soPreenchidas = this.checked; ocRerender(${idx})"> Mostrar só as competências preenchidas</label>
+      <button type="button" style="font-size:0.8rem;" onclick="ocRerender(${idx})">↻ Atualizar linhas (período / ocorrência de pagamento)</button>
+      <button type="button" style="font-size:0.8rem;" onclick="ocAdicionar(${idx})">+ Adicionar competência</button>
     </div>
-
-    <div class="fieldgroup" style="background:#fff; margin:6px 0; padding:8px;">
-      <div class="fieldgroup-title" style="font-size:0.85rem;">Linhas Mensais (override por linha)</div>
-      ${(t.linhas||[]).length > 0 ? `
-        <table style="width:100%; font-size:0.82rem; border-collapse:collapse;">
-          <thead>
-            <tr style="background:#fff3cd;">
-              ${headerCols.map(c => `<th style="padding:4px 6px; text-align:left; border-bottom:1px solid #f0ad4e;">${c}</th>`).join('')}
-            </tr>
-          </thead>
-          <tbody>
-            ${t.linhas.map((linha, ri) => `
-              <tr style="border-bottom:1px solid #eee;">
-                <td><input type="checkbox"${linha.ativo!==false?' checked':''}
-                  onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas[${ri}].ativo=this.checked"></td>
-                <td><input type="text" style="width:90px" placeholder="DD/MM/AAAA" value="${linha.data_inicial||''}"
-                  onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas[${ri}].data_inicial=this.value"></td>
-                <td><input type="text" style="width:90px" placeholder="DD/MM/AAAA" value="${linha.data_final||''}"
-                  onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas[${ri}].data_final=this.value"></td>
-                <td><select style="width:95px"
-                  onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas[${ri}].valor=this.value">
-                    <option value="CALCULADO"${linha.valor==='CALCULADO'?' selected':''}>Calculado</option>
-                    <option value="INFORMADO"${linha.valor==='INFORMADO'?' selected':''}>Informado</option>
-                  </select></td>
-                <td><input type="number" style="width:70px" step="0.01" value="${linha.divisor??''}"
-                  onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas[${ri}].divisor=this.value?parseFloat(this.value):null"></td>
-                <td><input type="number" style="width:90px" step="0.00000001" value="${linha.multiplicador??''}"
-                  onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas[${ri}].multiplicador=this.value?parseFloat(this.value):null"></td>
-                <td><input type="number" style="width:70px" step="0.01" value="${linha.quantidade??''}"
-                  onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas[${ri}].quantidade=this.value?parseFloat(this.value):null"></td>
-                <td><input type="checkbox"${linha.dobra?' checked':''}
-                  onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas[${ri}].dobra=this.checked"></td>
-                <td><input type="number" style="width:85px" step="0.01" value="${linha.devido_brl??''}"
-                  onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas[${ri}].devido_brl=this.value?parseFloat(this.value):null"></td>
-                <td><input type="number" style="width:85px" step="0.01" value="${linha.pago_brl??''}"
-                  onchange="previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas[${ri}].pago_brl=this.value?parseFloat(this.value):null"></td>
-                <td><button style="color:#e74c3c; background:none; border:none; cursor:pointer;"
-                  onclick="previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas.splice(${ri},1); renderVerbas()">✕</button></td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      ` : '<div style="color:#6c757d; font-size:0.85rem; padding:8px 0;">Sem linhas mensais. O PJE-Calc gera automaticamente após salvar. Use lotes acima ou adicione overrides manuais abaixo.</div>'}
-      <button style="font-size:0.85rem; margin-top:6px;"
-        onclick="if(!previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas) previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas=[]; previaData.verbas_principais[${idx}].tabela_ocorrencias.linhas.push({ativo:true,data_inicial:'',data_final:'',valor:'CALCULADO',dobra:false,pago_brl:0}); renderVerbas()">+ Adicionar linha mensal</button>
-    </div>
+    ${linhas.length ? `
+    <table style="width:100%; max-width:640px; font-size:0.85rem; border-collapse:collapse;">
+      <thead><tr style="background:#fff3cd;">
+        <th style="padding:4px 6px; text-align:left;">Competência</th>
+        <th style="padding:4px 6px; text-align:left;">Devido (R$)</th>
+        <th style="padding:4px 6px; text-align:left;">Pago (R$)</th>
+      </tr></thead>
+      <tbody>
+        ${linhas.map(l => `
+          <tr style="${l.fora ? 'background:#f8d7da;' : ''}">
+            <td style="padding:3px 6px;">${l.mes}${l.rotulo ? ` <span style="color:#6c757d;">— ${l.rotulo}</span>` : ''}${l.fora ? ' <strong style="color:#c0392b;">fora do período da verba</strong>' : ''}</td>
+            <td style="padding:3px 6px;"><input type="number" step="0.01" style="width:130px;" value="${l.item?.valor_devido ?? ''}"
+              placeholder="${informada ? '0,00' : 'calculado'}"
+              onchange="ocSet(${idx}, '${esc(l.mes)}', ${l.k}, 'valor_devido', this.value, '${esc(l.rotulo)}')"></td>
+            <td style="padding:3px 6px;"><input type="number" step="0.01" style="width:130px;" value="${(l.item?.valor_pago || 0) > 0 ? l.item.valor_pago : ''}"
+              placeholder="0,00"${modo === 'global' ? ' disabled title="Dedução global: use o bloco Valor Pago"' : ''}
+              onchange="ocSet(${idx}, '${esc(l.mes)}', ${l.k}, 'valor_pago', this.value, '${esc(l.rotulo)}')"></td>
+          </tr>`).join('')}
+      </tbody>
+    </table>` : `<div style="font-size:0.85rem; color:#6c757d;">${total ? 'Nenhuma competência preenchida.' : 'Sem competências: confira o período e a ocorrência de pagamento da verba' + (p.ocorrencia_pagamento === 'PERIODO_AQUISITIVO' ? ' e os períodos aquisitivos deferidos na seção Férias.' : '.')}</div>`}
   </details>
   `;
 }
+
 
 function htmlVerba(v, idx) {
   const card = document.createElement('div');
@@ -2440,7 +2516,7 @@ function htmlVerba(v, idx) {
         </div>
       </details>
 
-      ${htmlTabelaOcorrencias(v, idx)}
+      ${htmlOcorrenciasVerba(v, idx)}
 
       <details class="fieldgroup">
         <summary class="fieldgroup-title" style="cursor:pointer;">Comentários / Observações</summary>
@@ -2627,6 +2703,12 @@ async function validarPrevia() {
         if (!f.quantidade?.tipo) erros.push(`Verba ${idx+1} (${nome}): fórmula sem Quantidade`);
         if (f.multiplicador == null || f.multiplicador <= 0) erros.push(`Verba ${idx+1} (${nome}): multiplicador inválido (>0)`);
       }
+    }
+    const _ocIt = _ocItens(v);
+    const _ocFora = _ocIt.filter(it => !ocNoPeriodo(v, it.mes)).map(it => it.mes);
+    if (_ocFora.length) erros.push(`Verba ${idx+1} (${nome}): competência(s) ${_ocFora.join(', ')} das Ocorrências fora do período da verba`);
+    if ((p.valor_pago?.valor_brl || 0) > 0 && _ocIt.some(it => (it.valor_pago || 0) > 0)) {
+      erros.push(`Verba ${idx+1} (${nome}): valor pago lançado nos Parâmetros (global) E nas Ocorrências (por competência) — escolha um`);
     }
     if (!p.periodo_inicio) erros.push(`Verba ${idx+1} (${nome}): período início`);
     if (!p.periodo_fim) erros.push(`Verba ${idx+1} (${nome}): período fim`);

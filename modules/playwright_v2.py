@@ -4581,7 +4581,9 @@ class PlaywrightAutomatorV2:
                         let ativo = null;
                         const cb = tr ? tr.querySelector('input[type="checkbox"][id$=":ativo"]') : null;
                         if (cb) ativo = cb.checked;
-                        out.push({idx: idx, dataInicial: data, valor: (inp.value || '').trim(), ativo: ativo});
+                        const pg = document.getElementById(inp.id.replace(/:valorDevido$/, ':valorPago'));
+                        out.push({idx: idx, dataInicial: data, valor: (inp.value || '').trim(), ativo: ativo,
+                                  pago: pg ? (pg.value || '').trim() : null});
                     }
                     return out;
                 }"""
@@ -4618,6 +4620,211 @@ class PlaywrightAutomatorV2:
             self._page.wait_for_timeout(400)
         except Exception as e:
             self.log(f"      ⚠ zerar ocorrência idx={idx}: {str(e)[:100]}")
+
+    # ── Ocorrências por competência (devido/pago) da verba principal ──────
+    @staticmethod
+    def _num_br(txt) -> float | None:
+        """'1.234,56' → 1234.56; vazio/None → None (campo em branco = calculado)."""
+        s = str(txt or "").strip().replace("R$", "").replace(" ", "")
+        if not s:
+            return None
+        if "," in s:
+            s = s.replace(".", "").replace(",", ".")
+        try:
+            return float(s)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _valores_mensais_da_verba(v) -> list:
+        """Itens de `ocorrencias_override.valores_mensais` da verba PRINCIPAL que
+        trazem devido e/ou pago por competência."""
+        ov = getattr(v, "ocorrencias_override", None)
+        if ov is None or getattr(ov, "modo", None) != "valores_mensais":
+            return []
+        return [o for o in (getattr(ov, "valores_mensais", None) or [])
+                if str(getattr(o, "mes", "") or "").strip()]
+
+    @staticmethod
+    def _casar_ocorrencias_por_competencia(linhas: list, itens: list) -> tuple[list, list]:
+        """Casa linha da grade ↔ item da prévia pela COMPETÊNCIA (MM/AAAA da
+        data da ocorrência: 20/12 ou a rescisão no 13º; o gozo ou a dispensa nas
+        férias). Competência repetida (duas férias na dispensa): k-ésima linha ↔
+        k-ésimo item, na ordem. Devolve (pares, itens sem linha)."""
+        por_mes: dict[str, list] = {}
+        for r in sorted(linhas, key=lambda x: x["idx"]):
+            por_mes.setdefault(r.get("mes") or "", []).append(r)
+        usados: dict[str, int] = {}
+        pares, faltantes = [], []
+        for o in itens:
+            mes = str(o.mes).strip()
+            k = usados.get(mes, 0)
+            usados[mes] = k + 1
+            fila = por_mes.get(mes) or []
+            if k < len(fila):
+                pares.append((fila[k], o))
+            else:
+                faltantes.append(o)
+        return pares, faltantes
+
+    def _registrar_pendencia_ocorrencias(self, nome: str, competencia: str, motivo: str) -> None:
+        if not hasattr(self, "_pendencias_ocorrencias"):
+            self._pendencias_ocorrencias = []
+        self._pendencias_ocorrencias.append(
+            {"verba": nome, "competencia": competencia, "motivo": motivo})
+
+    def _aplicar_valores_mensais_principal(self, v) -> bool:
+        """Devido/Pago POR COMPETÊNCIA na grade de Ocorrências da verba
+        (`ocorrencias_override.valores_mensais`) — verba CALCULADA ou INFORMADA,
+        de qualquer periodicidade não única (mensal, 13º, férias, semestral).
+
+        Antes só a verba INFORMADA tinha caminho (`_configurar_ocorrencias_
+        informado_inline`); em verba CALCULADA o override era ignorado em
+        silêncio e o PJC saía com `pago` 0 em todas as ocorrências (13º
+        expresso_adaptado, reproduzido 3×, 11/12/2026).
+
+        Roda na 14.0b, DEPOIS de todo Regerar (que é global e recria a grade —
+        #80-CM) e dos filtros de escopo, e NÃO regera depois. Regras:
+        - linha achada pela competência (nunca por índice cego);
+        - Pago: sempre o do item; Devido: só se `valor_devido` veio preenchido —
+          vazio/null mantém o calculado (o blur do Devido muda a ocorrência para
+          valor informado: não se toca no campo sem valor);
+        - verba INFORMADA: competência não listada = devido 0 (regra do #80-EE);
+        - competência sem linha, linha inativa ou valor que não fixou ⇒ pendência;
+        - releitura da grade após o save (ground truth do bean), retry ×3.
+        """
+        itens = self._valores_mensais_da_verba(v)
+        if not itens:
+            return True
+        nome = v.nome_pjecalc or getattr(v, "expresso_alvo", None) or "?"
+        _val = getattr(v.parametros, "valor", None)
+        informada = str(getattr(_val, "value", _val) or "").upper().endswith("INFORMADO")
+        self.log(f"  → Ocorrências por competência de '{nome}': {len(itens)} item(ns) na prévia")
+
+        def _ler():
+            linhas = self._ler_ocorrencias_da_grade()
+            for r in linhas:
+                d = str(r.get("dataInicial") or "")
+                r["mes"] = d[3:10] if len(d) == 10 else ""
+            if linhas and all(not r["mes"] for r in linhas):
+                # grade sem data nas linhas: ordem cronológica mensal a partir
+                # do início do período (só vale para ocorrência MENSAL)
+                import re as _re
+                _m = _re.match(r"\d{2}/(\d{2})/(\d{4})", str(getattr(v.parametros, "periodo_inicio", "") or ""))
+                _op = getattr(v.parametros, "ocorrencia_pagamento", None)
+                if _m and str(getattr(_op, "value", _op) or "MENSAL").upper().endswith("MENSAL"):
+                    base = int(_m.group(2)) * 12 + int(_m.group(1)) - 1
+                    for i, r in enumerate(sorted(linhas, key=lambda x: x["idx"])):
+                        r["mes"] = f"{(base + i) % 12 + 1:02d}/{(base + i) // 12}"
+            return linhas
+
+        def _esperado(linhas):
+            """→ ({idx: {'devido': x|None, 'pago': y|None, 'mes': m}}, faltantes)"""
+            pares, faltantes = self._casar_ocorrencias_por_competencia(linhas, itens)
+            alvo = {}
+            for r, o in pares:
+                dv = getattr(o, "valor_devido", None)
+                alvo[r["idx"]] = {
+                    "mes": r["mes"], "ativo": r.get("ativo"),
+                    "devido": float(dv) if dv is not None else None,
+                    "pago": float(getattr(o, "valor_pago", 0) or 0),
+                }
+            if informada and pares:
+                for r in linhas:
+                    if r["idx"] not in alvo and r.get("ativo") is not False:
+                        alvo[r["idx"]] = {"mes": r["mes"], "ativo": r.get("ativo"),
+                                          "devido": 0.0, "pago": None}
+            return alvo, faltantes
+
+        def _diferencas(linhas, alvo):
+            by = {r["idx"]: r for r in linhas}
+            difs = []
+            for idx, a in alvo.items():
+                cur = by.get(idx)
+                if cur is None:
+                    difs.append((idx, "linha", None, None)); continue
+                for campo, chave in (("devido", "valor"), ("pago", "pago")):
+                    if a[campo] is None:
+                        continue
+                    tem = self._num_br(cur.get(chave))
+                    if abs((tem or 0.0) - a[campo]) > 0.005 or (tem is None and a[campo] > 0):
+                        difs.append((idx, campo, a[campo], tem))
+            return difs
+
+        ultimo = "grade de ocorrências não abriu"
+        for tent in range(1, 5):  # até 3 gravações; a 4ª passada só relê
+            if not self._abrir_ocorrencias_da_verba(v):
+                self.log(f"    ⚠ grade de '{nome}' não abriu (tent {tent}/4)")
+                continue
+            linhas = _ler()
+            if not linhas:
+                ultimo = "grade de ocorrências vazia"
+                self.log(f"    ⚠ grade de '{nome}' vazia (tent {tent}/3)")
+                continue
+            alvo, faltantes = _esperado(linhas)
+            difs = _diferencas(linhas, alvo)
+            inativas = [(i, c, q, t) for i, c, q, t in difs if alvo[i]["ativo"] is False]
+            difs = [d for d in difs if d not in inativas]
+            if not difs:
+                for o in faltantes:
+                    self.log(f"    🛑 '{nome}': competência {o.mes} da prévia NÃO existe na grade "
+                             f"(datas da grade: {[r['dataInicial'] for r in linhas][:14]})")
+                    self._registrar_pendencia_ocorrencias(
+                        nome, str(o.mes), "competência sem ocorrência na grade do PJE-Calc")
+                for i, c, q, t in inativas:
+                    self.log(f"    🛑 '{nome}': ocorrência de {alvo[i]['mes']} está INATIVA — {c} {_fmt_br(q)} não lançado")
+                    self._registrar_pendencia_ocorrencias(
+                        nome, alvo[i]["mes"], f"ocorrência inativa — {c} {_fmt_br(q)} não lançado")
+                ok = not faltantes and not inativas
+                self.log(f"    {'✓' if ok else '⚠'} ocorrências de '{nome}' conferidas na grade: "
+                         + "; ".join(f"{a['mes']} devido={'calc.' if a['devido'] is None else _fmt_br(a['devido'])}"
+                                     f" pago={'—' if a['pago'] is None else _fmt_br(a['pago'])}"
+                                     for a in list(alvo.values())[:12]))
+                return ok
+            ultimo = "valor não fixou na grade após o save: " + "; ".join(
+                f"{alvo[i]['mes']} {c} {_fmt_br(q)}" for i, c, q, _t in difs[:8] if c != "linha")
+            if tent == 4:
+                break
+            # escrever: Devido primeiro (o blur re-renderiza a linha), depois Pago
+            for idx, campo, quer, _tem in sorted(difs, key=lambda d: (d[0], d[1])):
+                if campo == "linha":
+                    continue
+                try:
+                    self._page.evaluate(
+                        """([idx, suf, valor]) => {
+                            const el = [...document.querySelectorAll('input[id*=":listagem:"][id$=":' + suf + '"]')]
+                                .find(x => new RegExp(':listagem:' + idx + ':' + suf + '$').test(x.id));
+                            if (!el || el.disabled) return false;
+                            el.focus();
+                            el.value = valor;
+                            el.dispatchEvent(new Event('input', {bubbles: true}));
+                            el.dispatchEvent(new Event('change', {bubbles: true}));
+                            el.dispatchEvent(new Event('blur', {bubbles: true}));
+                            return true;
+                        }""",
+                        [idx, "valorDevido" if campo == "devido" else "valorPago", _fmt_br(quer)],
+                    )
+                    self._aguardar_ajax(3000)
+                    self._page.wait_for_timeout(200)
+                except Exception as _e:
+                    self.log(f"      ⚠ {campo}[{alvo[idx]['mes']}]: {str(_e)[:90]}")
+            self.log(f"    → '{nome}': {len(difs)} valor(es) escritos na grade (gravação {tent}/3): "
+                     + "; ".join(f"{alvo[i]['mes']} {c}={_fmt_br(q)}" for i, c, q, _t in difs[:12] if c != 'linha'))
+            try:
+                self._clicar_salvar_flex()
+                if not self._aguardar_operacao_sucesso(timeout_ms=20000, bloqueante=False):
+                    self.log(f"    ⚠ save da grade de '{nome}' sem confirmação — relendo")
+                self._filtros_escopo_salvaram = True
+                self._ocorrencias_editadas = True
+            except Exception as _e:
+                self.log(f"    ⚠ salvar grade de '{nome}': {str(_e)[:90]}")
+            try:
+                self._aguardar_servidor_ocioso(contexto=f"pós-save ocorrências '{nome}'")
+            except Exception:
+                pass
+        self.log(f"    🛑 OCORRÊNCIAS POR COMPETÊNCIA NÃO CONFIRMADAS em '{nome}': {ultimo}")
+        self._registrar_pendencia_ocorrencias(nome, "—", ultimo)
+        return False
 
     def _registrar_pendencia_escopo(self, nome: str, ji: str, jf: str, motivo: str) -> None:
         """#80-CG: acumula falhas de aplicação do escopo deferido para que
@@ -15825,6 +16032,15 @@ class PlaywrightAutomatorV2:
                         self.log(f"  ⚠ #80-CX férias: {str(_ef)[:140]}")
         except Exception as _e:
             self.log(f"  ⚠ escopo deferido pré-Liquidar: {str(_e)[:150]}")
+        # Devido/Pago por competência (`ocorrencias_override.valores_mensais`):
+        # ÚLTIMA edição da verba — depois de todo Regerar e dos filtros acima.
+        for _v in (self.previa.verbas_principais or []):
+            try:
+                self._aplicar_valores_mensais_principal(_v)
+            except Exception as _e:
+                self.log(f"  🛑 ocorrências por competência de '{_v.nome_pjecalc}': {str(_e)[:150]}")
+                self._registrar_pendencia_ocorrencias(
+                    _v.nome_pjecalc or "?", "—", f"erro ao aplicar: {str(_e)[:100]}")
         self._sonda_escopo("B2-pos-filtro-pre-liquidar")
         # #80-EG (0000448-36, 3ª execução, 09/10/2026): os saves das grades de
         # escopo (13º janela + férias #80-CX, um atrás do outro) deixam o
@@ -17197,6 +17413,8 @@ class PlaywrightAutomatorV2:
                         if dt is None:
                             continue
                         ocs.append({"data": dt, "valor": _num(dd.get("devido", "0")),
+                                    "pago": _num(dd.get("pago", "0")),
+                                    "ativa": (dd.get("ativo", "true") or "true").strip().lower() != "false",
                                     "avos": dd.get("quantidade", ""),
                                     # #80-CT: o PJC carrega o período aquisitivo
                                     # de cada ocorrência de férias — é a chave
@@ -17424,6 +17642,52 @@ class PlaywrightAutomatorV2:
                 "pjc": "; ".join(f"{a}→{b}" for a, b in sorted(achados)),
             })
 
+        # ── DEVIDO/PAGO POR COMPETÊNCIA: prévia (valores_mensais) × PJC ──
+        # 11/12/2026: o 13º com `valores_mensais` saiu 3× com pago 0 em todas as
+        # ocorrências e a conferência dizia ok — só olhava verbas e reflexos.
+        for v in (self.previa.verbas_principais or []):
+            itens = self._valores_mensais_da_verba(v)
+            if not itens:
+                continue
+            pv = _casar(v.nome_pjecalc or getattr(v, "expresso_alvo", "") or "")
+            if not pv:
+                continue  # verba ausente do PJC: é o #80-AK que reporta
+            _linhas = [{"idx": i, "mes": o["data"].strftime("%m/%Y"), **o}
+                       for i, o in enumerate(sorted(pv["ocs"], key=lambda o: o["data"]))]
+            _pares, _falt = self._casar_ocorrencias_por_competencia(_linhas, itens)
+            _div = []
+            for o in _falt:
+                _div.append({"verba": v.nome_pjecalc, "competencia": str(o.mes), "campo": "ocorrência",
+                             "previa": "prevista", "pjc": "não existe"})
+            _casadas = set()
+            for r, o in _pares:
+                _casadas.add(r["idx"])
+                _pg = float(getattr(o, "valor_pago", 0) or 0)
+                if abs(r["pago"] - _pg) > 0.01:
+                    _div.append({"verba": v.nome_pjecalc, "competencia": r["mes"], "campo": "pago",
+                                 "previa": round(_pg, 2), "pjc": round(r["pago"], 2)})
+                _dv = getattr(o, "valor_devido", None)
+                if _dv is not None and abs(r["valor"] - float(_dv)) > 0.01:
+                    _div.append({"verba": v.nome_pjecalc, "competencia": r["mes"], "campo": "devido",
+                                 "previa": round(float(_dv), 2), "pjc": round(r["valor"], 2)})
+            # competência NÃO listada: o pago só pode vir do Valor Pago global
+            _vp = getattr(v.parametros, "valor_pago", None)
+            _vpt = getattr(_vp, "tipo", None)
+            _global = (float(getattr(_vp, "valor_brl", 0) or 0) > 0
+                       or str(getattr(_vpt, "value", _vpt) or "").upper().endswith("CALCULADO"))
+            if not _global:
+                for r in _linhas:
+                    if r["idx"] not in _casadas and abs(r["pago"]) > 0.01:
+                        _div.append({"verba": v.nome_pjecalc, "competencia": r["mes"], "campo": "pago",
+                                     "previa": 0.0, "pjc": round(r["pago"], 2)})
+            if _div:
+                res["ok"] = False
+                res.setdefault("ocorrencias_divergentes", []).extend(_div)
+        _poc = list(getattr(self, "_pendencias_ocorrencias", []) or [])
+        if _poc:
+            res["ok"] = False
+            res["ocorrencias_nao_aplicadas"] = _poc
+
         # ── #80-DN: cartão de ponto — meses do período SEM apuração no PJC ──
         # (0001156-86: 11/2025–04/2026 com Hs Trabalhadas/Hs EXT/Hs
         # Interjornada = 0 em todas as colunas → HE 50% e INTERVALO
@@ -17520,6 +17784,12 @@ class PlaywrightAutomatorV2:
                          f"Férias do PJE-Calc — as férias apuram fora do deferido")
             for pd in res.get("pendencias_aplicacao", []):
                 self.log(f"      • escopo NÃO aplicado em {pd['verba']} ({pd['janela']}): {pd['motivo']}")
+            for _od in res.get("ocorrencias_divergentes", []):
+                self.log(f"      • {_od['verba']} — ocorrência {_od['competencia']}: {_od['campo']} "
+                         f"da prévia = {_od['previa']} × PJC = {_od['pjc']}")
+            for _on in res.get("ocorrencias_nao_aplicadas", []):
+                self.log(f"      • {_on['verba']} — ocorrência {_on['competencia']} NÃO lançada "
+                         f"pela automação: {_on['motivo']}")
             for _cz in res.get("cartao_meses_zerados", []):
                 self.log(f"      • #80-DN cartão de ponto {_cz['cartao']}: {len(_cz['meses'])} mês(es) "
                          f"SEM apuração no PJC ({', '.join(_cz['meses'])}) — verbas "

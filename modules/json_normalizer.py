@@ -3081,6 +3081,34 @@ def _norm_reflexos_sem_checkbox_viram_manual(data: dict[str, Any]) -> None:
             )
 
 
+def _norm_ocorrencias_calculada_devido_zero(data: dict[str, Any]) -> None:
+    """Verba CALCULADA com pago por competência: `valor_devido: 0` ao lado de um
+    `valor_pago` > 0 é o hábito de preencher o campo, não uma ordem de zerar a
+    ocorrência (o resultado seria diferença negativa). Vira `null` = manter o
+    devido calculado pelo PJE-Calc. Antes da prévia: o revisor vê o campo vazio.
+    """
+    if not isinstance(data, dict):
+        return
+    for v in data.get("verbas_principais") or []:
+        if not isinstance(v, dict):
+            continue
+        p = v.get("parametros") if isinstance(v.get("parametros"), dict) else {}
+        if str(getattr(p.get("valor"), "value", p.get("valor")) or "").upper() != "CALCULADO":
+            continue
+        ov = v.get("ocorrencias_override")
+        if not isinstance(ov, dict) or ov.get("modo") != "valores_mensais":
+            continue
+        for o in ov.get("valores_mensais") or []:
+            if not isinstance(o, dict):
+                continue
+            try:
+                if o.get("valor_devido") is not None and float(o["valor_devido"]) == 0 \
+                        and float(o.get("valor_pago") or 0) > 0:
+                    o["valor_devido"] = None
+            except (TypeError, ValueError):
+                pass
+
+
 def _norm_informado_ocorrencia_unica_periodo_mes(data: dict[str, Any]) -> None:
     """#80-EE — verba INFORMADA de ocorrência ÚNICA ⇒ período = o próprio mês.
 
@@ -3983,6 +4011,7 @@ def normalize_v2_json(
     # (multa normativa etc.) tem o período restrito ao mês — o PJE-Calc gera
     # 1 ocorrência, sem depender da Fase 5 (grade de ocorrências).
     _norm_informado_ocorrencia_unica_periodo_mes(data)
+    _norm_ocorrencias_calculada_devido_zero(data)
 
     # 4b. Cartão de Ponto — sanitização + migração + defaults
     #

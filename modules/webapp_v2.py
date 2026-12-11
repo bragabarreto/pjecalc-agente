@@ -500,6 +500,15 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
                         f"{_pv2['pjc']}). O save de parâmetros dessa verba não "
                         f"persistiu: corrija o período no PJE-Calc e Regerar "
                         f"Ocorrências (Sobrescrever).</p>")
+                for _od in _esc.get("ocorrencias_divergentes", []):
+                    _eb.append(
+                        f"<p><b>{_od['verba']}</b> — ocorrência de <b>{_od['competencia']}</b>: "
+                        f"{_od['campo']} da prévia = {_od['previa']}, no PJC = {_od['pjc']}. "
+                        f"Ajuste na página de Ocorrências da verba no PJE-Calc.</p>")
+                for _on in _esc.get("ocorrencias_nao_aplicadas", []):
+                    _eb.append(
+                        f"<p><b>{_on['verba']}</b> — ocorrência {_on['competencia']}: a automação "
+                        f"não lançou o devido/pago por competência ({_on['motivo']}).</p>")
                 for _pd in _esc.get("pendencias_aplicacao", []):
                     _eb.append(
                         f"<p><b>{_pd['verba']}</b> — a automação não conseguiu "

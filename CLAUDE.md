@@ -558,6 +558,52 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Regra obrigatória — Devido e pago POR COMPETÊNCIA vão na página de Ocorrências (11/12/2026) — NÃO REVERTER
+
+> **Regra do juiz:** dedução GLOBAL da parcela (valor único) → bloco "Valor
+> Pago" dos PARÂMETROS. Dedução MENSAL/POR COMPETÊNCIA → página de OCORRÊNCIAS
+> da verba, linha a linha, depois de salvar os parâmetros. Vale para toda verba
+> não única (mensal, 13º, férias, trimestral, semestral), CALCULADA ou
+> INFORMADA. Verba de lançamento único (DESLIGAMENTO) fica só nos parâmetros.
+>
+> **Bug:** `verbas_principais[N].ocorrencias_override.valores_mensais` só tinha
+> caminho no bot para verba INFORMADA. Em verba CALCULADA (13º
+> expresso_adaptado, 3 execuções) era ignorado em silêncio: PJC com `pago` 0 em
+> todas as ocorrências, e a conferência prévia × PJC dizia ok. A prévia também
+> não mostrava o campo (a seção "Tabela de Ocorrências" gravava
+> `tabela_ocorrencias`, que a automação nunca leu — removida da tela).
+>
+> **Camadas:**
+> - **Prompt** (`DEDUÇÃO GLOBAL × POR COMPETÊNCIA`): `mes` = competência da data
+>   da ocorrência (13º: `12/AAAA` e o mês da rescisão; férias: uma linha por PA,
+>   na ordem); em verba CALCULADA o `valor_devido` é OMITIDO.
+> - **Schema**: competência fora do período da verba é ERRO
+>   (`_check_competencias_das_ocorrencias`). Normalizer: em verba CALCULADA,
+>   `valor_devido: 0` ao lado de pago > 0 vira `null`.
+> - **Prévia** (`htmlOcorrenciasVerba`): linhas geradas por período ×
+>   ocorrência de pagamento, colunas Competência / Devido (vazio = calculado) /
+>   Pago, e a escolha explícita global × por competência (uma zera a outra). Só
+>   as competências preenchidas são gravadas.
+> - **Bot** (`_aplicar_valores_mensais_principal`, seção 14.0b): roda DEPOIS de
+>   todo Regerar (global — recria a grade, #80-CM) e dos filtros de escopo, e
+>   não regera depois. Linha achada pela competência (MM/AAAA da Data Inicial;
+>   competência repetida casa pela ordem). O campo Devido só é tocado quando
+>   `valor_devido` veio preenchido — o blur dele chama `mudarValorDevido()` e
+>   muda a ocorrência para valor informado. Releitura da grade após o save,
+>   até 3 gravações; competência sem linha, linha inativa ou valor que não
+>   fixou → pendência.
+> - **Gate pós-PJC** (`_verificar_escopo_deferido_pjc`): `ocorrencias_divergentes`
+>   (devido/pago da prévia × PJC, e pago em competência não listada) e
+>   `ocorrencias_nao_aplicadas` — aparecem na página do cálculo e no
+>   `pjecalc_resultado`.
+>
+> ⚠️ Ainda **não validado em execução real no PJE-Calc** (só com grade
+> simulada). Alerta esperado na liquidação: "divergência entre o valor pago das
+> ocorrências e as marcações" (não bloqueia). Testes:
+> `tests/test_ocorrencias_por_competencia.py`.
+
+---
+
 ## Regra obrigatória — Menus do reflexo são selecionados pelo RÓTULO (#80-ET) — NÃO REVERTER
 
 > **0001484-16 (06/12/2026):** no form de Parâmetros do reflexo, "Período da
