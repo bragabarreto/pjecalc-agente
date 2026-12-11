@@ -43,7 +43,9 @@ def test_download_capturado_com_listener_antes_do_clique():
     assert "tipoDeRelatorio" in corpo and "!cb.disabled" in corpo
     # página aberta por CLIQUE no menu, confirmada pelo DOM real
     abrir = SRC[SRC.index("def _abrir_pagina_relatorio"):SRC.index("def _capturar_pdf_relatorio")]
-    assert "li_operacoes_imprimir" in abrir and "imprimirConsolidado" in abrir
+    assert "imprimirConsolidado" in abrir
+    # id REAL do item do menu (auditoria do DOM): li_calculo_relatorios, ANTES do inferido
+    assert abrir.index("'li_calculo_relatorios'") < abrir.index("'li_operacoes_imprimir'")
     assert "goto(" not in abrir
 
 

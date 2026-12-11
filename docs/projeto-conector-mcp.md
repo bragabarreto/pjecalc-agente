@@ -185,7 +185,9 @@ a skill. Testes: `tests/test_webapp_mcp.py`.
 |---|---|---|
 | `pjecalc_status(sessao)` | Fase, posição na fila, pendências | fila da fase 1 |
 | `pjecalc_executar(sessao)` | Enfileira a automação, só se a prévia foi confirmada na tela | `/api/executar/v2` |
-| `pjecalc_resultado(sessao)` | Link do PJC, fidelidade, guardas pós-PJC | `.fidelidade.json`, `/api/pendencias` |
+| `pjecalc_resultado(sessao)` | Link do PJC, fidelidade, guardas pós-PJC, conferência de valores, execuções | `.fidelidade.json`, `/api/pendencias` |
+| `pjecalc_ler_pjc(sessao, modo, execucao, offset)` | Conteúdo do .PJC lido no servidor: resumo estruturado, XML integral em partes ou comparação entre execuções | `modules/pjc_leitura.py` |
+| `pjecalc_ler_relatorio(sessao, execucao, paginas, offset)` | Texto do relatório PDF, em partes | `modules/pjc_leitura.py` |
 | `pjecalc_meus_calculos(q)` | Histórico de cálculos da conta | `/api/processos` |
 | `pjecalc_enviar_arquivo` | Link pessoal para subir sentença, documentos ou PJC definitivo | novo |
 

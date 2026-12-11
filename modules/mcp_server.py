@@ -30,6 +30,7 @@ import time
 import uuid
 from datetime import datetime, timedelta
 from html import escape
+from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request
@@ -334,7 +335,8 @@ MODO B — o app extrai (sempre nesta ordem):
 4c. Confirmação da prévia: é decisão do usuário. Ele pode confirmar no site ou pedir a você, aqui no chat. Antes de chamar pjecalc_confirmar_previa, mostre o que ficou em aberto na conferência (ou diga que não há pendências) e espere ele dizer, com as palavras dele, que confirma. Nunca confirme por iniciativa própria, nem por "ok" dado a outra pergunta.
 5. Depois de confirmada a prévia (no site ou por pjecalc_confirmar_previa) e de o usuário mandar executar, pjecalc_executar. O cálculo entra numa fila (um por vez) e leva de 10 a 40 minutos.
 6. Acompanhamento: logo após pjecalc_executar, chame pjecalc_acompanhar com ja_informado=0 e repita, sempre com o último percentual que você informou. A ferramenta espera até 40 segundos e devolve quando o andamento cruza a próxima dezena (10%, 20%… 100%): a cada dezena nova, escreva UMA linha ao usuário ("Andamento: 40% — Verbas (3 de 7)"); quando ela disser que não há novidade, não escreva nada e chame de novo. O conector não consegue mandar mensagens sozinho — o aviso só chega enquanto você estiver chamando. Se o usuário preferir não esperar, pare e diga que ele pode perguntar depois (pjecalc_status mostra o percentual e as últimas linhas do registro).
-7. Em 100%, pjecalc_resultado para o link do .PJC e as pendências.
+7. Em 100%, pjecalc_resultado: links do .PJC e do relatório para o usuário, e a conferência prévia × PJC com as pendências (inclusive de VALORES: esperado × encontrado).
+7b. Conferência do cálculo pronto: você não precisa (nem consegue) baixar os links. Leia o cálculo com pjecalc_ler_pjc (modo resumo: ocorrências de cada verba, FGTS por competência, contribuição social, imposto de renda, honorários, custas e totais) e o relatório com pjecalc_ler_relatorio, e confira os NÚMEROS contra a sentença e os documentos. Erro que se corrige pela prévia: mostre ao usuário, aplique com pjecalc_alterar_previa o que ele aprovar e reexecute SÓ a pedido dele; depois compare as duas execuções com pjecalc_ler_pjc modo=comparar. Ajuste que só pode ser feito dentro do PJE-Calc: o usuário corrige lá e devolve o cálculo (pjecalc_enviar_arquivo → pjecalc_enviar_calculo_corrigido), e o aplicativo aprende com a diferença entre os dois arquivos.
 8. Aprendizado (o aplicativo melhora com cada cálculo; nada disto altera o cálculo): ao corrigir a prévia com pjecalc_alterar_previa, preencha `motivo` em cada alteração (o trecho da sentença e o que o usuário disse). O que foi constatado na conversa e não virou alteração — erro de leitura da sentença corrigido no seu resumo (modo A), pendência da execução, divergência no .PJC ou no relatório — registre com pjecalc_registrar_aprendizado, só o que o usuário confirmou. Ao entregar o resultado, diga ao usuário que, se ele corrigir o cálculo no PJE-Calc, pode enviar o cálculo corrigido — o .PJC, o relatório em PDF, ou os dois — e dizer o que corrigiu, para o aplicativo aprender (pjecalc_enviar_arquivo → pjecalc_enviar_calculo_corrigido). pjecalc_aprendizado mostra o que foi aprendido e as contradições que aguardam a decisão dele.
 
 DADOS DO CÁLCULO: a sentença raramente traz todos (gozo de férias, salários mês a mês, FGTS depositado, valores pagos, jornada). Busque-os no processo inteiro, nesta ordem: o que o usuário informou ou anexou; os autos, por acesso direto, se houver na conversa um conector que leia o processo pelo número (no Claude, o Apoia) — contestação, recibos e avisos de férias, folhas, CTPS, extrato do FGTS, TRCT; e a sentença, que prevalece quando fixa o dado. Diga de que peça saiu cada dado. Só o que não estiver em lugar nenhum vira pergunta; se o usuário autorizar, fica o padrão do PJE-Calc, e você avisa o efeito.
@@ -349,6 +351,9 @@ def _ferramenta(nome: str, descricao: str, props: dict, obrig: list[str]) -> dic
 
 _SESSAO = {"sessao": {"type": "string", "description": "Identificador da sessão devolvido por pjecalc_extrair_iniciar"}}
 _ENVIO = {"envio": {"type": "string", "description": "Código devolvido por pjecalc_enviar_arquivo, depois que o usuário enviou os arquivos pelo link (opcional)"}}
+
+_SECOES_PJC = ("totais", "verbas", "historicos", "fgts", "contribuicao_social",
+               "imposto_de_renda", "honorarios", "custas")
 
 FERRAMENTAS = [
     _ferramenta("pjecalc_enviar_arquivo",
@@ -472,8 +477,38 @@ FERRAMENTAS = [
                 {**_SESSAO, "ja_informado": {"type": "integer", "description": "Último percentual que você já informou ao usuário (0 na primeira chamada)"}},
                 ["sessao"]),
     _ferramenta("pjecalc_resultado",
-                "Resultado do cálculo: link do .PJC, conferência prévia × PJC e pendências.",
+                "Resultado do cálculo: links do .PJC e do relatório (para o USUÁRIO baixar), "
+                "execuções da sessão, conferência prévia × PJC — verbas, reflexos e VALORES "
+                "(esperado × encontrado) — e pendências. Para você mesmo ler os arquivos, use "
+                "pjecalc_ler_pjc e pjecalc_ler_relatorio.",
                 _SESSAO, ["sessao"]),
+    _ferramenta("pjecalc_ler_pjc",
+                "Lê o .PJC gerado, no servidor, e devolve o CONTEÚDO (sem link — use esta ferramenta "
+                "em vez de tentar baixar o arquivo). modo=\"resumo\" (padrão): por verba, cada "
+                "ocorrência vigente (data, devido, pago, diferença); FGTS por competência (base do "
+                "histórico, base das verbas, depositado, valor, multa); contribuição social e imposto "
+                "de renda; honorários (base e valor), custas e totais da liquidação. modo=\"integral\": "
+                "o XML em partes. modo=\"comparar\": só os valores que mudaram entre duas execuções "
+                "(verba, competência, antes, depois). As respostas vêm em partes de ~30 mil "
+                "caracteres: havendo next_offset, chame de novo com ele. Use para conferir o cálculo "
+                "contra a sentença e os documentos antes de dizer que está correto.",
+                {**_SESSAO,
+                 "modo": {"type": "string", "enum": ["resumo", "integral", "comparar"]},
+                 "execucao": {"type": "string", "description": "Qual execução: número de ordem (1, 2…) ou horário (ex.: \"16:13\"). Padrão: a última"},
+                 "comparar_com": {"type": "string", "description": "Só no modo comparar: a execução ANTERIOR (número ou horário). Padrão: a que precede `execucao`"},
+                 "secao": {"type": "string", "enum": list(_SECOES_PJC), "description": "Só no modo resumo: devolve apenas esta seção"},
+                 "verba": {"type": "string", "description": "Só no modo resumo: apenas as verbas cujo nome contém este texto"},
+                 "offset": {"type": "integer", "description": "next_offset da resposta anterior (0 na primeira)"}},
+                ["sessao"]),
+    _ferramenta("pjecalc_ler_relatorio",
+                "Lê o relatório do cálculo em PDF (PJE-Calc > Operações > Imprimir), gerado ao fim de "
+                "cada execução, e devolve o TEXTO extraído, página a página, em partes de ~30 mil "
+                "caracteres (havendo next_offset, chame de novo com ele). Sem link.",
+                {**_SESSAO,
+                 "execucao": {"type": "string", "description": "Número de ordem ou horário da execução. Padrão: a última"},
+                 "paginas": {"type": "string", "description": "Ex.: \"3\", \"2-5\", \"1,4-6\". Padrão: todas"},
+                 "offset": {"type": "integer", "description": "next_offset da resposta anterior (0 na primeira)"}},
+                ["sessao"]),
     _ferramenta("pjecalc_meus_calculos",
                 "Lista os cálculos da conta, do mais recente para o mais antigo.",
                 {"busca": {"type": "string", "description": "Número do processo ou nome da parte (opcional)"}},
@@ -1717,14 +1752,198 @@ def _t_resultado(args: dict, base: str) -> str:
             erros = [m for m in runner.logs if "ERRO" in m.upper() or "🛑" in m][-8:]
             if erros:
                 partes.append("Registro do que impediu:\n" + "\n".join(erros))
+    fid = {}
     try:
         fid = json.loads((_STORE_DIR / f"{sid}.fidelidade.json").read_text(encoding="utf-8"))
-        partes.append("Conferência prévia × PJC (repasse ao usuário como está):\n"
-                      + json.dumps(fid, ensure_ascii=False, indent=1)[:6000])
     except Exception:
         pass
+    cv = fid.pop("conferencia_valores", None)
+    if fid:
+        partes.append("Conferência prévia × PJC (repasse ao usuário como está):\n"
+                      + json.dumps(fid, ensure_ascii=False, indent=1)[:6000])
+    try:
+        execs = _execucoes(sid)
+        if execs:
+            partes.append("Execuções desta sessão (para ler: pjecalc_ler_pjc / pjecalc_ler_relatorio; "
+                          "para ver o que mudou: pjecalc_ler_pjc com modo=comparar):\n"
+                          + "\n".join(_linha_execucao(x) for x in execs))
+            if cv is None or (fid.get("pjc") and fid.get("pjc") != execs[-1]["pjc"]):
+                from modules import pjc_leitura as L
+                cv = L.conferir_valores(_limpar(_previa(sid) or {}),
+                                        L.resumo(Path(execs[-1]["pjc"]).read_bytes()))
+                cv["nota"] = "calculada agora, com a prévia como está neste momento"
+    except Exception:
+        logger.exception("mcp: conferência de valores falhou")
+    if cv:
+        partes.append(_texto_conferencia_valores(cv)
+                      + (f"\n({cv['nota']})" if cv.get("nota") else ""))
     partes.append(f"Página do cálculo: {base}/instrucoes/v2/{sid}")
     return "\n\n".join(partes)
+
+
+# ── leitura do .PJC e do relatório no servidor (11/12/2026) ──────────────────
+# O assistente na nuvem não baixa o link assinado (a rede dele bloqueia). Estas
+# ferramentas devolvem o CONTEÚDO, lido aqui, só de sessão da própria conta
+# (`_exigir_sessao`) e só dos arquivos que o registro DESSA sessão aponta.
+# Nenhuma cria link.
+_PARTE = 30000
+
+
+def _pagina(texto: str, offset: int) -> tuple[str, int | None]:
+    """Fatia `texto` a partir de `offset`, cortando em fim de linha quando há."""
+    offset = max(0, min(int(offset or 0), len(texto)))
+    fim = min(offset + _PARTE, len(texto))
+    if fim < len(texto):
+        nl = texto.rfind("\n", offset, fim)
+        if nl > offset:
+            fim = nl + 1
+    return texto[offset:fim], (fim if fim < len(texto) else None)
+
+
+def _rodape(prox: int | None, total: int) -> str:
+    if prox is None:
+        return "\n\n[fim]"
+    return (f"\n\n[continua: {prox} de {total} caracteres — chame de novo com offset={prox} "
+            "e os mesmos argumentos]")
+
+
+def _execucoes(sid: str) -> list[dict]:
+    from modules import pjc_leitura as L
+    return L.execucoes_da_sessao(sid, (_calculo(sid) or {}).get("pjc"))
+
+
+def _linha_execucao(e: dict) -> str:
+    return (f"{e['n']}. .PJC gravado em {e.get('gerado') or '?'}"
+            + (f" (execução iniciada em {e['inicio']})" if e.get("inicio") else "")
+            + (" · com relatório PDF" if e.get("pdf") else " · sem relatório PDF"))
+
+
+def _execucao_pedida(sid: str, qual, execs: list[dict] | None = None) -> tuple[dict, list[dict]]:
+    from modules import pjc_leitura as L
+    execs = _execucoes(sid) if execs is None else execs
+    if not execs:
+        raise ErroFerramenta("Esta sessão ainda não tem .PJC gerado. Veja pjecalc_status.")
+    e = L.escolher_execucao(execs, qual)
+    if e is None:
+        raise ErroFerramenta(f"Execução \"{qual}\" não encontrada. Execuções desta sessão:\n"
+                             + "\n".join(_linha_execucao(x) for x in execs))
+    return e, execs
+
+
+def _texto_resumo(r: dict, secao: str, verba: str) -> str:
+    """Resumo em JSON com UMA verba / UMA seção por linha (as partes cortam em linha)."""
+    def j(o):
+        return json.dumps(o, ensure_ascii=False, separators=(",", ":"))
+    linhas = []
+    for k in ("arquivo", "calculo") + _SECOES_PJC:
+        if secao and k != secao:
+            continue
+        v = r.get(k)
+        if k in ("verbas", "historicos"):
+            itens = [x for x in v or [] if not (k == "verbas" and verba)
+                     or verba.lower() in x["nome"].lower()]
+            linhas.append(f'"{k}": [')
+            linhas.extend(j(x) + "," for x in itens)
+            linhas.append("]")
+        elif k in ("fgts", "contribuicao_social") and isinstance(v, dict):
+            comps = v.get("competencias") or []
+            linhas.append(f'"{k}": ' + j({a: b for a, b in v.items() if a != "competencias"}))
+            linhas.append(f'"{k}.competencias": [')
+            linhas.extend(j(x) + "," for x in comps)
+            linhas.append("]")
+        else:
+            linhas.append(f'"{k}": ' + j(v))
+    return "\n".join(linhas)
+
+
+def _t_ler_pjc(args: dict, base: str) -> str:
+    from modules import pjc_leitura as L
+    sid = _exigir_sessao(args)
+    modo = str(args.get("modo") or "resumo").strip().lower()
+    if modo not in ("resumo", "integral", "comparar"):
+        raise ErroFerramenta('modo deve ser "resumo", "integral" ou "comparar".')
+    e, execs = _execucao_pedida(sid, args.get("execucao"))
+    cab = f"Execução {e['n']} de {len(execs)} — " + _linha_execucao(e)[3:]
+    dados = Path(e["pjc"]).read_bytes()
+    if modo == "comparar":
+        if args.get("comparar_com"):
+            ant, _ = _execucao_pedida(sid, args["comparar_com"], execs)
+        else:
+            ant = next((x for x in reversed(execs) if x["n"] < e["n"]), None)
+            if ant is None:
+                raise ErroFerramenta("Não há execução anterior para comparar. Execuções desta sessão:\n"
+                                     + "\n".join(_linha_execucao(x) for x in execs))
+        if ant["n"] == e["n"]:
+            raise ErroFerramenta("As duas execuções são a mesma.")
+        difs = L.comparar(L.resumo(Path(ant["pjc"]).read_bytes()), L.resumo(dados))
+        cab = (f"ANTES: execução {ant['n']} ({ant.get('gerado')}) · DEPOIS: execução {e['n']} "
+               f"({e.get('gerado')}) — {len(difs)} valor(es) mudaram. Valores nominais do .PJC; "
+               "null = não existe ou ocorrência inativa.")
+        corpo = "\n".join(json.dumps(d, ensure_ascii=False, separators=(",", ":")) for d in difs) \
+            or "Nenhum valor mudou entre as duas execuções."
+    elif modo == "integral":
+        nome, corpo = L.xml_do_pjc(dados)
+        cab += f"\nArquivo: {nome} — XML integral (ISO-8859-1 convertido), {len(corpo)} caracteres."
+    else:
+        secao = str(args.get("secao") or "").strip().lower()
+        if secao and secao not in _SECOES_PJC:
+            raise ErroFerramenta("secao deve ser uma de: " + ", ".join(_SECOES_PJC))
+        corpo = _texto_resumo(L.resumo(dados), secao, str(args.get("verba") or "").strip())
+        cab += ("\nValores NOMINAIS gravados no .PJC (sem correção nem juros, salvo totais, honorários e "
+                "custas, que são os da liquidação). Ocorrências: só a versão vigente; inativa vem com "
+                "\"ativa\":false. Datas DD/MM/AAAA.")
+        if len(execs) > 1:
+            cab += "\nExecuções desta sessão:\n" + "\n".join(_linha_execucao(x) for x in execs)
+    parte, prox = _pagina(corpo, args.get("offset") or 0)
+    return cab + "\n\n" + parte + _rodape(prox, len(corpo))
+
+
+def _t_ler_relatorio(args: dict, base: str) -> str:
+    from modules import pjc_leitura as L
+    sid = _exigir_sessao(args)
+    e, execs = _execucao_pedida(sid, args.get("execucao"))
+    if not e.get("pdf"):
+        com = [str(x["n"]) for x in execs if x.get("pdf")]
+        raise ErroFerramenta(
+            f"A execução {e['n']} ({e.get('gerado')}) não tem relatório em PDF: ele não foi gerado "
+            "naquela execução (o registro traz o motivo na linha \"Relatório PDF não gerado\"). "
+            + (f"Execuções com relatório: {', '.join(com)}. " if com else "")
+            + "Os números do cálculo estão em pjecalc_ler_pjc; o relatório passa a ser gerado na "
+            "próxima execução, que só o usuário pode pedir.")
+    try:
+        paginas = L.texto_do_pdf(Path(e["pdf"]))
+    except Exception as ex:  # noqa: BLE001
+        logger.exception("mcp: leitura do relatório PDF falhou")
+        raise ErroFerramenta(f"Não foi possível extrair o texto do relatório ({type(ex).__name__}).")
+    idx = L.faixa_de_paginas(args.get("paginas"), len(paginas)) if args.get("paginas") \
+        else list(range(len(paginas)))
+    if not idx:
+        raise ErroFerramenta(f"Páginas fora do relatório, que tem {len(paginas)} página(s).")
+    corpo = "\n\n".join(f"===== página {i + 1} de {len(paginas)} =====\n{paginas[i]}" for i in idx)
+    parte, prox = _pagina(corpo, args.get("offset") or 0)
+    return (f"Relatório do cálculo — execução {e['n']} de {len(execs)} ({e.get('gerado')}), "
+            f"{len(paginas)} página(s), {Path(e['pdf']).name}\n\n" + parte + _rodape(prox, len(corpo)))
+
+
+def _texto_conferencia_valores(cv: dict) -> str:
+    pend = cv.get("pendencias") or []
+    linhas = []
+    if pend:
+        linhas.append(f"CONFERÊNCIA DE VALORES prévia × PJC: {len(pend)} divergência(s) — "
+                      "esperado (prévia) × encontrado (.PJC):")
+        for p in pend[:80]:
+            linhas.append(f"- {p['item']}" + (f" · {p['competencia']}" if p.get("competencia") else "")
+                          + f" · {p['campo']}: esperado {p['esperado']} × encontrado {p['encontrado']}")
+        if len(pend) > 80:
+            linhas.append(f"(+{len(pend) - 80} divergência(s); veja pjecalc_ler_pjc)")
+    else:
+        linhas.append("CONFERÊNCIA DE VALORES prévia × PJC: sem divergência nos pontos conferidos "
+                      "(devido e pago por competência, incidências de FGTS/CS/IR, base do FGTS, "
+                      "honorários e custas).")
+    linhas.append("Números conferidos:\n" + json.dumps(cv.get("numeros") or {}, ensure_ascii=False, indent=1))
+    linhas.append("Esta conferência compara a PRÉVIA com o .PJC; não diz se a prévia está conforme a "
+                  "sentença — isso é a sua leitura (pjecalc_ler_pjc × sentença e documentos).")
+    return "\n".join(linhas)
 
 
 def _t_meus_calculos(args: dict, base: str) -> str:
@@ -1768,6 +1987,8 @@ _EXEC = {
     "pjecalc_status": _t_status,
     "pjecalc_acompanhar": _t_acompanhar,
     "pjecalc_resultado": _t_resultado,
+    "pjecalc_ler_pjc": _t_ler_pjc,
+    "pjecalc_ler_relatorio": _t_ler_relatorio,
     "pjecalc_meus_calculos": _t_meus_calculos,
     "pjecalc_registrar_aprendizado": _t_registrar_aprendizado,
     "pjecalc_enviar_calculo_corrigido": _t_enviar_calculo_corrigido,

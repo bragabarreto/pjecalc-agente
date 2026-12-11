@@ -437,11 +437,36 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
     # alcançou fidelidade total.
     _fid_html = ""
     _lim_html = ""
+    _cv_html = ""
     try:
         import json as _json_fid
         _fid_file = _STORE_DIR / f"{sessao_id}.fidelidade.json"
         if _fid_file.exists():
             _fid = _json_fid.loads(_fid_file.read_text(encoding="utf-8"))
+            _cv = _fid.get("conferencia_valores") or {}
+            if _cv:
+                from html import escape as _esc
+                _pds = _cv.get("pendencias") or []
+                if _pds:
+                    _lin_cv = "".join(
+                        f"<tr><td>{_esc(str(_x['item']))}</td><td>{_esc(str(_x.get('competencia') or ''))}</td>"
+                        f"<td>{_esc(str(_x['campo']))}</td><td style='text-align:right'>{_esc(str(_x['esperado']))}</td>"
+                        f"<td style='text-align:right'>{_esc(str(_x['encontrado']))}</td></tr>" for _x in _pds[:80])
+                    _cv_html = (
+                        '<div style="background:#fff3cd;padding:10px 14px;border-radius:6px;margin:0.8rem 0;'
+                        f'font-size:0.88rem;">⚠ <b>Conferência de valores prévia × PJC</b> — {len(_pds)} divergência(s)'
+                        '<table style="margin-top:6px;border-collapse:collapse;width:100%"><tr>'
+                        '<th style="text-align:left">Item</th><th style="text-align:left">Competência</th>'
+                        '<th style="text-align:left">Campo</th><th style="text-align:right">Esperado (prévia)</th>'
+                        f'<th style="text-align:right">Encontrado (PJC)</th></tr>{_lin_cv}</table></div>')
+                else:
+                    _fg = (_cv.get("numeros") or {}).get("fgts") or {}
+                    _bt = (_fg.get("base_encontrada") or {}).get("total")
+                    _cv_html = (
+                        '<div style="background:#d4edda;padding:10px 14px;border-radius:6px;margin:0.8rem 0;'
+                        'font-size:0.88rem;">✅ <b>Conferência de valores prévia × PJC</b> — sem divergência '
+                        '(devido e pago por competência, incidências, base do FGTS, honorários e custas)'
+                        + (f" · base do FGTS R$ {_bt:,.2f}" if isinstance(_bt, (int, float)) else "") + "</div>")
             _lim = _fid.get("limitacao_inicial") or {}
             if _lim.get("linhas"):
                 def _brl(x):
@@ -626,7 +651,7 @@ button {{ padding: 6px 12px; font-size: 0.9rem; cursor: pointer; }}
 </style></head><body>
 <h1>Automação v2 <span id="status" class="status running">⏳ iniciando…</span></h1>
 <p>Sessão: <code>{sessao_id}</code> · <a href="/previa/v2/{sessao_id}">← voltar à prévia</a></p>
-<div id="resultado-anterior">{_fid_html}{_lim_html}</div>
+<div id="resultado-anterior">{_fid_html}{_cv_html}{_lim_html}</div>
 <div id="andamento">
   <div class="trilho" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="andamento-trilho"><div class="barra" id="andamento-barra"></div></div>
   <div class="legenda"><span id="andamento-etapa">Consultando o andamento…</span><b id="andamento-pct">0%</b></div>
@@ -1199,6 +1224,29 @@ def executar_v2_como_generator(sessao_id: str):
                         import json as _json_fid
                         from datetime import datetime as _dt_fid
                         _fid_out = dict(_fid)
+                        # Conferência prévia × PJC COM VALORES (11/12/2026):
+                        # devido/pago por competência, incidências, base do
+                        # FGTS, honorários e custas — esperado × encontrado.
+                        # READ-ONLY; lê o .PJC gravado, não toca o bot.
+                        try:
+                            from modules import pjc_leitura as _pl
+                            if pjc:
+                                _cv = _pl.conferir_valores(
+                                    _load_previa(sessao_id) or {}, _pl.resumo(Path(pjc).read_bytes()))
+                                _fid_out["conferencia_valores"] = _cv
+                                if _cv["pendencias"]:
+                                    log_q.put(f"  ⚠ CONFERÊNCIA DE VALORES prévia × PJC: "
+                                              f"{len(_cv['pendencias'])} divergência(s)")
+                                    for _pd in _cv["pendencias"][:25]:
+                                        log_q.put(
+                                            f"    • {_pd['item']}"
+                                            + (f" {_pd['competencia']}" if _pd.get("competencia") else "")
+                                            + f" — {_pd['campo']}: esperado {_pd['esperado']} × "
+                                            f"encontrado {_pd['encontrado']}")
+                                else:
+                                    log_q.put("  ✓ Conferência de valores prévia × PJC: sem divergência")
+                        except Exception as _e_cv:
+                            log_q.put(f"  ⚠ Conferência de valores não realizada: {_e_cv}")
                         # Limitação aos valores da inicial: o fator só existe
                         # depois da liquidação; a redução é gravada na PRÉVIA e
                         # a reexecução (clique do usuário) a lança.

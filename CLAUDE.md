@@ -457,9 +457,10 @@ playwright_pjecalc.py (Automação)
 > `RELATORIO_PDF_GERADO:`. Falha NUNCA derruba o PJC e é sempre logada (🛑).
 > Download: `GET /download/<sessao>/relatorio`; o conector
 > (`pjecalc_resultado`) e a página do cálculo mostram o link.
-> ⚠️ O id `li_operacoes_imprimir` é inferido do padrão dos irmãos
-> (`li_operacoes_liquidar/exportar`); há fallback pelo texto "Imprimir" no
-> menu de Operações. Ainda não validado em execução real. `tests/test_relatorio_pdf.py`.
+> ⚠️ O id do item é `li_calculo_relatorios` (auditoria do DOM); o inferido
+> `li_operacoes_imprimir` não existe e fazia o relatório nunca ser gerado
+> (corrigido em 11/12/2026). Ainda não validado em execução real.
+> `tests/test_relatorio_pdf.py`.
 >
 > **Download pela conversa, sem login:** `pjecalc_resultado` entrega o .PJC e o
 > PDF por link ASSINADO `/mcp/arquivo/<sessao>/<pjc|pdf>/<expira>/<hmac>`
@@ -468,6 +469,57 @@ playwright_pjecalc.py (Automação)
 > credencial); o link só é gerado para sessão da própria conta
 > (`_exigir_sessao`). O .PJC passa pela mesma validação de liquidação do
 > `/download`. `test_link_assinado_baixa_pjc_e_pdf_sem_login_e_vence`.
+
+---
+
+## Leitura do .PJC e do relatório pelo conector + conferência com VALORES (11/12/2026)
+
+> **Problema:** `pjecalc_resultado` só devolvia links; o assistente na nuvem não
+> os baixa (a rede bloqueia), e a conferência prévia × PJC só via se as verbas
+> existiam — deu ok com o 13º sem os pagos e a base do FGTS R$ 1.862,05 menor.
+>
+> `modules/pjc_leitura.py` (READ-ONLY; o bot não é tocado):
+> - `resumo(pjc)`: por verba, cada ocorrência VIGENTE (a cópia
+>   `ocorrenciaOriginal` é ignorada; inativa vem `ativa:false`); FGTS por
+>   competência (`baseHistorico`, `baseVerba`, `depositado`; o valor é
+>   calculado na leitura — o PJC não o guarda); CS, IR, honorários
+>   (`baseHonorario`), custas, totais (`gprec`/`dadosEstruturados`). Datas em
+>   UTC−3 (#80-DT).
+> - `comparar(a, b)`: só o que mudou entre duas execuções.
+> - `conferir_valores(previa, resumo)`: devido/pago por competência ×
+>   `valores_mensais` (principais e reflexos); incidências FGTS/CS/IR de cada
+>   verba; base das VERBAS do FGTS, total e por mês × esperada ((devido −
+>   pago) das ocorrências ativas das verbas com FGTS na prévia, na competência
+>   da ocorrência — fecha ao centavo nos 5 PJCs liquidados de referência); base
+>   do HISTÓRICO: só incidência e presença por mês (o PJE-Calc proporcionaliza
+>   as pontas e soma o 13º em dezembro; reconstruir pelo valor mensal bruto
+>   dava falso alarme) — os números vão sempre na resposta;
+>   honorários (alíquota, base para apuração, valor = base × alíquota) e
+>   custas. Pendência = `{item, competencia, campo, esperado, encontrado}`. A
+>   base de honorários/custas só é conferida por coerência interna (bruto =
+>   líquido + INSS + IR do reclamante): ela é corrigida e não se reconstrói
+>   dos valores nominais.
+> - Histórico de execuções: sai do registro persistido da sessão
+>   (`===== RUN` … `PJC_GERADO:` / `RELATORIO_PDF_GERADO:`) — cada execução já
+>   grava um .PJC com data e hora no nome. Vale para execuções antigas.
+>
+> A execução grava `conferencia_valores` no `.fidelidade.json` (painel na página
+> do cálculo e linhas "CONFERÊNCIA DE VALORES" no registro, com ⚠ — não 🛑, que
+> o aprendizado lê como falha da automação). Conector: `pjecalc_ler_pjc`
+> (modo resumo | integral | comparar; `execucao` por número ou horário; partes
+> de ~30 mil caracteres com `offset`), `pjecalc_ler_relatorio` (texto do PDF por
+> página) e `pjecalc_resultado` (execuções + conferência). Sigilo: só sessão da
+> própria conta (`_exigir_sessao`), só arquivos apontados pelo registro DESSA
+> sessão, nenhum link novo.
+>
+> **Relatório PDF nunca era gerado:** o bot procurava `li_operacoes_imprimir`
+> (id inferido). O id real, na auditoria do DOM
+> (`knowledge/pjecalc_dom_audit_trt7_2026-05-01.md`), é
+> **`li_calculo_relatorios`** (rótulo "Imprimir"); o fallback por texto só
+> olhava `li_operacoes*`. Corrigido em `_abrir_pagina_relatorio`. ⚠ Ainda não
+> validado em execução real.
+>
+> Testes: `tests/test_pjc_leitura.py`.
 
 ---
 

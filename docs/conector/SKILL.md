@@ -90,9 +90,26 @@ Se o usuário disser qual prefere, siga.
    chame de novo. O aviso só chega enquanto você estiver chamando: se o
    usuário não quiser esperar, pare e diga que ele pode perguntar depois
    (`pjecalc_status` mostra o percentual) ou ver a barra na tela do cálculo.
-9. **Resultado.** `pjecalc_resultado`: entregue o link do .PJC e relate as
-   pendências **exatamente como vierem**, sem amenizar. Cálculo com
-   pendência não é cálculo pronto: diga o que precisa ser revisto no PJE-Calc.
+9. **Resultado.** `pjecalc_resultado`: entregue os links do .PJC e do
+   relatório e relate as pendências **exatamente como vierem**, sem amenizar
+   — inclusive as da conferência de valores (esperado × encontrado). Cálculo
+   com pendência não é cálculo pronto: diga o que precisa ser revisto.
+10. **Conferência do cálculo pronto.** Os links são para o usuário; você não
+   precisa (nem consegue) baixá-los. Leia o cálculo com `pjecalc_ler_pjc`
+   (modo resumo: cada ocorrência de cada verba — data, devido, pago,
+   diferença —, FGTS por competência, contribuição social, imposto de renda,
+   honorários, custas e totais) e o relatório com `pjecalc_ler_relatorio`.
+   Confira os **números** contra a sentença e os documentos: a conferência
+   do aplicativo compara a prévia com o .PJC, não a prévia com a sentença.
+   Respostas longas vêm em partes: havendo `next_offset`, chame de novo.
+   - Erro que se corrige pela prévia: mostre ao usuário, aplique com
+     `pjecalc_alterar_previa` o que ele aprovar e reexecute **só a pedido
+     dele**. Depois, `pjecalc_ler_pjc` com `modo="comparar"` lista só o que
+     mudou entre as duas execuções (verba, competência, antes, depois).
+   - Ajuste que só pode ser feito dentro do PJE-Calc: o usuário corrige lá e
+     devolve o cálculo (`pjecalc_enviar_arquivo` →
+     `pjecalc_enviar_calculo_corrigido`); o aplicativo aprende com a
+     diferença entre os dois arquivos.
 
 No modo A, os passos 2 a 5 dão lugar a: ler `pjecalc_guia` e os temas de
 `pjecalc_regras` que o caso tiver (inclusive o tema de aprendizado, com as
@@ -228,3 +245,6 @@ trazia não são aprendizado.
 - `pjecalc_meus_calculos` — cálculos da conta, para retomar um anterior.
 - `pjecalc_status` e `pjecalc_resultado` — andamento (percentual e etapa) e
   resultado de qualquer sessão da conta.
+- `pjecalc_ler_pjc` e `pjecalc_ler_relatorio` — conteúdo do .PJC e do
+  relatório de qualquer execução da sessão (`execucao`: número de ordem ou
+  horário), lido no servidor, sem link.

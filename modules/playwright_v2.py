@@ -17214,9 +17214,16 @@ class PlaywrightAutomatorV2:
         self._aguardar_servidor_ocioso(contexto="relatório PDF")
         clicou = self._page.evaluate(
             """() => {
-                const li = document.getElementById('li_operacoes_imprimir');
-                if (li) { const a = li.querySelector('a'); if (a) { a.click(); return 'li_operacoes_imprimir'; } }
-                for (const a of document.querySelectorAll('li[id^=li_operacoes] a')) {
+                // id REAL do item (auditoria do DOM, TRT7 01/05/2026):
+                // `li_calculo_relatorios`, rótulo "Imprimir". O id inferido
+                // `li_operacoes_imprimir` não existe — o relatório nunca era
+                // gerado ("item Imprimir não está no menu").
+                for (const id of ['li_calculo_relatorios', 'li_operacoes_imprimir', 'li_calculo_imprimir']) {
+                    const li = document.getElementById(id);
+                    const a = li && li.querySelector('a');
+                    if (a) { a.click(); return id; }
+                }
+                for (const a of document.querySelectorAll('li[id^=li_calculo] a, li[id^=li_operacoes] a')) {
                     const t = (a.textContent || '').replace(/\\s+/g, ' ').trim();
                     if (t === 'Imprimir') { a.click(); return 'texto:' + a.closest('li').id; }
                 }
