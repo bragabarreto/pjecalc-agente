@@ -2950,6 +2950,33 @@ como `<internalRef>` — o parser substitui definições aninhadas por `ref:<nom
 > (simula por padrão; `--aplicar` grava). Testes: `tests/test_pjc_aprendizado.py::test_aud_*`
 > e `tests/test_pjc_diff.py::test_aud_*`.
 
+## Aprendizado pelo conector (10/12/2026)
+
+> **Pedido do usuário:** o uso do conector com assistentes de IA deve contribuir
+> para o aprendizado, da leitura da sentença aos arquivos do cálculo.
+>
+> `learning/conector_aprendizado.py` guarda REGISTROS por sessão
+> (`previa_v2/observacoes/<sessao>.json`, etapas `extracao | previa | automacao |
+> arquivos`) e os entrega às duas análises que já geram regras — não cria regra
+> por conta própria (estoque, dedup e contradições seguem nos módulos de sempre):
+> - `aprender_da_revisao` recebe os registros de extração/prévia (o MOTIVO das
+>   correções; no modo A, as correções ao resumo feitas na conversa);
+> - `analisar_diff` (PJC definitivo) recebe todos + `sinais_automacao` (linhas 🛑
+>   da ÚLTIMA execução e o relatório de fidelidade), com a instrução de que
+>   correção que só repara falha da automação não vira regra de extração.
+>
+> Ferramentas: `motivo` em cada item de `pjecalc_alterar_previa`;
+> `pjecalc_registrar_aprendizado` (exige `usuario_confirmou`);
+> `pjecalc_enviar_calculo_corrigido` (o usuário devolve o .PJC, o PDF, ou os
+> dois, pelo link de `pjecalc_enviar_arquivo`, com a explicação dele; com .PJC o
+> núcleo é o do site, `webapp.registrar_pjc_definitivo`; só com PDF,
+> `analisar_relatorio` compara os relatórios — valores — e só gera regra com a
+> causa dita na explicação, que é obrigatória; origem `relatorio_corrigido`); `pjecalc_aprendizado` (situação do cálculo
+> + contradições, estas só para o administrador); `pjecalc_decidir_contradicao`
+> (manter | alterar | particularidade, exige `usuario_pediu`).
+> A linha "LIMITAÇÃO À INICIAL" não é sinal de falha. Testes:
+> `tests/test_conector_aprendizado.py`.
+
 ## Banco de dados — novos modelos (infrastructure/database.py)
 
 Além dos 5 modelos existentes, **4 novos** para o Learning Engine:

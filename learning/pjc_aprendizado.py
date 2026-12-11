@@ -216,6 +216,16 @@ def _sentenca_definitiva_txt(sessao_id: str, rel: dict) -> str:
             + txt[:_MAX_SENT_DEF])
 
 
+def _registros_do_conector(sessao_id: str) -> str:
+    """Registros do assistente (todas as etapas) + pendências da execução —
+    separam falha da automação de erro de leitura da sentença. Best-effort."""
+    try:
+        from learning.conector_aprendizado import bloco_para_analise
+        return bloco_para_analise(sessao_id, com_sinais=True)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _diff_em_linhas(rel: dict) -> str:
     try:
         from learning.pjc_diff import resumo_legivel
@@ -316,6 +326,7 @@ def analisar_diff(sessao_id: str, db, orchestrator=None,
             + _sent_def
             + "\n\n## Correções manuais detectadas (PJC gerado → PJC definitivo)\n"
             + _diff_em_linhas(rel)
+            + _registros_do_conector(sessao_id)
             + "\n\n## Tarefa\nGere as regras conforme o formato. "
               "Responda APENAS com JSON válido."
         )

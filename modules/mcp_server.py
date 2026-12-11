@@ -24,6 +24,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import time
 import uuid
@@ -334,6 +335,7 @@ MODO B — o app extrai (sempre nesta ordem):
 5. Depois de confirmada a prévia (no site ou por pjecalc_confirmar_previa) e de o usuário mandar executar, pjecalc_executar. O cálculo entra numa fila (um por vez) e leva de 10 a 40 minutos.
 6. Acompanhamento: logo após pjecalc_executar, chame pjecalc_acompanhar com ja_informado=0 e repita, sempre com o último percentual que você informou. A ferramenta espera até 40 segundos e devolve quando o andamento cruza a próxima dezena (10%, 20%… 100%): a cada dezena nova, escreva UMA linha ao usuário ("Andamento: 40% — Verbas (3 de 7)"); quando ela disser que não há novidade, não escreva nada e chame de novo. O conector não consegue mandar mensagens sozinho — o aviso só chega enquanto você estiver chamando. Se o usuário preferir não esperar, pare e diga que ele pode perguntar depois (pjecalc_status mostra o percentual e as últimas linhas do registro).
 7. Em 100%, pjecalc_resultado para o link do .PJC e as pendências.
+8. Aprendizado (o aplicativo melhora com cada cálculo; nada disto altera o cálculo): ao corrigir a prévia com pjecalc_alterar_previa, preencha `motivo` em cada alteração (o trecho da sentença e o que o usuário disse). O que foi constatado na conversa e não virou alteração — erro de leitura da sentença corrigido no seu resumo (modo A), pendência da execução, divergência no .PJC ou no relatório — registre com pjecalc_registrar_aprendizado, só o que o usuário confirmou. Ao entregar o resultado, diga ao usuário que, se ele corrigir o cálculo no PJE-Calc, pode enviar o cálculo corrigido — o .PJC, o relatório em PDF, ou os dois — e dizer o que corrigiu, para o aplicativo aprender (pjecalc_enviar_arquivo → pjecalc_enviar_calculo_corrigido). pjecalc_aprendizado mostra o que foi aprendido e as contradições que aguardam a decisão dele.
 
 DADOS DO CÁLCULO: a sentença raramente traz todos (gozo de férias, salários mês a mês, FGTS depositado, valores pagos, jornada). Busque-os no processo inteiro, nesta ordem: o que o usuário informou ou anexou; os autos, por acesso direto, se houver na conversa um conector que leia o processo pelo número (no Claude, o Apoia) — contestação, recibos e avisos de férias, folhas, CTPS, extrato do FGTS, TRCT; e a sentença, que prevalece quando fixa o dado. Diga de que peça saiu cada dado. Só o que não estiver em lugar nenhum vira pergunta; se o usuário autorizar, fica o padrão do PJE-Calc, e você avisa o efeito.
 
@@ -416,7 +418,10 @@ FERRAMENTAS = [
                      "{\"caminho\": ..., \"remover\": true}. Índices começam em 0 e valem para o estado "
                      "após as alterações anteriores da mesma chamada (remova do maior índice para o menor).",
                      "items": {"type": "object", "properties": {
-                         "caminho": {"type": "string"}, "valor": {}, "remover": {"type": "boolean"}},
+                         "caminho": {"type": "string"}, "valor": {}, "remover": {"type": "boolean"},
+                         "motivo": {"type": "string", "description":
+                             "Por que a prévia estava errada neste ponto: o trecho da sentença ou do "
+                             "documento e o que o usuário disse. Alimenta o aprendizado do aplicativo."}},
                          "required": ["caminho"]}},
                  "reabrir": {"type": "boolean", "description": "Só a pedido expresso do usuário: alterar uma prévia que ele já confirmou (a confirmação é desfeita)"}},
                 ["sessao", "alteracoes"]),
@@ -473,6 +478,57 @@ FERRAMENTAS = [
                 "Lista os cálculos da conta, do mais recente para o mais antigo.",
                 {"busca": {"type": "string", "description": "Número do processo ou nome da parte (opcional)"}},
                 []),
+    _ferramenta("pjecalc_registrar_aprendizado",
+                "Registra, para o APRENDIZADO do aplicativo, o que você e o usuário constataram neste "
+                "cálculo e o aplicativo não tem como ver sozinho: erro de leitura da sentença apontado "
+                "na conversa (etapa extracao), campo da prévia corrigido e por quê (previa), o que a "
+                "execução deixou pendente ou lançou diferente da prévia (automacao) e divergência "
+                "vista no .PJC ou no relatório (arquivos). Só o que o usuário disse ou confirmou; "
+                "nunca hipótese sua. Não cria regra na hora: os registros entram na análise feita "
+                "quando a prévia é confirmada e quando o PJC definitivo é enviado. Alterações feitas "
+                "com pjecalc_alterar_previa já são registradas pelo campo `motivo` — não repita aqui.",
+                {**_SESSAO,
+                 "observacoes": {"type": "array", "items": {"type": "object", "properties": {
+                     "etapa": {"type": "string", "enum": ["extracao", "previa", "automacao", "arquivos"]},
+                     "verba": {"type": "string", "description": "Verba, reflexo ou seção (ex.: FGTS, Honorários)"},
+                     "campo": {"type": "string", "description": "Campo ou aspecto (ex.: periodo, base de cálculo, verba deferida)"},
+                     "de": {"type": "string", "description": "Como estava"},
+                     "para": {"type": "string", "description": "Como é o correto"},
+                     "motivo": {"type": "string", "description": "Trecho da sentença ou do documento e o que o usuário disse"}},
+                     "required": ["etapa", "motivo"]}},
+                 "usuario_confirmou": {"type": "boolean", "description": "true somente se o usuário disse ou confirmou cada observação nesta conversa"}},
+                ["sessao", "observacoes", "usuario_confirmou"]),
+    _ferramenta("pjecalc_enviar_calculo_corrigido",
+                "Recebe, para o APRENDIZADO do aplicativo, o cálculo que o usuário corrigiu no PJE-Calc "
+                "depois de receber o resultado: o arquivo .PJC, o relatório em PDF, ou os dois, mais a "
+                "explicação dele sobre o que corrigiu e por quê. Com o .PJC, o aplicativo compara "
+                "parâmetro a parâmetro com o que a automação gerou; só com o PDF, compara os relatórios "
+                "(valores) e depende da explicação para achar a causa — por isso `explicacao` é "
+                "obrigatória quando não há .PJC. Não altera o cálculo. Antes, gere o link com "
+                "pjecalc_enviar_arquivo e peça ao usuário para enviar os arquivos por ele (a sentença "
+                "nova, se o texto mudou, vai no campo da sentença).",
+                {**_SESSAO,
+                 "envio": {"type": "string", "description": "Código do envio (pjecalc_enviar_arquivo) com o .PJC e/ou o PDF corrigidos"},
+                 "explicacao": {"type": "string", "description": "O que o usuário corrigiu e por quê, com as palavras dele (obrigatória se só houver o PDF)"},
+                 "sentenca_alterada": {"type": "boolean", "description": "true se o usuário disse que o texto da sentença mudou depois do cálculo gerado"},
+                 "sentenca_texto": {"type": "string", "description": "Texto integral da sentença nova, se o usuário a colou na conversa (senão, o arquivo do envio)"}},
+                ["sessao", "envio"]),
+    _ferramenta("pjecalc_aprendizado",
+                "O que o aplicativo aprendeu com um cálculo (registros, análise da revisão da prévia, "
+                "análise do PJC definitivo) e, para o administrador, as contradições entre regras "
+                "aprendidas que aguardam a decisão dele. Sem `sessao`, mostra só as contradições.",
+                {"sessao": {"type": "string", "description": "Identificador do cálculo (opcional)"}},
+                []),
+    _ferramenta("pjecalc_decidir_contradicao",
+                "Registra a decisão do usuário (administrador) sobre uma contradição do aprendizado: "
+                "manter (vale a regra atual), alterar (vale a nova) ou particularidade (há algo que "
+                "distingue os dois casos — passe a explicação com as palavras dele; o aplicativo pode "
+                "devolver uma pergunta, que você repassa). Nunca decida por ele.",
+                {"id": {"type": "string", "description": "id da contradição (de pjecalc_aprendizado)"},
+                 "decisao": {"type": "string", "enum": ["manter", "alterar", "particularidade"]},
+                 "explicacao": {"type": "string", "description": "Só com decisao=particularidade"},
+                 "usuario_pediu": {"type": "boolean", "description": "true somente se o usuário escolheu nesta conversa"}},
+                ["id", "decisao", "usuario_pediu"]),
 ]
 
 
@@ -1171,11 +1227,267 @@ def _t_alterar_previa(args: dict, base: str) -> str:
     if outros:
         linhas.append("\nAo validar, as regras do sistema também ajustaram (confira se está de acordo "
                       "com a sentença):\n" + "\n".join(outros))
+    _registrar_motivos(sid, atual, alteracoes, feitas)
     logger.info("mcp: prévia %s alterada pelo conector (%d alteração(ões))", sid, len(feitas))
     return ("Prévia alterada e gravada.\n" + "\n".join(linhas) + "\n\n" + _avisos(previa) + "\n\n"
             + ("A confirmação anterior foi DESFEITA. " if estava_confirmada else "")
             + f"A prévia segue NÃO confirmada. O usuário revisa em {base}/previa/v2/{sid} e confirma "
               "lá, ou pede a você (pjecalc_confirmar_previa).")
+
+
+def _registrar_motivos(sid: str, antes: dict, alteracoes: list, feitas: list) -> None:
+    """Motivo informado em cada alteração vira registro de aprendizado (etapa
+    prévia). Best-effort."""
+    try:
+        from learning.conector_aprendizado import registrar
+        itens = []
+        for a, f in zip(alteracoes, feitas):
+            motivo = str((a or {}).get("motivo") or "").strip()
+            if not motivo:
+                continue
+            verba = ""
+            m = re.match(r"verbas_principais\[(\d+)\]", f["caminho"])
+            if m:
+                vs = antes.get("verbas_principais") or []
+                i = int(m.group(1))
+                if i < len(vs) and isinstance(vs[i], dict):
+                    verba = str(vs[i].get("nome_pjecalc") or vs[i].get("nome_sentenca") or "")
+            itens.append({"etapa": "previa", "verba": verba, "campo": f["caminho"],
+                          "de": f.get("antes"),
+                          "para": "(removido)" if f["op"] == "removido" else f.get("pedido"),
+                          "motivo": motivo})
+        if itens:
+            registrar(sid, itens)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("mcp: motivos da alteração não registrados: %s", e)
+
+
+# ── aprendizado pelo conector (10/12/2026) ───────────────────────────────────
+
+def _t_registrar_aprendizado(args: dict, base: str) -> str:
+    from learning.conector_aprendizado import ETAPAS, registrar
+    sid = _exigir_sessao(args)
+    obs = args.get("observacoes")
+    if isinstance(obs, str):
+        try:
+            obs = json.loads(obs)
+        except json.JSONDecodeError as e:
+            raise ErroFerramenta(f"`observacoes` não é JSON válido: {e}")
+    if not isinstance(obs, list) or not obs:
+        raise ErroFerramenta("Informe `observacoes`: lista de {etapa, verba, campo, de, para, motivo}.")
+    if args.get("usuario_confirmou") is not True:
+        raise ErroFerramenta("Registre só o que o usuário disse ou confirmou nesta conversa "
+                             "(usuario_confirmou=true). Hipótese sua não é aprendizado.")
+    n = registrar(sid, obs)
+    if not n:
+        raise ErroFerramenta("Nada foi registrado: cada observação precisa de `etapa` ("
+                             + ", ".join(ETAPAS) + ") e de `motivo` ou `para`. Repetições são ignoradas.")
+    return (f"{n} observação(ões) registrada(s). Elas entram na análise que o aplicativo faz quando a "
+            "prévia é confirmada e quando o PJC definitivo é enviado; nenhuma regra é criada agora.")
+
+
+def _t_enviar_calculo_corrigido(args: dict, base: str) -> str:
+    """Cálculo que o usuário corrigiu depois de receber o resultado: o .PJC, o
+    relatório em PDF, ou os dois, com a explicação dele."""
+    import shutil
+    import threading
+    from pathlib import Path
+
+    from fastapi import HTTPException
+    from learning import conector_aprendizado as CA
+    from modules.acesso import usuario_atual
+    sid = _exigir_sessao(args)
+    codigo = str(args.get("envio") or "").strip()
+    e = _envio_ler(codigo)
+    if e is None or e.get("usuario_id") != (usuario_atual() or {"id": 0})["id"]:
+        raise ErroFerramenta("Envio não encontrado ou vencido. Gere um link com pjecalc_enviar_arquivo, "
+                             "peça ao usuário para enviar por ele o cálculo corrigido e repita.")
+    pjc = pdf = sent = None
+    for m in e.get("arquivos") or []:
+        suf = Path(m["nome"]).suffix.lower()
+        if suf == ".pjc":
+            pjc = pjc or m
+        elif str(m.get("contexto") or "").startswith("sentença"):
+            sent = sent or m
+        elif suf == ".pdf":
+            pdf = pdf or m
+    if pjc is None and pdf is None:
+        raise ErroFerramenta("Nenhum .PJC nem relatório em PDF chegou por esse link. Peça ao usuário o "
+                             "arquivo exportado do PJE-Calc depois das correções dele (o .PJC é o melhor; "
+                             "o PDF serve, com a explicação do que foi corrigido). Sentença nova, se "
+                             "houver, vai no campo da sentença.")
+    explicacao = str(args.get("explicacao") or "").strip()
+    if pjc is None and not explicacao:
+        raise ErroFerramenta("Só com o PDF o aplicativo vê os valores, não o parâmetro que mudou. Pergunte "
+                             "ao usuário o que ele corrigiu e por quê, e repita com `explicacao` (as palavras dele).")
+    if explicacao:
+        CA.registrar(sid, [{"etapa": "arquivos", "campo": "cálculo corrigido pelo usuário",
+                            "motivo": explicacao}], origem="usuario")
+    from modules.ingestion import ler_documento
+    alterada = bool(args.get("sentenca_alterada"))
+    txt, origem = str(args.get("sentenca_texto") or "").strip(), "texto informado na conversa"
+    if alterada and not txt and sent is not None:
+        try:
+            txt = (ler_documento(Path(sent["caminho"])).get("texto") or "").strip()
+            origem = f"arquivo {sent['nome']}"
+        except Exception as ex:  # noqa: BLE001
+            origem = f"falha ao ler {sent['nome']}: {ex}"
+    if not txt:
+        origem = "não informada" if not alterada else origem
+    partes = []
+    em_teste = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+    if pjc is not None:
+        import webapp
+        from infrastructure.database import SessionLocal
+        db = SessionLocal()
+        try:
+            res = webapp.registrar_pjc_definitivo(
+                sid, Path(pjc["caminho"]).read_bytes(), pjc["nome"], db, alterada, txt, origem)
+        except HTTPException as ex:
+            raise ErroFerramenta("O PJC corrigido NÃO foi aceito: " + str(ex.detail))
+        finally:
+            db.close()
+        if not em_teste:
+            from learning.pjc_aprendizado import analisar_diff_em_background
+            threading.Thread(target=analisar_diff_em_background, args=(sid,), daemon=True).start()
+        r = res["resumo"]
+        linhas = "\n".join(str(l) for l in (res.get("linhas") or [])[:60])
+        partes.append("PJC corrigido recebido e comparado, parâmetro a parâmetro, com o que a automação gerou.\n"
+                      + ("Os dois são idênticos nos parâmetros: a automação acertou este cálculo."
+                         if r.get("identicos") else
+                         f"{r.get('campos_alterados', 0)} campo(s) alterado(s) e "
+                         f"{r.get('entidades_adicionadas_removidas', 0)} item(ns) acrescentado(s) ou "
+                         "removido(s) pelo calculista.")
+                      + ("\n" + linhas if linhas else ""))
+        if pdf is not None:
+            partes.append("O PDF também chegou; com o .PJC ele não é necessário (o .PJC traz os parâmetros).")
+    else:
+        try:
+            corrigido = (ler_documento(Path(pdf["caminho"])).get("texto") or "").strip()
+        except Exception as ex:  # noqa: BLE001
+            raise ErroFerramenta(f"Não foi possível ler o PDF enviado ({ex}). Peça o arquivo de novo, ou o .PJC.")
+        if not corrigido:
+            raise ErroFerramenta("O PDF enviado não tem texto legível. Peça o relatório impresso pelo "
+                                 "PJE-Calc (Operações > Imprimir), ou o .PJC.")
+        gerado = ""
+        arq = _arquivo_da_sessao(sid, "pdf")
+        if arq is not None:
+            try:
+                gerado = (ler_documento(arq).get("texto") or "").strip()
+            except Exception:  # noqa: BLE001
+                gerado = ""
+        reg = CA.guardar_relatorio_corrigido(sid, corrigido, gerado, explicacao)
+        if not em_teste:
+            threading.Thread(target=CA.analisar_relatorio_em_background, args=(sid,), daemon=True).start()
+        partes.append("Relatório corrigido recebido. "
+                      + (f"{len(reg['diff'])} linha(s) diferem do relatório que a automação gerou."
+                         if reg["tem_relatorio_gerado"] else
+                         "Este cálculo não tem relatório gerado para comparar: a análise usa o relatório "
+                         "corrigido e a explicação do usuário.")
+                      + "\nO PDF mostra valores, não parâmetros: só vira regra a correção cuja causa está "
+                        "na explicação. Com o .PJC o aprendizado é mais completo — diga isso ao usuário.")
+    shutil.rmtree(_envios_dir() / codigo, ignore_errors=True)
+    partes.append("A análise que transforma as correções em regras roda agora, em segundo plano (1 a 3 "
+                  "minutos). Consulte com pjecalc_aprendizado. O cálculo e os arquivos gerados não foram alterados.")
+    return "\n\n".join(partes)
+
+
+def _linha_conflito(c: dict) -> str:
+    ex, nv = c.get("regra_existente") or {}, c.get("nova_correcao") or {}
+    e0 = ex.get("exemplo") or {}
+    return (f"- id {c.get('id')} — {nv.get('verba') or e0.get('verba') or '?'} / "
+            f"{nv.get('campo') or e0.get('campo') or '?'}\n"
+            f"  vale hoje: {_curto(ex.get('acao') or e0.get('para'))}\n"
+            f"  novo: {_curto(nv.get('acao_sugerida') or nv.get('para'))}\n"
+            f"  pergunta: {c.get('pergunta_atual') or ''}")
+
+
+def _t_aprendizado(args: dict, base: str) -> str:
+    from learning import conector_aprendizado as CA
+    from modules.acesso import eh_admin
+    partes = []
+    if str(args.get("sessao") or "").strip():
+        sid = _exigir_sessao(args)
+        sit = CA.situacao(sid)
+        partes.append(f"APRENDIZADO DESTE CÁLCULO\n- registros do assistente: {sit['observacoes']}"
+                      f"\n- pendências registradas pela automação: {sit['sinais_automacao']}")
+        rv = sit.get("revisao")
+        partes.append("- revisão da prévia: " + (
+            f"{rv.get('regras_novas', 0)} regra(s) nova(s), {rv.get('regras_reconfirmadas', 0)} "
+            f"reconfirmada(s), {rv.get('conflitos_abertos', 0)} contradição(ões). {rv.get('resumo') or ''}"
+            + (f" [falha: {rv['erro']}]" if rv.get("erro") else "")
+            if rv else "ainda não analisada (acontece quando a prévia é confirmada)."))
+        pd = sit.get("pjc_definitivo")
+        if pd:
+            ap = pd.get("aprendizado") or {}
+            partes.append("- PJC definitivo: " + (
+                f"{ap.get('regras_novas', 0)} regra(s) nova(s), {ap.get('regras_reconfirmadas', 0)} "
+                f"reconfirmada(s), {ap.get('acertos', 0)} regra(s) confirmada(s) pelo acerto, "
+                f"{ap.get('conflitos_abertos', 0)} contradição(ões). {ap.get('resumo') or ''}"
+                + (f" [falha: {ap['erro']}]" if ap.get("erro") else "")
+                if ap else "recebido; análise em andamento."))
+        else:
+            partes.append("- PJC definitivo: não enviado. É o sinal mais forte de aprendizado: quando "
+                          "o usuário corrigir o cálculo no PJE-Calc, ofereça pjecalc_enviar_calculo_corrigido.")
+        rc = sit.get("relatorio_corrigido")
+        if rc:
+            ap = rc.get("aprendizado") or {}
+            partes.append("- relatório (PDF) corrigido: " + (
+                f"{ap.get('regras_novas', 0)} regra(s) nova(s), {ap.get('regras_reconfirmadas', 0)} "
+                f"reconfirmada(s). {ap.get('resumo') or ''}"
+                + (f" [falha: {ap['erro']}]" if ap.get("erro") else "")
+                if ap else "recebido; análise em andamento."))
+        obs = CA.linhas(sid)
+        if obs:
+            partes.append("Registros:\n" + "\n".join(f"- {l}" for l in obs[:40]))
+    if eh_admin():
+        from learning.pjc_conflito import listar_conflitos
+        pend = listar_conflitos()
+        if pend:
+            partes.append(f"CONTRADIÇÕES AGUARDANDO O USUÁRIO ({len(pend)}; mostrando até 10)\n"
+                          + "\n".join(_linha_conflito(c) for c in pend[:10])
+                          + "\n\nA decisão é dele: manter a regra atual, alterar para a nova, ou "
+                            "explicar a particularidade que separa os dois casos "
+                            "(pjecalc_decidir_contradicao).")
+        else:
+            partes.append("Não há contradições de aprendizado aguardando decisão.")
+    else:
+        partes.append("As contradições entre regras são decididas pelo administrador, no site.")
+    return "\n".join(partes)
+
+
+def _t_decidir_contradicao(args: dict, base: str) -> str:
+    from infrastructure.database import SessionLocal
+    from learning import pjc_conflito as PC
+    from modules.acesso import eh_admin
+    if not eh_admin():
+        raise ErroFerramenta("Só o administrador decide contradições do aprendizado.")
+    if args.get("usuario_pediu") is not True:
+        raise ErroFerramenta("A decisão é do usuário. Mostre a ele os dois lados e só chame com "
+                             "usuario_pediu=true depois de ele escolher.")
+    cid = str(args.get("id") or "").strip()
+    decisao = str(args.get("decisao") or "").strip().lower()
+    if PC.carregar_conflito(cid) is None:
+        raise ErroFerramenta("Contradição não encontrada. Liste com pjecalc_aprendizado.")
+    db = SessionLocal()
+    try:
+        if decisao in ("manter", "alterar"):
+            res = PC.decidir_conflito(cid, decisao, db)
+        elif decisao == "particularidade":
+            exp = str(args.get("explicacao") or "").strip()
+            if not exp:
+                raise ErroFerramenta("Com decisao=particularidade, informe `explicacao` com as palavras do usuário.")
+            res = PC.responder_conflito(cid, exp, db)
+        else:
+            raise ErroFerramenta("`decisao` deve ser manter, alterar ou particularidade.")
+    finally:
+        db.close()
+    if res.get("status") == "erro":
+        raise ErroFerramenta(str(res.get("observacao") or "Não foi possível registrar a decisão."))
+    if res.get("status") == "resolvido":
+        return "Decisão registrada; contradição resolvida. " + str(res.get("observacao") or "")
+    return ("A explicação ainda não bastou para separar os dois casos. Pergunte ao usuário, com estas "
+            "palavras: " + str(res.get("pergunta") or ""))
 
 
 def _t_confirmar_previa(args: dict, base: str) -> str:
@@ -1439,6 +1751,10 @@ _EXEC = {
     "pjecalc_acompanhar": _t_acompanhar,
     "pjecalc_resultado": _t_resultado,
     "pjecalc_meus_calculos": _t_meus_calculos,
+    "pjecalc_registrar_aprendizado": _t_registrar_aprendizado,
+    "pjecalc_enviar_calculo_corrigido": _t_enviar_calculo_corrigido,
+    "pjecalc_aprendizado": _t_aprendizado,
+    "pjecalc_decidir_contradicao": _t_decidir_contradicao,
 }
 
 

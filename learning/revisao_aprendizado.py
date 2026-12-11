@@ -190,13 +190,18 @@ def aprender_da_revisao(sessao_id: str, db, orchestrator=None,
         edicoes = (diff_previa(original, confirmada)
                    if original and confirmada else [])
         correcoes = correcoes_do_resumo(estado_extracao)
-        out["linhas"] = len(edicoes) + len(correcoes)
-        if not edicoes and not correcoes:
+        # o que o assistente do conector registrou (motivo das correções; no
+        # modo A, as correções ao resumo feitas na conversa)
+        from learning.conector_aprendizado import bloco_para_analise, linhas as _obs_linhas
+        registros = _obs_linhas(sessao_id, ("extracao", "previa"))
+        out["linhas"] = len(edicoes) + len(correcoes) + len(registros)
+        if not edicoes and not correcoes and not registros:
             out["resumo"] = "Prévia confirmada sem alteração — nada a aprender."
             return out
 
         # idempotência: confirmar de novo a mesma revisão não reanalisa
-        marca = hashlib.sha1(json.dumps([edicoes, correcoes], ensure_ascii=False)
+        marca = hashlib.sha1(json.dumps([edicoes, correcoes] + ([registros] if registros else []),
+                                        ensure_ascii=False)
                              .encode("utf-8")).hexdigest()
         _REVISOES_DIR.mkdir(parents=True, exist_ok=True)
         arq = _REVISOES_DIR / f"{sessao_id}.json"
@@ -222,6 +227,7 @@ def aprender_da_revisao(sessao_id: str, db, orchestrator=None,
             prompt += ("\n\n## Campos que o calculista alterou na PRÉVIA (IA → confirmado)\n"
                        + "\n".join(f"- {l}" for l in edicoes[:_MAX_LINHAS])
                        + (f"\n- (… mais {extra} linha(s) omitida(s))" if extra > 0 else ""))
+        prompt += bloco_para_analise(sessao_id, ("extracao", "previa"))
         prompt += ("\n\n## Tarefa\nGere as regras conforme o formato. "
                    "Responda APENAS com JSON válido.")
 
@@ -242,6 +248,7 @@ def aprender_da_revisao(sessao_id: str, db, orchestrator=None,
             "sessao_id": sessao_id, "marca": marca,
             "em": datetime.utcnow().isoformat() + "Z",
             "edicoes_previa": edicoes, "correcoes_resumo": correcoes,
+            "registros_conector": registros,
             "resultado": out,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         logger.info("Aprendizado da revisão (%s): %d linha(s) → %d regra(s) nova(s), "

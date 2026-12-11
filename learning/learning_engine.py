@@ -105,13 +105,13 @@ class LearningEngine:
         )
         self._db.add(session)
         self._db.commit()
-        logger.info("learning_session_started", session_id=session.id)
+        logger.info("learning_session_started session_id=%s", session.id)
 
         try:
             # 1. Carregar correções não processadas
             correcoes = self._load_unincorporated_corrections()
             if not correcoes:
-                logger.info("learning_session_no_corrections", session_id=session.id)
+                logger.info("learning_session_no_corrections session_id=%s", session.id)
                 session.status = "concluida"
                 session.num_correcoes_analisadas = 0
                 session.num_regras_geradas = 0
@@ -148,11 +148,7 @@ class LearningEngine:
                             if new_rule:
                                 new_rules.append(new_rule)
                 except Exception as e:
-                    logger.warning(
-                        "learning_group_analysis_failed",
-                        group=group_key,
-                        error=str(e),
-                    )
+                    logger.warning("learning_group_analysis_failed group=%s error=%s", group_key, str(e))
 
             # 4. Marcar correções como incorporadas
             self._mark_corrections_incorporated(correcoes, session.id)
@@ -177,13 +173,7 @@ class LearningEngine:
             session.modelo_llm = settings.claude_model
             self._db.commit()
 
-            logger.info(
-                "learning_session_completed",
-                session_id=session.id,
-                new_rules=len(new_rules),
-                updated_rules=len(updated_rules),
-                corrections_processed=len(correcoes),
-            )
+            logger.info("learning_session_completed session_id=%s new_rules=%s updated_rules=%s corrections_processed=%s", session.id, len(new_rules), len(updated_rules), len(correcoes))
             return session
 
         except Exception as e:
@@ -191,7 +181,7 @@ class LearningEngine:
             session.erro_msg = str(e)
             session.concluida_em = datetime.utcnow()
             self._db.commit()
-            logger.error("learning_session_failed", session_id=session.id, error=str(e))
+            logger.error("learning_session_failed session_id=%s error=%s", session.id, str(e))
             raise
 
     # ── Análise de correções ───────────────────────────────────────────────────
@@ -258,7 +248,7 @@ class LearningEngine:
             rules = result.get("regras", [])
             summary = result.get("resumo", "")
         else:
-            logger.warning("learning_analysis_non_json", group=group_key)
+            logger.warning("learning_analysis_non_json group=%s", group_key)
             rules = []
             summary = ""
 
@@ -327,7 +317,7 @@ class LearningEngine:
             self._db.flush()
             return rule
         except Exception as e:
-            logger.warning("rule_save_failed", error=str(e))
+            logger.warning("rule_save_failed error=%s", str(e))
             return None
 
     def _update_rule(self, existing: Any, rule_dict: dict) -> None:
@@ -402,5 +392,5 @@ class LearningEngine:
         session.snapshot_json = snapshot_json
         self._db.flush()
 
-        logger.info("learning_snapshot_exported", path=str(session_path))
+        logger.info("learning_snapshot_exported path=%s", str(session_path))
         return session_path

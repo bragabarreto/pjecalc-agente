@@ -5115,26 +5115,12 @@ def _texto_da_sentenca_definitiva(
             pass
 
 
-@app.post("/api/pjc-definitivo/{sessao_id}")
-async def enviar_pjc_definitivo(
-    sessao_id: str,
-    background_tasks: BackgroundTasks,
-    pjc: UploadFile = File(...),
-    sentenca_alterada: bool = Form(False),
-    sentenca_texto: str = Form(""),
-    sentenca_arquivo: Optional[UploadFile] = File(None),
-    db: Session = Depends(get_db),
-):
-    """Plano 3 (FATIA 1) — upload OPCIONAL do PJC DEFINITIVO (corrigido
-    manualmente no PJE-Calc e incorporado ao processo) para aprendizado.
-
-    O app diffa o definitivo contra o PJC GERADO pela automação
-    (`calculo.arquivo_pjc`) em nível de PARÂMETRO (não valores recomputados)
-    e persiste o relatório em `data/calculations/aprendizado_pjc/`. A análise
-    LLM (FATIA 2) roda em background a partir do relatório.
-
-    NÃO altera o cálculo nem o arquivo vinculado — é exclusivamente insumo
-    de aprendizado (diferente de /api/upload-pjc, que VINCULA o arquivo)."""
+def registrar_pjc_definitivo(sessao_id: str, dados: bytes, nome_arquivo: str, db,
+                             sentenca_alterada: bool = False, sentenca_txt: str = "",
+                             sentenca_origem: str = "não informada") -> dict:
+    """Núcleo do upload do PJC definitivo (site e conector): valida, compara com
+    o PJC gerado e grava o relatório. A análise (FATIA 2) é disparada por quem
+    chama. Levanta HTTPException com a recusa."""
     repo = RepositorioCalculo(db)
     calculo = repo.buscar_sessao(sessao_id)
     if not calculo:
@@ -5152,7 +5138,6 @@ async def enviar_pjc_definitivo(
             ),
         )
 
-    dados = await pjc.read()
     if not dados or dados[:2] != b"PK":
         raise HTTPException(status_code=400, detail="Arquivo enviado não é um .PJC (ZIP) válido")
 
@@ -5162,7 +5147,7 @@ async def enviar_pjc_definitivo(
     # ele vive no NOME do arquivo e no nome da ENTRY interna do ZIP
     # (PROCESSO_<CNJ>_CALCULO_...). Checar as 3 fontes.
     _cnj_limpo = "".join(c for c in numero if c.isdigit())
-    _pertence = bool(pjc.filename) and f"PROCESSO_{_cnj_limpo}" in pjc.filename.upper()
+    _pertence = bool(nome_arquivo) and f"PROCESSO_{_cnj_limpo}" in nome_arquivo.upper()
     if not _pertence:
         try:
             import io as _io
@@ -5211,12 +5196,7 @@ async def enviar_pjc_definitivo(
     # mudança do título — ruído grave. Quando o usuário marca que houve
     # alteração, o texto novo é persistido junto ao relatório e entra no
     # contexto da análise LLM.
-    _sent_txt, _sent_origem = "", "não informada"
-    if sentenca_alterada:
-        _bytes_sent = await sentenca_arquivo.read() if sentenca_arquivo else None
-        _sent_txt, _sent_origem = _texto_da_sentenca_definitiva(
-            sessao_id, sentenca_texto, sentenca_arquivo, _bytes_sent,
-        )
+    _sent_txt, _sent_origem = sentenca_txt, sentenca_origem
     rel["sentenca_definitiva"] = {
         "alterada": bool(sentenca_alterada),
         "origem": _sent_origem,
@@ -5260,13 +5240,6 @@ async def enviar_pjc_definitivo(
     except Exception as _e:
         logger.warning(f"pjc-definitivo: falha ao registrar InteracaoHITL: {_e}")
 
-    # FATIA 2 — análise LLM em background (se instalada)
-    try:
-        from learning.pjc_aprendizado import analisar_diff_em_background
-        background_tasks.add_task(analisar_diff_em_background, sessao_id)
-    except ImportError:
-        logger.info("pjc-definitivo: FATIA 2 (análise LLM) ainda não instalada — só diff")
-
     return {
         "ok": True,
         "resumo": rel["resumo"],
@@ -5274,6 +5247,41 @@ async def enviar_pjc_definitivo(
         "sentenca_definitiva": rel.get("sentenca_definitiva", {}),
         "relatorio": f"/api/pjc-definitivo/{sessao_id}/relatorio",
     }
+
+
+@app.post("/api/pjc-definitivo/{sessao_id}")
+async def enviar_pjc_definitivo(
+    sessao_id: str,
+    background_tasks: BackgroundTasks,
+    pjc: UploadFile = File(...),
+    sentenca_alterada: bool = Form(False),
+    sentenca_texto: str = Form(""),
+    sentenca_arquivo: Optional[UploadFile] = File(None),
+    db: Session = Depends(get_db),
+):
+    """Plano 3 (FATIA 1) — upload OPCIONAL do PJC DEFINITIVO (corrigido
+    manualmente no PJE-Calc e incorporado ao processo) para aprendizado.
+
+    O app diffa o definitivo contra o PJC GERADO pela automação
+    (`calculo.arquivo_pjc`) em nível de PARÂMETRO (não valores recomputados)
+    e persiste o relatório em `data/calculations/aprendizado_pjc/`. A análise
+    LLM (FATIA 2) roda em background a partir do relatório.
+
+    NÃO altera o cálculo nem o arquivo vinculado — é exclusivamente insumo
+    de aprendizado (diferente de /api/upload-pjc, que VINCULA o arquivo)."""
+    dados = await pjc.read()
+    _sent_txt, _sent_origem = "", "não informada"
+    if sentenca_alterada:
+        _bytes_sent = await sentenca_arquivo.read() if sentenca_arquivo else None
+        _sent_txt, _sent_origem = _texto_da_sentenca_definitiva(
+            sessao_id, sentenca_texto, sentenca_arquivo, _bytes_sent,
+        )
+    res = registrar_pjc_definitivo(sessao_id, dados, pjc.filename or "", db,
+                                   sentenca_alterada, _sent_txt, _sent_origem)
+    # FATIA 2 — análise LLM em background
+    from learning.pjc_aprendizado import analisar_diff_em_background
+    background_tasks.add_task(analisar_diff_em_background, sessao_id)
+    return res
 
 
 @app.post("/api/pjc-definitivo/{sessao_id}/reanalisar")

@@ -168,8 +168,42 @@ conferência mostrou.
 - Toda alteração deixa a prévia como não confirmada.
 - Prévia já confirmada só é reaberta a pedido expresso do usuário.
 - Depois de alterar, confira de novo os pontos alterados.
+- Preencha `motivo` em cada alteração: o trecho da sentença ou do documento e
+  o que o usuário disse. É o que ensina o aplicativo a não repetir o erro.
 - Dado de teste ou fictício só entra se o usuário pedir, e você avisa que o
   cálculo resultante não serve ao processo.
+
+## Aprendizado do aplicativo
+
+Cada cálculo conduzido pelo conector ensina o aplicativo. Nada desta seção
+altera o cálculo; os registros entram na análise que o aplicativo faz quando
+a prévia é confirmada e quando o PJC definitivo chega.
+
+- **Leitura da sentença** — no modo B, as correções ao resumo já ficam
+  gravadas. No modo A, o resumo é seu: o que o usuário corrigiu nele, registre
+  com `pjecalc_registrar_aprendizado` (etapa `extracao`).
+- **Prévia** — o `motivo` das alterações (acima). Correção que o usuário fez
+  na tela do site o aplicativo já vê sozinho.
+- **Automação e arquivos** — pendência da execução, item lançado diferente da
+  prévia, divergência vista no .PJC ou no relatório em PDF: registre (etapas
+  `automacao` e `arquivos`) depois de mostrar ao usuário e ele confirmar.
+- **Cálculo corrigido pelo usuário** — é o sinal mais forte. Ao entregar o
+  resultado, diga que, se ele corrigir o cálculo no PJE-Calc, pode devolver o
+  arquivo final e dizer o que corrigiu: `pjecalc_enviar_arquivo` → ele envia
+  o .PJC, o relatório em PDF, ou os dois → `pjecalc_enviar_calculo_corrigido`
+  com a explicação dele em `explicacao`. O .PJC é o melhor (traz os
+  parâmetros); só com o PDF o aplicativo vê valores, e a explicação passa a
+  ser obrigatória — pergunte o que foi corrigido e por quê, item por item.
+  Pergunte também se o texto da sentença mudou durante o ajuste; se mudou,
+  peça a sentença nova junto.
+- **Contradições** — `pjecalc_aprendizado` mostra o que foi aprendido com o
+  cálculo e as contradições entre regras que aguardam decisão. A decisão é do
+  usuário (manter, alterar ou explicar a particularidade); registre-a com
+  `pjecalc_decidir_contradicao` só depois de ele escolher.
+
+Registre só o que o usuário disse ou confirmou. Hipótese sua, dado que só
+vale para este processo (valores, datas, nomes) e o que a sentença não
+trazia não são aprendizado.
 
 ## Como falar com o usuário
 
