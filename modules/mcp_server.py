@@ -1813,7 +1813,7 @@ def _execucoes(sid: str) -> list[dict]:
 
 
 def _linha_execucao(e: dict) -> str:
-    return (f"{e['n']}. .PJC gravado em {e.get('gerado') or '?'}"
+    return (f"{e['n']}. .PJC gravado em {e.get('gerado') or '?'} (horário de Brasília)"
             + (f" (execução iniciada em {e['inicio']})" if e.get("inicio") else "")
             + (" · com relatório PDF" if e.get("pdf") else " · sem relatório PDF"))
 

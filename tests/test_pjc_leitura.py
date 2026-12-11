@@ -20,6 +20,16 @@ from tests.test_webapp_mcp import SENHA, _autorizar, _chamar, _cli, amb  # noqa:
 BRT = dt.timezone(dt.timedelta(hours=-3))
 
 
+@pytest.fixture(autouse=True)
+def _servidor_em_utc(monkeypatch):
+    """O container roda em UTC: o registro e o nome do .PJC trazem hora UTC, e
+    as execuções são mostradas no horário de Brasília (17:54 UTC = 14:54)."""
+    import time
+    monkeypatch.setenv("TZ", "UTC"); time.tzset()
+    yield
+    monkeypatch.undo(); time.tzset()
+
+
 def _ms(d: str) -> int:
     dia, mes, ano = (int(x) for x in d.split("/"))
     return int(dt.datetime(ano, mes, dia, tzinfo=BRT).timestamp() * 1000)
@@ -198,17 +208,17 @@ def test_conferencia_acusa_base_do_fgts_incidencia_honorarios_e_custas():
 
 
 def test_historico_de_execucoes_vem_do_registro_da_sessao(tmp_path):
-    a, b = tmp_path / "PROCESSO_1_20261211_145400.pjc", tmp_path / "PROCESSO_1_20261211_161300.pjc"
+    a, b = tmp_path / "PROCESSO_1_20261211_175400.pjc", tmp_path / "PROCESSO_1_20261211_191300.pjc"
     a.write_bytes(_pjc(hist_dez="12000.00")); b.write_bytes(_pjc())
     b.with_suffix(".pdf").write_bytes(b"%PDF-1.4")
     log = tmp_path / "s_automation.log"
     log.write_text(
-        "\n===== RUN 2026-12-11T14:20:01.5 =====\nFase 1\n"
+        "\n===== RUN 2026-12-11T17:20:01.5 =====\nFase 1\n"
         f"PJC_GERADO:{a}\n[FIM DA EXECUÇÃO]\n"
-        "\n===== RUN 2026-12-11T15:00:00 =====\nERRO na automação v2: x\n"        # sem PJC: não entra
-        "\n===== RUN 2026-12-11T15:40:00 =====\n"
+        "\n===== RUN 2026-12-11T18:00:00 =====\nERRO na automação v2: x\n"        # sem PJC: não entra
+        "\n===== RUN 2026-12-11T18:40:00 =====\n"
         f"RELATORIO_PDF_GERADO:{b.with_suffix('.pdf')}\nPJC_GERADO:{b}\n"
-        "\n===== RUN 2026-12-11T17:00:00 =====\nPJC_GERADO:/nao/existe.pjc\n", encoding="utf-8")
+        "\n===== RUN 2026-12-11T20:00:00 =====\nPJC_GERADO:/nao/existe.pjc\n", encoding="utf-8")
     ex = L.execucoes_do_registro(log)
     assert [(e["n"], e["gerado"], bool(e["pdf"])) for e in ex] == [
         (1, "2026-12-11 14:54:00", False), (2, "2026-12-11 16:13:00", True)]
@@ -216,6 +226,7 @@ def test_historico_de_execucoes_vem_do_registro_da_sessao(tmp_path):
     assert L.escolher_execucao(ex, "1")["n"] == 1
     assert L.escolher_execucao(ex, "14:54")["n"] == 1 and L.escolher_execucao(ex, "16:13")["n"] == 2
     assert L.escolher_execucao(ex, "15:40")["n"] == 2          # pelo início da execução
+    assert L.escolher_execucao(ex, "16:14")["n"] == 2          # um minuto de diferença de relógio
     assert L.escolher_execucao(ex, "09:00") is None
     assert L.faixa_de_paginas("1,3-4,9", 4) == [0, 2, 3]
 
@@ -231,13 +242,13 @@ def sessao_com_duas_execucoes(amb, monkeypatch, tmp_path):  # noqa: F811
     sid = "11111111-2222-3333-4444-555555555555"
     A.registrar_dono(sid, 0)
     exp = tmp_path / "exports"; exp.mkdir()
-    a, b = exp / "PROCESSO_1_20261211_145400.pjc", exp / "PROCESSO_1_20261211_161300.pjc"
+    a, b = exp / "PROCESSO_1_20261211_175400.pjc", exp / "PROCESSO_1_20261211_191300.pjc"
     a.write_bytes(_pjc(hist_dez="12000.00", hist_ago="12119.02", base_hon="8303.93", custas="166.08"))
     b.write_bytes(_pjc())
     (W2._STORE_DIR / "logs").mkdir()
     (W2._STORE_DIR / "logs" / f"{sid}_automation.log").write_text(
-        f"\n===== RUN 2026-12-11T14:20:00 =====\nPJC_GERADO:{a}\n"
-        f"\n===== RUN 2026-12-11T15:40:00 =====\nPJC_GERADO:{b}\n", encoding="utf-8")
+        f"\n===== RUN 2026-12-11T17:20:00 =====\nPJC_GERADO:{a}\n"
+        f"\n===== RUN 2026-12-11T18:40:00 =====\nPJC_GERADO:{b}\n", encoding="utf-8")
     monkeypatch.setattr(M, "_calculo", lambda s: {"status": "pjc_exportado", "pjc": str(b)} if s == sid else None)
     monkeypatch.setattr(M, "_previa", lambda s: PREVIA if s == sid else None)
     return M, ia, tk["access_token"], sid, a, b

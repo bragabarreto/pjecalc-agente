@@ -640,6 +640,16 @@ _RUN = re.compile(r"^===== RUN (\S+) =====")
 _TS_NOME = re.compile(r"_(\d{8})_(\d{6})\.pjc$", re.I)
 
 
+def _hora_brt(txt: str | None) -> str | None:
+    """Horário do servidor (o container roda em UTC) → horário de Brasília,
+    que é o que o usuário vê no nome do arquivo do PJE-Calc e na conversa."""
+    try:
+        d = _dt.datetime.strptime((txt or "")[:19].replace("T", " "), "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return txt
+    return d.astimezone(_BRT).strftime("%Y-%m-%d %H:%M:%S")
+
+
 def execucoes_do_registro(caminho_log: Path) -> list[dict]:
     """Execuções que GERARAM .PJC, em ordem, lidas do registro da sessão
     (`===== RUN <iso> =====` … `PJC_GERADO:<arquivo>` / `RELATORIO_PDF_GERADO:`).
@@ -659,7 +669,7 @@ def execucoes_do_registro(caminho_log: Path) -> list[dict]:
         m = _RUN.match(ln)
         if m:
             _fechar()
-            inicio, atual = m.group(1), {"inicio": m.group(1)[:19].replace("T", " ")}
+            inicio, atual = m.group(1), {"inicio": _hora_brt(m.group(1))}
             continue
         if atual is None:
             atual = {"inicio": None}
@@ -681,9 +691,9 @@ def execucoes_do_registro(caminho_log: Path) -> list[dict]:
         m = _TS_NOME.search(pjc.name)
         if m:
             d, h = m.groups()
-            e["gerado"] = f"{d[:4]}-{d[4:6]}-{d[6:]} {h[:2]}:{h[2:4]}:{h[4:]}"
+            e["gerado"] = _hora_brt(f"{d[:4]}-{d[4:6]}-{d[6:]} {h[:2]}:{h[2:4]}:{h[4:]}")
         else:
-            e["gerado"] = _dt.datetime.fromtimestamp(pjc.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+            e["gerado"] = _dt.datetime.fromtimestamp(pjc.stat().st_mtime, tz=_BRT).strftime("%Y-%m-%d %H:%M:%S")
         validas.append(e)
     for i, e in enumerate(validas, 1):
         e["n"] = i
@@ -695,11 +705,13 @@ def execucoes_da_sessao(sessao_id: str, pjc_atual: str | None = None) -> list[di
     cálculo (sessão anterior ao registro persistido), ele entra como única execução."""
     from modules.webapp_v2 import _STORE_DIR
     execs = execucoes_do_registro(Path(_STORE_DIR) / "logs" / f"{sessao_id}_automation.log")
+    for e in execs:
+        e["fuso"] = "horário de Brasília"
     if pjc_atual and Path(pjc_atual).is_file() and all(e["pjc"] != pjc_atual for e in execs):
         pjc = Path(pjc_atual)
         pdf = pjc.with_suffix(".pdf")
         execs.append({"inicio": None, "pjc": str(pjc), "pdf": str(pdf) if pdf.is_file() else None,
-                      "gerado": _dt.datetime.fromtimestamp(pjc.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                      "gerado": _dt.datetime.fromtimestamp(pjc.stat().st_mtime, tz=_BRT).strftime("%Y-%m-%d %H:%M:%S"),
                       "n": len(execs) + 1})
     return execs
 
@@ -716,7 +728,18 @@ def escolher_execucao(execs: list[dict], qual) -> dict | None:
         return next((e for e in execs if e["n"] == int(q)), None)
     q = q.replace("T", " ").replace("h", ":")
     achados = [e for e in execs if q in (e.get("gerado") or "") or q in (e.get("inicio") or "")]
-    return achados[-1] if achados else None
+    if achados:
+        return achados[-1]
+    # só "HH:MM": a gravação mais próxima, até 3 minutos (o relógio do nome do
+    # arquivo do PJE-Calc e o do servidor diferem em segundos)
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", q)
+    if not m:
+        return None
+    alvo = int(m.group(1)) * 60 + int(m.group(2))
+    perto = [(abs(int(e["gerado"][11:13]) * 60 + int(e["gerado"][14:16]) - alvo), e)
+             for e in execs if e.get("gerado")]
+    perto = [t for t in perto if t[0] <= 3]
+    return min(perto, key=lambda t: (t[0], -t[1]["n"]))[1] if perto else None
 
 
 # ── relatório PDF ────────────────────────────────────────────────────────────
