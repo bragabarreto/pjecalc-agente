@@ -62,6 +62,15 @@ def _z(txt) -> float:
     return _n(txt) or 0.0
 
 
+def _f(txt) -> float:
+    """Valor SEM arredondar, para somar: arredondar mês a mês e depois somar
+    desloca o total em centavos (25.981,08 × 25.981,07 no 0001497-15)."""
+    try:
+        return float(txt)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _b(txt) -> bool | None:
     return {"true": True, "false": False}.get((txt or "").strip())
 
@@ -187,7 +196,8 @@ def _fgts(root: ET.Element) -> dict | None:
         linhas.append((d or _dt.date.min, {
             "competencia": _comp(d), "base_historico": bh, "base_verbas": bv,
             "base": round(bh + bv, 2), "depositado": dep, "valor": valor}))
-        tb_h, tb_v, t_dep, t_val = tb_h + bh, tb_v + bv, t_dep + dep, t_val + valor
+        rh, rv, rd = _f(o.findtext("baseHistorico")), _f(o.findtext("baseVerba")), _f(o.findtext("depositado"))
+        tb_h, tb_v, t_dep, t_val = tb_h + rh, tb_v + rv, t_dep + rd, t_val + (rh + rv) * aliq - rd
     linhas.sort(key=lambda t: t[0])
     multa_on = f.findtext("multa") == "true"
     pct = _PCT_MULTA.get(f.findtext("multaDoFgts") or "")
@@ -233,7 +243,10 @@ def _cs(root: ET.Element) -> dict | None:
         if o.findtext("ocorrenciaDecimoTerceiro") == "true":
             linha["decimo_terceiro"] = True
         linhas.append((d or _dt.date.min, linha))
-        tb, ts, te = tb + base, ts + seg, te + emp
+        tb += _f(o.findtext("valorBaseVerbas"))
+        ts += _f(o.findtext("valorDevidoSeguradoFinal"))
+        te += (_f(o.findtext("valorDevidoEmpresaFinal")) + _f(o.findtext("valorDevidoSAT"))
+               + _f(o.findtext("valorDevidoTerceiros")))
     linhas.sort(key=lambda t: t[0])
     return {"aliquota_empregador": i.findtext("tipoAliquotaEmpregador"),
             "atividade_economica": i.findtext("atividadeEconomica"),
@@ -302,6 +315,25 @@ def _totais(root: ET.Element) -> dict:
         out["custas_reclamante"] = _n(d.findtext("custasReclamante"))
         out["honorarios"] = [{"descricao": h.findtext("descricao"), "valor": _n(h.findtext("valor"))}
                              for h in d.findall("honorarios/honorario")]
+    if g is None and d is None:
+        # O PJE-Calc Cidadão 2.15.1 não grava no .PJC o quadro de totais
+        # (`gprec`/`dadosEstruturados` só existem no 2.14.0): o líquido só está
+        # no relatório. Fica o que as seções do próprio arquivo permitem.
+        c = root.find("custasJudiciais/CustasJudiciais")
+        if c is not None and c.findtext("baseParaCustasCalculadas") == "BRUTO_DEVIDO_AO_RECLAMANTE":
+            out["bruto_devido_ao_reclamante"] = _n(c.findtext("valorBaseCustasCalculadas"))
+            out["custas_reclamado"] = _n(c.findtext("valorConhecimentoDoReclamado"))
+        if out.get("bruto_devido_ao_reclamante") is None:
+            for h in root.findall("honorarios/Set/Honorario"):
+                if h.findtext("baseParaApuracao") == "BRUTO" and _n(h.findtext("baseHonorario")):
+                    out["bruto_devido_ao_reclamante"] = _n(h.findtext("baseHonorario"))
+                    break
+        out["honorarios"] = [{"descricao": f"{h.findtext('descricao')} ({h.findtext('tipoDeDevedor')})",
+                              "valor": _n(h.findtext("valor"))}
+                             for h in root.findall("honorarios/Set/Honorario")]
+        out["nota"] = ("este .PJC não guarda o quadro de totais da liquidação: o líquido do reclamante, o "
+                       "INSS e o IR totais estão no relatório (pjecalc_ler_relatorio). O bruto vem da base "
+                       "das custas ou dos honorários; CS e IR por competência estão nas seções próprias.")
     return out
 
 
@@ -342,7 +374,7 @@ def _plano(r: dict) -> dict[tuple, float | str | bool | None]:
         if k == "honorarios":
             for h in v or []:
                 p[("Totais", h.get("descricao") or "honorário", "", "valor")] = h.get("valor")
-        elif k != "data_liquidacao":
+        elif k not in ("data_liquidacao", "nota"):
             p[("Totais", k, "", "valor")] = v
     for v in r.get("verbas") or []:
         nome = v["nome"]
@@ -569,7 +601,7 @@ def conferir_valores(previa: dict, res: dict) -> dict:
     # 4 — honorários e custas
     tt = res.get("totais") or {}
     bruto = None
-    if tt.get("liquido_exequente") is not None:
+    if tt.get("liquido_exequente") is not None:  # só no .PJC que traz o quadro de totais (2.14.0)
         bruto = round((tt.get("liquido_exequente") or 0) + (tt.get("inss_reclamante") or 0)
                       + (tt.get("imposto_de_renda") or 0), 2)
     hon_previa = list(previa.get("honorarios") or [])
@@ -630,7 +662,7 @@ def conferir_valores(previa: dict, res: dict) -> dict:
                 _p("custas", "Custas", "base (bruto devido ao reclamante)", bruto, cu["base"])
     if bruto is not None:
         numeros["bruto_devido_ao_reclamante"] = bruto
-    numeros["totais"] = {k: v for k, v in tt.items() if k != "honorarios"}
+    numeros["totais"] = {k: v for k, v in tt.items() if k not in ("honorarios", "nota")}
     return {"ok": not pend, "pendencias": pend, "numeros": numeros}
 
 

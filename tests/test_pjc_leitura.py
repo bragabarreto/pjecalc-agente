@@ -344,3 +344,21 @@ def test_resultado_traz_execucoes_e_conferencia_de_valores(sessao_com_duas_execu
         json.dumps({"ok": True, "pjc": str(b), "conferencia_valores": cv}), encoding="utf-8")
     txt, _ = _chamar(ia, t, "pjecalc_resultado", sessao=sid)
     assert "13º SALÁRIO · 12/2025 · pago: esperado 768.22 × encontrado 0.0" in txt
+
+
+def test_totais_sem_quadro_no_pjc_e_soma_sem_arredondar_por_mes():
+    """PJE-Calc 2.15.1 não grava `gprec`/`dadosEstruturados`: o bruto sai da base
+    das custas e a nota manda ao relatório. E a base do FGTS soma os valores
+    brutos do arquivo — arredondar mês a mês deslocava o total em um centavo."""
+    import re
+    nome, xml = L.xml_do_pjc(_pjc(hist_dez="12768.214", hist_ago="13212.854"))
+    xml = re.sub(r"<gprec>.*?</gprec>|<dadosEstruturados>.*?</dadosEstruturados>", "", xml, flags=re.S)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(nome, xml.encode("iso-8859-1"))
+    r = L.resumo(buf.getvalue())
+    assert r["fgts"]["total"]["base_historico"] == 25981.07            # 12768.21 + 13212.85 daria .06
+    t = r["totais"]
+    assert t["bruto_devido_ao_reclamante"] == 8452.89 and "liquido_exequente" not in t
+    assert "relatório" in t["nota"] and t["honorarios"][0]["valor"] == 845.29
+    assert L.conferir_valores(PREVIA, r)["ok"]

@@ -519,6 +519,12 @@ playwright_pjecalc.py (Automação)
 > olhava `li_operacoes*`. Corrigido em `_abrir_pagina_relatorio`. ⚠ Ainda não
 > validado em execução real.
 >
+> ⚠ **O .PJC do Cidadão 2.15.1 NÃO guarda o quadro de totais** (`gprec` /
+> `dadosEstruturados` só existem em exportações 2.14.0): líquido, INSS e IR
+> totais só estão no relatório PDF. Sem o quadro, `totais` traz o bruto (base
+> das custas ou dos honorários) e uma nota. Somas (FGTS, CS) usam o valor
+> bruto do arquivo — arredondar mês a mês deslocava o total em um centavo.
+>
 > Testes: `tests/test_pjc_leitura.py`.
 
 ---
