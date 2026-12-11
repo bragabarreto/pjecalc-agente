@@ -180,6 +180,20 @@ def _salvar(registro: dict) -> None:
         json.dumps(registro, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _evidencias_para_dialogo(reg: dict) -> str:
+    evs = [e for e in reg.get("evidencias") or []]
+    if not evs:
+        return ""
+    linhas = [f"- {_ROTULO_LADO.get(e.get('lado'), e.get('lado'))}"
+              + (f" (valor {e['para']})" if e.get("para") else "")
+              + (f"; condição apontada: {e['condicao']}" if e.get("condicao") else "")
+              + (f"; contexto: {e['contexto'][:300]}" if e.get("contexto") else "")
+              for e in evs[-12:]]
+    return ("## Outros cálculos que tocaram o mesmo ponto depois (evidências)\n"
+            "Use-os para conferir se a particularidade explicada separa de fato os casos.\n"
+            + "\n".join(linhas) + "\n\n")
+
+
 # ── Diálogo ───────────────────────────────────────────────────────────────────
 
 def responder_conflito(conflito_id: str, explicacao: str, db,
@@ -231,6 +245,7 @@ def responder_conflito(conflito_id: str, explicacao: str, db,
             f"- campo: {reg['nova_correcao']['campo']}\n"
             f"- valor usado: {reg['nova_correcao']['para']} (gerado era {reg['nova_correcao']['de']})\n\n"
             f"## Contexto do caso\n{reg.get('contexto') or '(indisponível)'}\n\n"
+            + _evidencias_para_dialogo(reg) +
             f"## Diálogo com o calculista\n{historico}\n\n"
             "## Tarefa\nAvalie a(s) explicação(ões) conforme o formato. "
             "Responda APENAS JSON."
@@ -398,6 +413,116 @@ def _generico(verba: str, campo: str) -> str:
     v = re.sub(r"\d+[.,]?\d*\s*%?", "", _norm(verba)).strip()
     c = re.sub(r"\[.*?\]", "", _norm(campo)).split(".")[-1].split("—")[-1].strip()
     return f"{v}::{c}"
+
+
+# ── Evidências: os NOVOS cálculos ajudam a decidir a contradição (11/12/2026) ─
+# Regra do usuário: o mais difícil do aprendizado é saber se a mudança é uma
+# particularidade DAQUELE caso ou uma mudança geral na forma de calcular. Cada
+# cálculo novo que toca a mesma (verba, campo) de uma pendência é anexado a ela
+# como evidência — de que lado ficou e em que contexto. A decisão continua do
+# usuário; a evidência só o informa (e ao diálogo que delimita as condições).
+
+_MAX_EVIDENCIAS = 40
+_ROTULO_LADO = {"atual": "seguiu a regra atual", "novo": "repetiu a correção nova",
+                "outro": "usou um terceiro valor",
+                "sem_correcao": "saiu pela regra vigente e não foi corrigido"}
+
+
+def _alvo(reg: dict) -> tuple[str, str, str, str]:
+    """(chave genérica verba::campo, para_atual, para_novo, verba) da pendência."""
+    nv = reg.get("nova_correcao") or {}
+    e0 = (reg.get("regra_existente") or {}).get("exemplo") or {}
+    verba = nv.get("verba") or e0.get("verba") or ""
+    campo = nv.get("campo") or e0.get("campo") or ""
+    return (_generico(verba, campo), _norm(str(e0.get("para"))),
+            _norm(str(nv.get("para"))), verba)
+
+
+def _anexar(reg: dict, ev: dict) -> bool:
+    evs = reg.setdefault("evidencias", [])
+    if ev["sessao_id"] == reg.get("sessao_id") or len(evs) >= _MAX_EVIDENCIAS:
+        return False
+    for i, e in enumerate(evs):
+        if e.get("sessao_id") == ev["sessao_id"]:
+            if e.get("lado") == "sem_correcao" and ev["lado"] != "sem_correcao":
+                evs[i] = ev                     # correção explícita vale mais
+                _salvar(reg)
+                return True
+            return False
+    evs.append(ev)
+    _salvar(reg)
+    return True
+
+
+def anexar_evidencia(sessao_id: str, verba: str, campo: str, para: str,
+                     contexto: str = "", condicao: str = "", origem: str = "") -> int:
+    """Um novo cálculo corrigiu (verba, campo) para `para`: anexa às pendências
+    da mesma (verba, campo). Devolve quantas pendências receberam. Nunca levanta."""
+    n = 0
+    try:
+        chave, p = _generico(verba, campo), _norm(str(para))
+        for reg in listar_conflitos():
+            ch, p_atual, p_novo, _v = _alvo(reg)
+            if ch != chave:
+                continue
+            lado = "atual" if p == p_atual else "novo" if p == p_novo else "outro"
+            n += _anexar(reg, {
+                "sessao_id": sessao_id, "lado": lado, "para": str(para)[:200],
+                "condicao": str(condicao or "")[:400], "contexto": str(contexto or "")[:700],
+                "origem": origem, "em": datetime.utcnow().isoformat() + "Z"})
+    except Exception as e:  # noqa: BLE001
+        logger.warning("anexar_evidencia(%s/%s): %s", verba, campo, e)
+    return n
+
+
+def evidencias_sem_correcao(sessao_id: str, entidades: Optional[str],
+                            campos_corrigidos: set, contexto: str = "") -> int:
+    """PJC definitivo em que a verba da pendência estava no cálculo e o campo
+    NÃO foi corrigido: o cálculo saiu pela regra vigente e o calculista aceitou."""
+    n = 0
+    try:
+        if not entidades:
+            return 0
+        ents = _norm(entidades)
+        corrigidos = set()
+        for c in campos_corrigidos or ():
+            v, _, cp = str(c).partition("::")
+            corrigidos.add(_generico(v, cp))
+        for reg in listar_conflitos():
+            ch, _pa, _pn, verba = _alvo(reg)
+            if not verba or _norm(verba) not in ents or ch in corrigidos:
+                continue
+            n += _anexar(reg, {
+                "sessao_id": sessao_id, "lado": "sem_correcao", "para": "",
+                "condicao": "", "contexto": str(contexto or "")[:700],
+                "origem": "pjc_definitivo", "em": datetime.utcnow().isoformat() + "Z"})
+    except Exception as e:  # noqa: BLE001
+        logger.warning("evidencias_sem_correcao(%s): %s", sessao_id, e)
+    return n
+
+
+def resumo_evidencias(reg: dict, detalhes: int = 3) -> str:
+    """Texto curto das evidências da pendência ('' se não houver)."""
+    evs = reg.get("evidencias") or []
+    if not evs:
+        return ""
+    cont: dict[str, int] = {}
+    for e in evs:
+        cont[e.get("lado")] = cont.get(e.get("lado"), 0) + 1
+    partes = [f"{q} {_ROTULO_LADO[l]}" for l, q in cont.items() if l in _ROTULO_LADO]
+    txt = f"Desde então, {len(evs)} cálculo(s) novo(s) tocaram este ponto: " + "; ".join(partes) + "."
+    for e in [x for x in evs if x.get("lado") != "sem_correcao"][-detalhes:]:
+        txt += (f"\n  · {_ROTULO_LADO.get(e.get('lado'), e.get('lado'))}"
+                + (f" ({e['para']})" if e.get("para") else "")
+                + (f" — quando: {e['condicao']}" if e.get("condicao") else ""))
+    return txt
+
+
+def conflitos_do_calculo(sessao_id: str) -> list[dict]:
+    """Pendências que ESTE cálculo abriu ou às quais serviu de evidência."""
+    return [r for r in listar_conflitos()
+            if r.get("sessao_id") == sessao_id
+            or any(e.get("sessao_id") == sessao_id for e in r.get("evidencias") or [])]
 
 
 def _exemplo0(regra) -> dict:

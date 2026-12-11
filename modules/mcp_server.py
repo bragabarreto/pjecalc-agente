@@ -1399,7 +1399,14 @@ def _linha_conflito(c: dict) -> str:
             f"{nv.get('campo') or e0.get('campo') or '?'}\n"
             f"  vale hoje: {_curto(ex.get('acao') or e0.get('para'))}\n"
             f"  novo: {_curto(nv.get('acao_sugerida') or nv.get('para'))}\n"
-            f"  pergunta: {c.get('pergunta_atual') or ''}")
+            f"  pergunta: {c.get('pergunta_atual') or ''}"
+            + _evid(c))
+
+
+def _evid(c: dict) -> str:
+    from learning.pjc_conflito import resumo_evidencias
+    r = resumo_evidencias(c)
+    return ("\n  " + r) if r else ""
 
 
 def _t_aprendizado(args: dict, base: str) -> str:
@@ -1441,15 +1448,26 @@ def _t_aprendizado(args: dict, base: str) -> str:
         if obs:
             partes.append("Registros:\n" + "\n".join(f"- {l}" for l in obs[:40]))
     if eh_admin():
-        from learning.pjc_conflito import listar_conflitos
+        from learning.pjc_conflito import conflitos_do_calculo, listar_conflitos
         pend = listar_conflitos()
+        if str(args.get("sessao") or "").strip():
+            deste = conflitos_do_calculo(sid)
+            if deste:
+                ids = {c.get("id") for c in deste}
+                pend = [c for c in pend if c.get("id") not in ids]
+                partes.append(
+                    f"CONTRADIÇÕES QUE ESTE CÁLCULO TOCA ({len(deste)})\n"
+                    + "\n".join(_linha_conflito(c) for c in deste[:10])
+                    + "\n\nÉ o melhor momento para resolvê-las, com o caso à mão: pergunte ao "
+                      "usuário se a diferença é uma particularidade DESTE caso (e qual) ou uma mudança "
+                      "geral na forma de calcular, e registre a resposta dele com pjecalc_decidir_contradicao.")
         if pend:
-            partes.append(f"CONTRADIÇÕES AGUARDANDO O USUÁRIO ({len(pend)}; mostrando até 10)\n"
+            partes.append(f"OUTRAS CONTRADIÇÕES AGUARDANDO O USUÁRIO ({len(pend)}; mostrando até 10)\n"
                           + "\n".join(_linha_conflito(c) for c in pend[:10])
                           + "\n\nA decisão é dele: manter a regra atual, alterar para a nova, ou "
                             "explicar a particularidade que separa os dois casos "
                             "(pjecalc_decidir_contradicao).")
-        else:
+        elif not any("CONTRADIÇÕES QUE ESTE" in x for x in partes):
             partes.append("Não há contradições de aprendizado aguardando decisão.")
     else:
         partes.append("As contradições entre regras são decididas pelo administrador, no site.")

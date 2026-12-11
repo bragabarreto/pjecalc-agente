@@ -201,6 +201,13 @@ a prévia é confirmada e quando o PJC definitivo chega.
   usuário (manter, alterar ou explicar a particularidade); registre-a com
   `pjecalc_decidir_contradicao` só depois de ele escolher.
 
+As contradições se resolvem melhor com o caso à mão. Depois de uma revisão
+ou de um cálculo corrigido, chame `pjecalc_aprendizado` com a sessão: se o
+cálculo tocar uma contradição pendente, mostre ao usuário os dois lados e o
+que os outros cálculos fizeram, e pergunte se a diferença é uma
+particularidade deste caso (e qual é) ou uma mudança geral na forma de
+calcular. Cada cálculo novo fica anexado à pendência como evidência.
+
 Registre só o que o usuário disse ou confirmou. Hipótese sua, dado que só
 vale para este processo (valores, datas, nomes) e o que a sentença não
 trazia não são aprendizado.

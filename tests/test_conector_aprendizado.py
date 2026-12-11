@@ -198,6 +198,52 @@ def test_contradicao_so_e_decidida_a_pedido_do_usuario(amb, monkeypatch, tmp_pat
     assert not erro and "Era 12x36?" in txt
 
 
+def test_calculos_novos_viram_evidencia_da_contradicao_pendente(amb, monkeypatch, tmp_path):
+    ia, t, sid, _, _ = _amb_alterar(amb, monkeypatch, {"meta": {}})
+    import learning.pjc_conflito as PC
+    monkeypatch.setattr(PC, "_CONFLITOS_DIR", tmp_path / "conf")
+    PC._gravar_pendencia({"id": "ev1", "tipo": "correcao", "sessao_id": "origem",
+                          "regra_existente": {"id": 7, "acao": "divisor 220",
+                                              "exemplo": {"verba": "HORAS EXTRAS 50%", "campo": "divisor", "para": "220"}},
+                          "nova_correcao": {"verba": "HORAS EXTRAS 50%", "campo": "divisor", "para": "180"},
+                          "pergunta_atual": "Qual vale?"})
+    assert PC.anexar_evidencia("origem", "HORAS EXTRAS 50%", "divisor", "180") == 0   # o próprio caso não conta
+    assert PC.anexar_evidencia("s2", "HORAS EXTRAS 60%", "formula.divisor", "180",
+                               condicao="jornada 12x36", contexto="ctx") == 1
+    assert PC.anexar_evidencia("s2", "HORAS EXTRAS 50%", "divisor", "180") == 0       # um por cálculo
+    assert PC.anexar_evidencia("s3", "HORAS EXTRAS 50%", "divisor", "220") == 1
+    assert PC.anexar_evidencia("s4", "ADICIONAL NOTURNO", "divisor", "180") == 0      # outro ponto
+    # definitivo sem correção no ponto: a favor da regra vigente; correção explícita depois prevalece
+    assert PC.evidencias_sem_correcao(sid, "HORAS EXTRAS 50% 13º SALÁRIO", {"13o salario::periodo"}) == 1
+    assert PC.evidencias_sem_correcao("s5", "HORAS EXTRAS 50%", {"horas extras 50%::divisor"}) == 0
+    assert PC.anexar_evidencia(sid, "HORAS EXTRAS 50%", "divisor", "200") == 1
+    reg = PC.carregar_conflito("ev1")
+    assert [(e["sessao_id"], e["lado"]) for e in reg["evidencias"]] == [
+        ("s2", "novo"), ("s3", "atual"), (sid, "outro")]
+    resumo = PC.resumo_evidencias(reg)
+    assert "3 cálculo(s) novo(s)" in resumo and "jornada 12x36" in resumo
+    assert "jornada 12x36" in PC._evidencias_para_dialogo(reg)
+    assert reg["status"] == "aguardando_explicacao"                                   # nunca resolve sozinha
+    txt, erro = _chamar(ia, t, "pjecalc_aprendizado", sessao=sid)
+    assert not erro and "CONTRADIÇÕES QUE ESTE CÁLCULO TOCA (1)" in txt and "particularidade DESTE caso" in txt
+
+    # com pendência do mesmo ponto, a correção nova não abre pendência duplicada
+    import types
+    import learning.pjc_aprendizado as PA
+    consolidada = types.SimpleNamespace(
+        id=7, ativa=True, confianca=0.9, condicao="c", acao="divisor 220",
+        exemplos_json=json.dumps([{"chave": PA._chave_regra("HORAS EXTRAS 50%", "divisor", "220"),
+                                   "verba": "HORAS EXTRAS 50%", "campo": "divisor", "para": "220"}]))
+    db = types.SimpleNamespace(
+        query=lambda m: types.SimpleNamespace(filter=lambda *a: types.SimpleNamespace(all=lambda: [consolidada])),
+        add=lambda o: None, commit=lambda: None, rollback=lambda: None)
+    abertos = []
+    monkeypatch.setattr(PC, "abrir_conflito", lambda *a, **k: abertos.append(a))
+    regra = {"verba": "HORAS EXTRAS 50%", "campo": "divisor", "para": "180", "acao": "usar 180"}
+    assert PA._persistir_regras(db, "s9", [regra]) == (0, 0, 0) and not abertos
+    assert ("s9", "novo") in [(e["sessao_id"], e["lado"]) for e in PC.carregar_conflito("ev1")["evidencias"]]
+
+
 def test_skill_e_instrucoes_ensinam_o_aprendizado(amb):
     M = amb[2]
     assert "pjecalc_enviar_calculo_corrigido" in M._INSTRUCOES and "`motivo`" in M._INSTRUCOES

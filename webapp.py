@@ -499,6 +499,9 @@ async def pagina_inicial(request: Request, db: Session = Depends(get_db)):
         from modules.acesso import eh_admin as _adm2
         # o aprendizado é compartilhado; decidir contradições cabe ao administrador
         conflitos_aprendizado = listar_conflitos() if _adm2() else []
+        from learning.pjc_conflito import resumo_evidencias as _res_ev
+        for _cf in conflitos_aprendizado:
+            _cf["evidencias_resumo"] = _res_ev(_cf)
     except Exception as _e:
         logger.warning("home: falha ao listar conflitos de aprendizado: %s", _e)
 

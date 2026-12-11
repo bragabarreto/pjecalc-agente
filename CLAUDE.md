@@ -2974,6 +2974,20 @@ como `<internalRef>` — o parser substitui definições aninhadas por `ref:<nom
 > causa dita na explicação, que é obrigatória; origem `relatorio_corrigido`); `pjecalc_aprendizado` (situação do cálculo
 > + contradições, estas só para o administrador); `pjecalc_decidir_contradicao`
 > (manter | alterar | particularidade, exige `usuario_pediu`).
+>
+> **Evidências nas contradições (regra do usuário, 11/12/2026):** *"o mais
+> complexo do aprendizado é perceber se a mudança é ligada àquele caso por suas
+> particularidades ou uma alteração genérica"* — por isso os cálculos novos
+> ajudam a decidir. Cada correção nova que toca a mesma (verba, campo) de uma
+> pendência é anexada a ela (`pjc_conflito.anexar_evidencia`, chamada em
+> `_persistir_regras`): lado `atual | novo | outro`, condição e contexto do
+> caso; PJC definitivo em que o ponto NÃO foi corrigido entra como
+> `sem_correcao`. Havendo pendência do mesmo ponto, o caso vira evidência em
+> vez de abrir pendência duplicada. A decisão segue do usuário: a evidência
+> aparece no card da home, em `pjecalc_aprendizado` (as que o cálculo toca vêm
+> primeiro) e no prompt do diálogo que delimita as condições. Nunca resolve
+> sozinha.
+>
 > A linha "LIMITAÇÃO À INICIAL" não é sinal de falha. Testes:
 > `tests/test_conector_aprendizado.py`.
 

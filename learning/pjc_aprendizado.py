@@ -301,6 +301,12 @@ def analisar_diff(sessao_id: str, db, orchestrator=None,
                         "já rodou (%d acerto(s)); pulando", sessao_id, out["acertos"])
         else:
             out["acertos"] = ciclo_confianca_pjc(db, sessao_id, rel)
+            try:   # ponto NÃO corrigido neste definitivo = evidência a favor da regra vigente
+                from learning.pjc_conflito import evidencias_sem_correcao
+                evidencias_sem_correcao(sessao_id, _entidades_do_caso(sessao_id),
+                                        _campos_corrigidos(rel), _contexto_da_previa(sessao_id))
+            except Exception:  # noqa: BLE001
+                pass
 
         if rel.get("resumo", {}).get("identicos"):
             out["resumo"] = "PJC definitivo idêntico ao gerado — nada a aprender; regras ativas reconfirmadas."
@@ -440,6 +446,14 @@ def _persistir_regras(db, sessao_id: str, regras: list,
         campo = str(reg.get("campo") or "")
         para = str(reg.get("para") or "")
         chave = _chave_regra(verba, campo, para)
+        # cada correção nova é evidência para as contradições pendentes do
+        # mesmo ponto (de que lado ficou este cálculo, e em que contexto)
+        try:
+            from learning.pjc_conflito import anexar_evidencia
+            anexadas = anexar_evidencia(sessao_id, verba, campo, para, contexto=contexto,
+                                        condicao=str(reg.get("condicao") or ""), origem=origem)
+        except Exception:  # noqa: BLE001
+            anexadas = 0
         # FATIA 4 — conflito com regra consolidada (mesma verba::campo, outro para)
         if chave not in por_chave:
             try:
@@ -451,6 +465,8 @@ def _persistir_regras(db, sessao_id: str, regras: list,
                                               "para": para})),
                     None,
                 )
+                if conflitante is not None and anexadas:
+                    continue  # já há pendência deste ponto: o caso entrou como evidência
                 if conflitante is not None:
                     abrir_conflito(sessao_id, conflitante,
                                    {**reg, "verba": verba, "campo": campo,

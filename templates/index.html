@@ -67,6 +67,7 @@
       </div>
     </div>
     {% if cf.explicacao_contradicao %}<p style="margin:4px 0; font-size:0.9rem;">{{ cf.explicacao_contradicao }}</p>{% endif %}
+    {% if cf.evidencias_resumo %}<p style="margin:4px 0; font-size:0.85rem; color:#495057; white-space:pre-line;">📎 {{ cf.evidencias_resumo }}</p>{% endif %}
     <div style="margin:8px 0;">
       <button class="btn" style="padding:5px 14px; font-size:0.85rem;"
               onclick="decidirConflito('{{ cf.id }}', 'manter')">Manter a regra atual</button>
