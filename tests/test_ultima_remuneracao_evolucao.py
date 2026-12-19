@@ -59,3 +59,29 @@ def test_prompt_e_bot_tratam_o_caso():
     nz = open("modules/json_normalizer.py", encoding="utf-8").read()
     assert nz.index("_norm_ultima_remuneracao_com_evolucao(data)\n") < nz.index(
         "_norm_historico_incidencias(data, sentenca_texto=sentenca_texto)")
+
+
+def test_ferias_terco_exato():
+    from modules.json_normalizer import _norm_ferias_terco_exato as nt
+    from modules.extraction_v2 import SYSTEM_PROMPT_V2_EXTERNAL as P
+    v = lambda nome, m: {"nome_pjecalc": nome, "parametros": {"formula_calculado": {"multiplicador": m}}}
+    d = {"verbas_principais": [v("FÉRIAS + 1/3", 1.33), v("FÉRIAS + 1/3", 2.66), v("FÉRIAS + 1/3", 0.91),
+                               v("13º SALÁRIO", 1.33), {"nome_pjecalc": "FÉRIAS + 1/3", "parametros": {}}]}
+    nt(d)
+    assert [x["parametros"].get("formula_calculado", {}).get("multiplicador")
+            for x in d["verbas_principais"]] == [1.33333333, 2.66, 0.91, 1.33, None]
+    assert "multiplicador = 1.33333333" in P and "multiplicador=1.33," not in P
+    assert round(1621 / 12 * 10 * 1.33333333, 2) == 1801.11
+
+
+def test_reflexos_de_ferias_tambem_usam_o_terco_exato():
+    from modules.json_normalizer import _norm_ferias_terco_exato as nt
+    r = lambda alvo, m: {"expresso_reflex_alvo": alvo, "parametros_override": {"outro_valor_multiplicador": m}}
+    d = {"verbas_principais": [{"nome_pjecalc": "INDENIZAÇÃO ADICIONAL", "parametros": {}, "reflexos": [
+        r("FÉRIAS + 1/3 SOBRE INDENIZAÇÃO ADICIONAL", 1.33), r("13º SALÁRIO SOBRE INDENIZAÇÃO ADICIONAL", 1.33),
+        r("FÉRIAS + 1/3 SOBRE INDENIZAÇÃO ADICIONAL", 0.9), {"expresso_reflex_alvo": "FÉRIAS + 1/3 SOBRE X"}]}]}
+    nt(d)
+    rs = d["verbas_principais"][0]["reflexos"]
+    assert [x.get("parametros_override", {}).get("outro_valor_multiplicador") for x in rs] == [1.33333333, 1.33, 0.9, None]
+    src = open("modules/playwright_v2.py", encoding="utf-8").read()
+    assert '"12", "1,33333333", "1", True' in src and '"12", "1,33", "1", True' not in src

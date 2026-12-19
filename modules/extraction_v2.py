@@ -705,7 +705,7 @@ remunerações diferentes (ex: 2023-2024-2025-2026), criar **APENAS UMA** entrad
 
 ⚠️ **REGRA CRÍTICA — FÉRIAS + 1/3 (DIVISOR CLT — INVARIANTE PERMANENTE — NÃO REVERTER)**:
 - **`divisor.tipo = "OUTRO_VALOR"` e `divisor.valor = 12` (constante CLT — 12 avos por período aquisitivo)**
-- **`multiplicador = 1.33` (1/3 adicional constitucional)** e quantidade.tipo = "AVOS"
+- **`multiplicador = 1.33333333` (terço constitucional EXATO, 8 casas — NUNCA 1.33, que paga 0,25 % a menos)** e quantidade.tipo = "AVOS"
 
 ⚠️ **REGRA CRÍTICA — AVISO PRÉVIO (DIVISOR = 30 — INVARIANTE PERMANENTE — NÃO REVERTER)**:
 O aviso prévio indenizado é calculado em BASE DIÁRIA: `valor = base × dias / 30`.
@@ -1177,7 +1177,7 @@ Para cada verba, escolha `valor` com base na natureza econômica:
 |---|---|---|
 | **SALDO DE SALÁRIO** | **SEMPRE CALCULADO** | base=HISTORICO_SALARIAL (último salário) com **`proporcionaliza: SIM`**, divisor=OUTRO_VALOR=1, multiplicador=1, quantidade=INFORMADA=1. Período = **1º dia do mês da dispensa → data da dispensa** (NUNCA com projeção de aviso prévio). A proporcionalidade faz o PJE-Calc ratear a base pelos dias do período — **não conte dias nem calcule o valor**. Ver §4.4.saldo. |
 | **13º SALÁRIO** | CALCULADO | sistema apura; base=HISTORICO_SALARIAL, **divisor=OUTRO_VALOR=12 (constante CLT)**, multiplicador=1, quantidade=AVOS |
-| **FÉRIAS + 1/3** | CALCULADO | sistema apura; base=HISTORICO_SALARIAL, **divisor=OUTRO_VALOR=12 (constante CLT)**, multiplicador=1.33, quantidade=AVOS |
+| **FÉRIAS + 1/3** | CALCULADO | sistema apura; base=HISTORICO_SALARIAL, **divisor=OUTRO_VALOR=12 (constante CLT)**, multiplicador=1.33333333 (terço exato), quantidade=AVOS |
 | **AVISO PRÉVIO** | CALCULADO | base=MAIOR_REMUNERACAO, **divisor=OUTRO_VALOR=30 (SEMPRE — base diária)**, multiplicador=1, quantidade=INFORMADA=<dias de aviso: 30 + 3/ano, Lei 12.506/2011>. NUNCA divisor=1. |
 | **HORAS EXTRAS 50%/100%** | CALCULADO | base=HISTORICO_SALARIAL, divisor=CARGA_HORARIA (ou OUTRO_VALOR=220), multiplicador=1.5/2.0, quantidade=INFORMADA mensal OU IMPORTADA_DO_CARTAO. ⚠️ **Se a base for PARCELA VARIÁVEL (comissões/produtividade/peça) → Súmula 340 TST: multiplicador = SÓ O ADICIONAL** (0.5 / 0.55 / 0.6 …), ver §4.4.sumula340. |
 | **ADICIONAL NOTURNO** | CALCULADO | base=HISTORICO_SALARIAL, multiplicador=0.20, **quantidade=IMPORTADA_DO_CARTAO** (horas noturnas), **divisor=OUTRO_VALOR = carga horária mensal FIXA** (ex.: 220, ou a jornada mensal do cartão). ⚠️ NUNCA `divisor=IMPORTADA_DO_CARTAO` na verba da parcela FIXA — o divisor é a carga horária (base do valor-hora), não uma coluna do cartão. Única exceção: a verba **`- REMUNERAÇÃO VARIÁVEL`** (§4.4.sumula340.mista), cujo divisor é `IMPORTADA_DO_CARTAO`/`Hs Trabalhadas`. |
@@ -1685,7 +1685,7 @@ estabilidade gestante/acidentária, Lei 9.029, indenização adicional), o PJE-C
   PJE-Calc rejeita p/ período pós-demissão) + `ocorrencia_pagamento: "MENSAL"`;
 - `parametros_override.periodo_inicio/periodo_fim` = período da verba principal.
 Fórmulas aplicadas pelo bot (fluxo Manual Tipo=REFLEXO, ocorrência MENSAL =
-avos mensais): Férias+1/3 → divisor 12 / mult 1,33 / qtd 1; 13º → divisor 12 /
+avos mensais): Férias+1/3 → divisor 12 / mult 1,33333333 (terço exato) / qtd 1; 13º → divisor 12 /
 mult 1 / qtd 1 (cada mês = um avo; acumulado = integral); FGTS → divisor 100 /
 mult 8 (11,2 c/ multa 40%) / qtd 1.
 (O normalizer também coage isso como salvaguarda — bug JANIELLY 0000706-46.)

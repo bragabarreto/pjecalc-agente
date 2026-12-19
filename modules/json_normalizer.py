@@ -3763,6 +3763,50 @@ def _comp_int_ei(comp: Any) -> int | None:
         return None
 
 
+def _norm_ferias_terco_exato(data: dict) -> None:
+    """FÉRIAS + 1/3: multiplicador = terço EXATO (regra do usuário, 19/12/2026).
+
+    0001713-73: 10/12 de R$ 1.621,00 + 1/3 = R$ 1.801,11; com multiplicador
+    1,33 o .PJC saiu R$ 1.796,61 (R$ 4,50, 0,25 %, a menos). O campo do
+    PJE-Calc aceita 8 casas e o bot as grava (#80-EH). Só troca o 1,33 —
+    multiplicador já reduzido pela limitação à inicial, dobra (2,66) ou outro
+    valor escolhido na revisão ficam como estão."""
+    for v in data.get("verbas_principais") or []:
+        if not isinstance(v, dict):
+            continue
+        nome = " ".join(str(v.get(k) or "") for k in ("nome_pjecalc", "expresso_alvo")).upper()
+        if "FÉRIAS + 1/3" not in nome and "FERIAS + 1/3" not in nome:
+            continue
+        fc = (v.get("parametros") or {}).get("formula_calculado")
+        if not isinstance(fc, dict):
+            continue
+        try:
+            m = float(fc.get("multiplicador"))
+        except (TypeError, ValueError):
+            continue
+        if abs(m - 1.33) < 1e-9:
+            fc["multiplicador"] = 1.33333333
+
+    # reflexos de férias com multiplicador declarado na prévia (reflexo Manual)
+    for v in data.get("verbas_principais") or []:
+        if not isinstance(v, dict):
+            continue
+        for r in v.get("reflexos") or []:
+            if not isinstance(r, dict):
+                continue
+            alvo = str(r.get("expresso_reflex_alvo") or r.get("nome") or "").upper()
+            if not (alvo.startswith("FÉRIAS") or alvo.startswith("FERIAS")):
+                continue
+            ov = r.get("parametros_override")
+            if not isinstance(ov, dict):
+                continue
+            try:
+                if abs(float(ov.get("outro_valor_multiplicador")) - 1.33) < 1e-9:
+                    ov["outro_valor_multiplicador"] = 1.33333333
+            except (TypeError, ValueError):
+                pass
+
+
 def _norm_ultima_remuneracao_com_evolucao(data: dict) -> None:
     """Evolução salarial NÃO cabe no histórico "ÚLTIMA REMUNERAÇÃO" (19/12/2026,
     0001713-73 — NÃO REVERTER).
@@ -4813,6 +4857,7 @@ def normalize_v2_json(
             pc["zerar_valor_negativo"] = False
 
     # Por último: nenhuma etapa acima deve voltar a alongar o comentário.
+    _norm_ferias_terco_exato(data)
     data = _norm_limite_comentarios(data)
 
     return data

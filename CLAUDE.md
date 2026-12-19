@@ -321,6 +321,20 @@ playwright_pjecalc.py (Automação)
 > fica como está. ⚠️ Não validado em execução real. Testes:
 > `tests/test_ultima_remuneracao_evolucao.py`.
 
+## Regra obrigatória — FÉRIAS + 1/3: multiplicador = terço exato (19/12/2026) — NÃO REVERTER
+
+> **Regra do usuário.** 0001713-73: 10/12 de R$ 1.621,00 + 1/3 = R$ 1.801,11;
+> com multiplicador 1,33 o .PJC saiu R$ 1.796,61 (0,25 % a menos). A verba
+> principal FÉRIAS + 1/3 usa `multiplicador = 1.33333333` (o campo aceita 8
+> casas; o bot as grava, #80-EH). Prompt instrui; normalizer
+> `_norm_ferias_terco_exato` troca só o 1,33 exato (limitação à inicial, dobra
+> ou outro valor da revisão ficam). Vale também para os reflexos de férias:
+> o Manual (#80-AG) nasce com 1,33333333 no bot e o `outro_valor_multiplicador`
+> 1,33 da prévia é trocado; onde este arquivo cita 1,33 para o reflexo de
+> férias, leia o terço exato (o reflexo de checkbox já usa o padrão do
+> PJE-Calc). Não validado
+> em execução real. Teste: `tests/test_ultima_remuneracao_evolucao.py::test_ferias_terco_exato`.
+
 ## Regra obrigatória — Incidências do histórico salarial na prévia (#80-EI) — NÃO REVERTER
 
 > **Regra do usuário (10/11/2026):** CS/INSS do histórico quase nunca — a JT só

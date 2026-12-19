@@ -9987,7 +9987,8 @@ class PlaywrightAutomatorV2:
         _eh_adicional = ("PERICULOSIDADE" in _tipo_r or "INSALUBRIDADE" in _tipo_r
                          or _pct is not None or _eh_hora)
         if is_ferias:
-            divisor, multiplicador, quantidade, integralizar = "12", "1,33", "1", True
+            # terço EXATO (regra do usuário, 19/12/2026): 1,33 paga 0,25 % a menos
+            divisor, multiplicador, quantidade, integralizar = "12", "1,33333333", "1", True
         elif is_13:
             divisor, multiplicador, quantidade, integralizar = "12", "1", "1", True
         elif is_fgts_40:
