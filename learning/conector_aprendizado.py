@@ -79,8 +79,71 @@ def registrar(sessao_id: str, itens: list, origem: str = "assistente") -> int:
     return novas
 
 
+_RE_PASSO = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)|\[(\d+)\]")
+
+
+def _contido(pedido, ficou) -> bool:
+    if isinstance(pedido, dict):
+        return isinstance(ficou, dict) and all(_contido(v, ficou.get(k)) for k, v in pedido.items())
+    if isinstance(pedido, list):
+        return (isinstance(ficou, list) and len(ficou) == len(pedido)
+                and all(_contido(a, b) for a, b in zip(pedido, ficou)))
+    if isinstance(pedido, bool) or isinstance(ficou, bool):
+        return str(pedido).lower() == str(ficou).lower()
+    try:
+        return abs(float(pedido) - float(ficou)) < 1e-9
+    except (TypeError, ValueError):
+        return str(pedido) == str(ficou)
+
+
+def _estado_final(o: dict, previa) -> str:
+    """Nota quando a alteração registrada NÃO é o que ficou na prévia final
+    (0001713-73: o saldo alterado para INFORMADO voltou a CALCULADO por regra
+    do sistema; o registro dizia INFORMADO e a IA do aprendizado, que lê os
+    registros, descrevia o cálculo errado mesmo instruída a seguir a prévia).
+    Só marca o que dá para conferir com segurança; na dúvida, não marca."""
+    campo, para = o.get("campo") or "", o.get("para") or ""
+    if (o.get("etapa") != "previa" or not isinstance(previa, dict) or not para
+            or "[+]" in campo or "PREVALECEU" in (o.get("motivo") or "")
+            or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*", campo)):
+        return ""
+    passos = [m.group(1) if m.group(1) else int(m.group(2)) for m in _RE_PASSO.finditer(campo)]
+    # a lista de verbas pode ter mudado de ordem: confere a verba pelo nome
+    if o.get("verba") and len(passos) > 1 and passos[0] == "verbas_principais":
+        try:
+            v = previa["verbas_principais"][passos[1]]
+            if o["verba"] not in (str(v.get("nome_pjecalc") or ""), str(v.get("nome_sentenca") or "")):
+                return ""
+        except (KeyError, IndexError, TypeError, AttributeError):
+            return ""
+    ficou = previa
+    for p_ in passos:
+        try:
+            ficou = ficou[p_]
+        except (KeyError, IndexError, TypeError):
+            ficou = None
+            break
+    if para == "(removido)":
+        igual = ficou in (None, "", [], {})
+    elif para[:1] in "{[":
+        try:
+            igual = _contido(json.loads(para), ficou)
+        except ValueError:
+            return ""                      # registro cortado: não dá para conferir
+    else:
+        igual = _contido(para, getattr(ficou, "value", ficou)) if not isinstance(ficou, (dict, list)) else False
+    if igual:
+        return ""
+    return f" [NÃO É O ESTADO FINAL: na prévia confirmada este campo ficou {_txt(ficou)[:160] or '(vazio)'}]"
+
+
 def linhas(sessao_id: str, etapas: tuple = ETAPAS) -> list[str]:
     out = []
+    try:
+        from modules.webapp_v2 import _load_previa
+        previa = _load_previa(sessao_id)
+    except Exception:  # noqa: BLE001
+        previa = None
     for o in observacoes(sessao_id):
         if o.get("etapa") not in etapas:
             continue
@@ -90,7 +153,7 @@ def linhas(sessao_id: str, etapas: tuple = ETAPAS) -> list[str]:
         linha = f"[{_ROTULO[o['etapa']]}] " + ": ".join(partes)
         if o.get("motivo"):
             linha += (" — " if partes else "") + o["motivo"]
-        out.append(linha)
+        out.append(linha + _estado_final(o, previa))
     return out
 
 

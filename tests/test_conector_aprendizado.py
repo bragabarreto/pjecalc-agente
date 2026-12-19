@@ -375,3 +375,25 @@ def test_registro_marca_a_alteracao_que_a_regra_do_sistema_desfez():
     assert M._nao_prevaleceu(f("alterado", "valor_devido", {"tipo": "CALCULADO"}), gravada) == ""
     assert M._nao_prevaleceu(f("removido", "exclusoes"), gravada) == ""
     assert "vale a prévia" in PA._SYSTEM_CONDICOES
+
+
+def test_registro_antigo_e_conferido_com_a_previa_final():
+    import learning.conector_aprendizado as CA
+    previa = {"verbas_principais": [{"nome_pjecalc": "SALDO DE SALÁRIO", "parametros": {
+        "valor": "CALCULADO", "periodo_fim": "22/10/2026", "incidencias": {"fgts": True},
+        "valor_devido": {"tipo": "CALCULADO", "valor_informado_brl": None},
+        "formula_calculado": {"divisor": {"valor": 1}}}}], "fgts": {"saldos_a_deduzir": []}}
+    r = lambda campo, para, verba="SALDO DE SALÁRIO": {"etapa": "previa", "verba": verba,
+                                                       "campo": campo, "para": para, "motivo": "x"}
+    b = "verbas_principais[0].parametros."
+    assert "ficou CALCULADO" in CA._estado_final(r(b + "valor", "INFORMADO"), previa)
+    assert "NÃO É O ESTADO FINAL" in CA._estado_final(r(b + "formula_calculado", "(removido)"), previa)
+    assert "NÃO É O ESTADO FINAL" in CA._estado_final(
+        r(b + "valor_devido", '{"tipo": "INFORMADO", "valor_informado_brl": 1188.73}'), previa)
+    # o que ficou como registrado não é marcado; na dúvida, também não
+    assert CA._estado_final(r(b + "periodo_fim", "22/10/2026"), previa) == ""
+    assert CA._estado_final(r(b + "incidencias.fgts", "True"), previa) == ""
+    assert CA._estado_final(r("fgts.saldos_a_deduzir", "(removido)", ""), previa) == ""
+    assert CA._estado_final(r(b + "valor", "INFORMADO", "AVISO PRÉVIO"), previa) == ""   # outra verba no índice
+    assert CA._estado_final(r("verbas_principais[+]", '{"a": 1}'), previa) == ""
+    assert CA._estado_final(r(b + "valor_devido", '{"tipo": "INFORM'), previa) == ""     # registro cortado
