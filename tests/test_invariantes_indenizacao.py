@@ -271,11 +271,6 @@ def test_inv9_divisor_clt_no_normalizer():
         "Regra crítica no prompt interno sobre divisor=12 removida"
     assert "constante CLT" in extraction
 
-    # Camada 1 (prompt externo)
-    ext_prompt = (REPO_ROOT / "docs" / "prompt-projeto-claude-externo.md").read_text(encoding="utf-8")
-    assert "DIVISOR CLT" in ext_prompt or "constante legal de 12" in ext_prompt, \
-        "Prompt externo não tem regra divisor=12"
-
     # Bot NÃO deve ter override — fidelidade prévia↔automação
     assert "CLT override" not in PLAYWRIGHT_V2, \
         "REGRESSÃO: bot voltou a fazer override CLT. Override deve estar no NORMALIZER, " \
@@ -607,8 +602,6 @@ def test_inv14_prompt_orienta_cartao_null_sem_jornada():
     ext = (REPO_ROOT / "modules" / "extraction_v2.py").read_text(encoding="utf-8")
     assert "NUNCA emitir stub" in ext
     assert "SEM cartão: emitir EXATAMENTE" in ext or "EXATAMENTE `null`" in ext
-    extp = (REPO_ROOT / "docs" / "prompt-projeto-claude-externo.md").read_text(encoding="utf-8")
-    assert "NUNCA emitir stub" in extp
 
 
 def test_inv15_normalizer_consolida_historico_arbitrario_em_evolucao():

@@ -2568,18 +2568,17 @@ Expandido para espelhar o XHTML inteiro. Defaults pós-ADC 58:
 Lembre-se: SOMENTE JSON na resposta. Sem texto extra."""
 
 
-# ─── Prompt EXTERNO (Projeto Claude / claude.ai com multi-turn) ────────────
+# ─── Prompt da extração em 2 etapas (app e conector) ───────────────────────
 #
-# Diferente do SYSTEM_PROMPT_V2 (1-turn, usado pela API interna da aplicação
-# que chama o LLM e espera JSON imediatamente), este SYSTEM_PROMPT_V2_EXTERNAL
-# adiciona um cabeçalho de FLUXO DE 2 ETAPAS:
+# SYSTEM_PROMPT_V2_EXTERNAL é o prompt que a extração do app
+# (modules/webapp_extracao.py) e o guia do conector (modules/mcp_server.py)
+# usam. O nome vem do antigo Projeto Claude externo, desativado em 19/12/2026
+# (a página e o endpoint para copiar o prompt foram removidos). Ele põe antes
+# do SYSTEM_PROMPT_V2 um cabeçalho de FLUXO DE 2 ETAPAS:
 #   ETAPA 1: ao receber a sentença, emite resumo + bloqueantes + alertas
 #            em markdown — NÃO emite JSON ainda
 #   ETAPA 2: quando o usuário responde "confirmar" (ou variantes), emite o
 #            JSON final conforme schema (resto do prompt — mesmo conteúdo)
-#
-# Servido em /api/prompt-externo e /admin/prompt-externo para o usuário
-# colar no System Prompt do seu Projeto Claude externo.
 
 _FLUXO_2_ETAPAS = """# FLUXO OPERACIONAL — 2 ETAPAS (OBRIGATÓRIAS)
 

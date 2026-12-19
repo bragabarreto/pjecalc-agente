@@ -61,10 +61,8 @@
 
   <div style="background:#e7f5ee; border:1px solid #a3d9b8; border-radius:8px;
               padding:12px 16px; margin-bottom:20px; font-size:0.9rem; color:#14532d;">
-    ✨ <strong>Novo:</strong> agora dá para fazer tudo dentro do app — cole a sentença e
-    anexe documentos do processo (PDF, fotos, planilhas) e a IA gera o resumo de validação
-    e a prévia, sem precisar do Projeto Claude externo.
-    <a href="/novo/ia" style="font-weight:600;">Usar a extração IA no app →</a>
+    Para liquidar a partir da sentença e dos documentos do processo (PDF, fotos, planilhas),
+    use <a href="/novo/ia" style="font-weight:600;">Novo Cálculo →</a>
   </div>
 
   <form id="form-upload" enctype="multipart/form-data">
@@ -72,16 +70,14 @@
     <!-- Sentença principal — JSON v2 -->
     <div style="margin-bottom:24px;">
       <h4 style="color:#1a3a6b; margin-bottom:10px;">
-        Prévia v2 — JSON do Projeto Claude <span style="color:#dc3545; font-size:0.9rem;">*</span>
+        Prévia v2 — importar JSON <span style="color:#dc3545; font-size:0.9rem;">*</span>
       </h4>
       <div style="background:#f3f0ff; border:1px solid #d0bfff; border-radius:8px;
                   padding:12px 16px; margin-bottom:14px; font-size:0.88rem; color:#5a3e99;">
-        <strong>📌 Pipeline v2 (única rota suportada)</strong><br>
-        Faça upload ou cole o <strong>JSON v2.0</strong> gerado pelo seu Projeto Claude
-        (System Prompt em <code>docs/prompt-projeto-claude-externo.md</code>).
-        O JSON é validado por Pydantic v2 e aberto para revisão na nova UI da prévia.
-        <br><br>
-        <em>Se o seu Claude ainda não gera JSON v2, atualize o System Prompt antes.</em>
+        <strong>📌 Importação de JSON</strong><br>
+        Faça upload ou cole um <strong>JSON v2.0</strong> de prévia já pronto.
+        Ele é validado e aberto para revisão na prévia. Para liquidar a partir da
+        sentença, use <a href="/novo/ia">Novo Cálculo</a>.
       </div>
 
       <!-- Abas: Arquivo / Colar JSON -->
@@ -130,9 +126,7 @@
     <!-- Botão submit -->
     <div style="text-align:center; padding-top:12px; border-top:1px solid #e9ecef;">
       <p style="font-size:0.82rem; color:#6c757d; margin:0 0 12px;">
-        💡 A documentação complementar (contracheques, laudos, etc.) deve ser
-        consolidada <strong>antes</strong>, no Projeto Claude externo, para gerar o JSON v2.
-        Esta página aceita apenas o JSON consolidado.
+        💡 Esta página aceita apenas um JSON v2 de prévia já consolidado.
       </p>
       <button type="submit" class="btn btn-primary" style="font-size:1rem; padding:12px 48px;">
         Processar JSON v2
@@ -234,7 +228,7 @@ function validarJsonBlob(blob, cb) {
     try {
       const j = JSON.parse(e.target.result);
       if (!j.meta || j.meta.schema_version !== '2.0')
-        cb('JSON sem meta.schema_version: "2.0". Verifique o System Prompt do Projeto Claude.');
+        cb('JSON sem meta.schema_version: "2.0". Este não é um JSON de prévia v2.');
       else cb(null);
     } catch(err) { cb('Arquivo .json mal-formado: ' + err.message); }
   };
@@ -255,7 +249,7 @@ document.getElementById('form-upload').addEventListener('submit', async function
     const arq = document.getElementById('arquivo-sentenca').files[0];
     if (!arq) { alert('Selecione o arquivo .json antes de processar.'); return; }
     if (!arq.name.toLowerCase().endsWith('.json')) {
-      alert('Apenas arquivos .json são aceitos (JSON v2 do Projeto Claude).'); return;
+      alert('Apenas arquivos .json são aceitos (JSON v2 da prévia).'); return;
     }
     blob = arq;
   } else {

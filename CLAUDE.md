@@ -2546,48 +2546,25 @@ em `fase_verbas` deve ser preservado. Removê-lo regride INDENIZAÇÃO para o es
 
 Já descrito acima na seção principal. Mantido como pendência ativa.
 
-## Regra obrigatória — Apresentação do prompt do Projeto Claude externo
+## Projeto Claude externo DESATIVADO (19/12/2026)
 
-> **Quando o usuário solicitar a versão atualizada do prompt do Projeto Claude
-> externo (ex.: "me dá o prompt externo", "arquivo integral atualizado",
-> "para colar no projeto"), Claude DEVE entregar:**
+> **Decisão do usuário:** a liquidação é feita só pelo conector ou pela página
+> do aplicativo; o Projeto Claude externo (claude.ai com o prompt colado nas
+> Instructions) não é mais usado.
 >
-> 1. **Formato com as 2 ETAPAS prévias** — `SYSTEM_PROMPT_V2_EXTERNAL` =
->    `_FLUXO_2_ETAPAS + SYSTEM_PROMPT_V2` (definido em `modules/extraction_v2.py`).
->    Começa com `# FLUXO OPERACIONAL — 2 ETAPAS (OBRIGATÓRIAS)` e contém:
->    - Etapa 1: resumo prévio + validação em markdown (PRIMEIRA resposta)
->    - Etapa 2: JSON estruturado (resposta APÓS "confirmar")
+> **Removido:** `/api/prompt-externo`, `/admin/prompt-externo`, a cópia estática
+> `docs/prompt-projeto-claude-externo.md` (parada desde 06/2026) e as menções
+> nas telas. "Novo Cálculo" abre `/novo/ia`.
 >
-> 2. **Integral** — TODAS as ~1444 linhas (do "# FLUXO OPERACIONAL" até
->    "Lembre-se: SOMENTE JSON na resposta. Sem texto extra."). NUNCA versão
->    resumida, NUNCA por capítulos, NUNCA "blocos para colar separadamente".
+> **Mantido (NÃO remover):** `SYSTEM_PROMPT_V2_EXTERNAL` e `_FLUXO_2_ETAPAS` em
+> `modules/extraction_v2.py` — apesar do nome, são o prompt da extração do app
+> (`webapp_extracao.py`) e do guia do conector (`mcp_server.py`). Também a
+> importação de JSON v2 pronto (`/novo` → `/processar/v2`), útil para reabrir
+> uma prévia a partir de arquivo.
 >
-> 3. **Atualizado** — versão renderizada DINAMICAMENTE a partir da fonte:
->    ```python
->    from modules.extraction_v2 import SYSTEM_PROMPT_V2_EXTERNAL
->    ```
->    Garante que reflete TODAS as últimas correções (divisor CLT,
->    prescricao_quinquenal, verba única, etc.).
->
-> 4. **Pronto para colar** — o texto deve poder ser copiado/colado DIRETAMENTE
->    nas Instructions do Projeto Claude no Anthropic Console, sem
->    pré-processamento, sem markdown decorativo de apresentação, sem
->    comentários do Claude entre as linhas.
->
-> **Implementação recomendada:**
-> ```bash
-> python3 -c "
-> from modules.extraction_v2 import SYSTEM_PROMPT_V2_EXTERNAL
-> print(SYSTEM_PROMPT_V2_EXTERNAL)
-> " > /tmp/prompt-externo-atualizado.md
-> ```
-> ou via endpoint: `curl -s http://147.15.26.201:8000/api/prompt-externo`.
->
-> **Por que renderizar dinamicamente**: o prompt vive como código Python
-> (`_FLUXO_2_ETAPAS + SYSTEM_PROMPT_V2`). Apresentar via cópia estática de
-> `docs/prompt-projeto-claude-externo.md` corre risco de defasagem se este
-> arquivo .md ficar desatualizado em relação ao `modules/extraction_v2.py`
-> (fonte da verdade do que o sistema USA).
+> Onde este arquivo cita "prompt externo" ou
+> `docs/prompt-projeto-claude-externo.md` como camada de defesa, leia: o prompt
+> em `modules/extraction_v2.py`.
 
 ---
 
@@ -2689,7 +2666,7 @@ docker run -p 8000:8000 \
 | Caminho | Rota | Quem extrai | Status |
 |---|---|---|---|
 | **Extração IA in-app** | `/novo/ia` → `/processar/ia` | API Anthropic no próprio app (Sonnet 4.6, `SYSTEM_PROMPT_V2_EXTERNAL`) | padrão desde 12/06/2026 |
-| **JSON do Projeto Claude externo** | `/novo` (colar/subir .json) → `/processar/v2` | usuário no claude.ai (Projeto com o prompt das Instructions) | preservado como opção |
+| **Importação de JSON v2** | `/novo` (colar/subir .json) → `/processar/v2` | JSON de prévia já pronto (o Projeto Claude externo foi desativado em 19/12/2026) | preservado |
 | **Pipeline v1 legado** | `/processar` (PDF/DOCX direto) | `extraction.py` interno | legado |
 
 ### Extração IA in-app (`modules/webapp_extracao.py`, 12/06/2026)

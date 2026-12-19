@@ -5,8 +5,8 @@
 <div class="card">
   <h2>Processos Recentes</h2>
   <div style="display:flex; gap:12px; margin-bottom:20px;">
-    <a href="/novo/ia" class="btn btn-primary">✨ Novo Cálculo — Extração IA no app</a>
-    <a href="/novo" class="btn">+ Novo via JSON (Projeto Claude)</a>
+    <a href="/novo/ia" class="btn btn-primary">✨ Novo Cálculo</a>
+    <a href="/novo" class="btn">Importar JSON da prévia</a>
   </div>
 
   {% if processos %}
@@ -19,7 +19,7 @@
   </div>
   {% endif %}
   {% else %}
-  <p style="color:#6c757d;">Nenhum processo encontrado. Inicie um <a href="/novo">novo cálculo</a>.</p>
+  <p style="color:#6c757d;">Nenhum processo encontrado. Inicie um <a href="/novo/ia">novo cálculo</a>.</p>
   {% endif %}
 </div>
 
