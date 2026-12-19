@@ -1500,7 +1500,17 @@ Sem isso, o PJE-Calc rejeita a liquidação com:
 > Devido da Verba DIFERENÇA SALARIAL"*
 
 #### Bloco "Comentários":
-- `parametros.comentarios`: string opcional com observações jurídicas (até 255 chars)
+- `parametros.comentarios`: string opcional com observações jurídicas — **NO MÁXIMO 255 CARACTERES**
+  (contando espaços e pontuação). É o tamanho do campo "Comentários" da página da verba no
+  PJE-Calc: o que passa disso é CORTADO e a informação se perde. Vale também para
+  `parametros_override.comentarios` dos reflexos.
+  - Escreva em estilo telegráfico, só o que o calculista precisa para conferir: capítulo/alínea
+    da sentença, critério adotado e a ressalva, se houver. Ex.: "Cap. 5: HE além da 8ª/44ª, 50%.
+    Imprescrito desde 25/09/2020. Reflexos: RSR, aviso, férias+1/3, 13º, FGTS+40%." (93 caracteres)
+  - NÃO transcreva trechos da sentença, NÃO repita o que já está nos campos (período, base,
+    divisor, multiplicador, incidências) e NÃO explique a estratégia de preenchimento.
+  - Conte os caracteres antes de emitir. Se não couber, corte o menos importante — nunca emita
+    acima de 255.
 
 **⚠️ NUNCA deixe um desses campos com `null` quando a sentença fornece a informação.**
 A IA deve LER a sentença e preencher EXPLICITAMENTE cada campo. A automação não inventa

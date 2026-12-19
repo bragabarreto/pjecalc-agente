@@ -165,7 +165,8 @@ def _comentario(atual, linha: dict) -> str:
             + (f", pedido R$ {linha['inicial']:.2f}" if linha.get("inicial") else "")
             + f", fator {linha['fator']:.6f}.")
     resto = re.sub(r"LIMITACAO A INICIAL:.*?fator \d+\.\d+\.\s*", "", str(atual or "")).strip()
-    return f"{novo} {resto}".strip()[:255]
+    from modules.json_normalizer import limitar_comentario
+    return limitar_comentario(f"{novo} {resto}")
 
 
 def aplicar_na_previa(previa: dict, resultado: dict) -> list[str]:

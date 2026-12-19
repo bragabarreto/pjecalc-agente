@@ -217,6 +217,27 @@ playwright_pjecalc.py (Automação)
 > → totalErros=0 → PJC. Protegido por `test_inv62`. Relacionado: #80-M (base
 > histórico da verba via click nativo + verificação da tabela, `test_inv61`).
 
+## Regra obrigatória — Comentários da verba: no máximo 255 caracteres (19/12/2026) — NÃO REVERTER
+
+> **Regra do usuário:** o comentário de cada verba tem de caber no campo
+> "Comentários" da página da verba, senão a informação não é gravada inteira.
+>
+> `verba-calculo.xhtml`: `<h:inputTextarea id="comentarios">` com
+> `limitarTextArea(this, 255)` (JS, não é atributo `maxlength` — o #80-O não o
+> alcança). Medido em produção: 207 de 2.018 comentários de verba passavam de
+> 255 (máximo 592) e eram cortados no meio da frase.
+>
+> **Camadas:** prompt (`NO MÁXIMO 255 CARACTERES`, estilo telegráfico, sem
+> transcrever a sentença); normalizer `_norm_limite_comentarios` (último passo:
+> `limitar_comentario` junta quebras de linha, corta na última palavra e põe
+> "…" — verbas e `parametros_override` dos reflexos); `limitacao_inicial._comentario`
+> usa a mesma função; prévia com `maxlength="255"` e contador; bot aplica o
+> mesmo limitador (no-op em prévia normalizada), relê o campo e avisa (⚠) se
+> o texto não ficou como na prévia. Testes: `tests/test_limite_comentarios.py`.
+>
+> ⚠️ Não coberto: `parametros_calculo.comentarios_jg` (campo Comentários de
+> Dados do Cálculo, também 255) — o texto de JG é montado pelo normalizer.
+
 ## Regra obrigatória — Evolução salarial = OCORRÊNCIAS de 1 histórico, não N históricos (#80-L)
 
 > **Quando um histórico salarial INFORMADO tem evolução de valores ao longo do

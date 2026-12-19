@@ -7571,8 +7571,23 @@ class PlaywrightAutomatorV2:
             self._marcar_checkbox_se_diferente("considerarCompetenciaPaga", p.considerar_competencia_paga)
 
         # ─── 8. COMENTÁRIOS (textarea, sem AJAX) ───
+        # O campo corta em 255 caracteres (limitarTextArea no onchange). A prévia
+        # já chega dentro do limite (normalizer); aqui o bot só garante e CONFERE
+        # o que ficou no campo — comentário cortado nunca passa em silêncio.
         if getattr(p, "comentarios", None):
-            self._setar_text_se_diferente("comentarios", p.comentarios)
+            from modules.json_normalizer import limitar_comentario
+            _com = limitar_comentario(str(p.comentarios))
+            if _com != str(p.comentarios).strip():
+                self.log(f"    ⚠ comentário de '{v.nome_pjecalc}' fora do limite de 255 caracteres "
+                         f"({len(str(p.comentarios))}) — gravado encurtado: {_com!r}")
+            self._setar_text_se_diferente("comentarios", _com)
+            try:
+                _lido = self._page.locator("[id$='comentarios']").first.input_value(timeout=1500)
+                if _lido.strip() != _com:
+                    self.log(f"    ⚠ comentário de '{v.nome_pjecalc}' não ficou como na prévia "
+                             f"({len(_lido)} de {len(_com)} caracteres no campo)")
+            except Exception:
+                pass
 
         # Aguardar AJAX residual antes de o caller chamar Salvar
         self._aguardar_ajax(2000)

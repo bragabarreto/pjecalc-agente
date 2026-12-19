@@ -2016,8 +2016,8 @@ function htmlParametrosReflexo(v, idx, r, ri) {
         </div>
       </div>
       <div class="campo col-span-full">
-        <label>Comentários do reflexo</label>
-        <textarea rows="2" onchange="${ipath}.comentarios=this.value||null">${po.comentarios||''}</textarea>
+        <label>Comentários do reflexo (até 255 caracteres) <small>${(po.comentarios||'').length}/255</small></label>
+        <textarea rows="2" maxlength="255" oninput="this.previousElementSibling.querySelector('small').textContent=this.value.length+'/255'" onchange="${ipath}.comentarios=this.value||null">${po.comentarios||''}</textarea>
       </div>
     </div>
   </details>
@@ -2519,10 +2519,11 @@ function htmlVerba(v, idx) {
       ${htmlOcorrenciasVerba(v, idx)}
 
       <details class="fieldgroup">
-        <summary class="fieldgroup-title" style="cursor:pointer;">Comentários / Observações</summary>
-        <textarea rows="2" style="width:100%;"
+        <summary class="fieldgroup-title" style="cursor:pointer;">Comentários (até 255 caracteres) <small>${(p.comentarios||'').length}/255</small></summary>
+        <textarea rows="3" style="width:100%;" maxlength="255"
+          oninput="this.previousElementSibling.querySelector('small').textContent=this.value.length+'/255'"
           onchange="previaData.verbas_principais[${idx}].parametros.comentarios=this.value"
-          placeholder="Notas para o cálculo (opcional)">${p.comentarios||''}</textarea>
+          placeholder="Gravado no campo Comentários da verba (opcional)">${p.comentarios||''}</textarea>
       </details>
 
       <div class="fieldgroup reflexos-fieldgroup" style="border-left: 3px solid #5a8dee;">

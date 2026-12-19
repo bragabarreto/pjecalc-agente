@@ -23,6 +23,61 @@ import copy
 from typing import Any
 
 
+# ─── Limite do campo "Comentários" da verba ──────────────────────────────
+# verba-calculo.xhtml: <h:inputTextarea id="comentarios" ...
+# onchange="limitarTextArea(this, 255)"> — o PJE-Calc corta o que passa de 255
+# caracteres, no meio da frase. O texto é ajustado AQUI, antes da prévia, para
+# o revisor ver exatamente o que será gravado (o bot só aplica).
+LIMITE_COMENTARIO_VERBA = 255
+
+
+def limitar_comentario(texto: Any, limite: int = LIMITE_COMENTARIO_VERBA) -> Any:
+    """Deixa o comentário dentro do limite do campo, sem cortar no meio da palavra.
+
+    Quebras de linha e espaços repetidos viram um espaço. Se ainda passar do
+    limite, termina na última frase completa quando ela quase enche o campo
+    (85%); senão corta na última palavra e põe reticências, que avisam o
+    revisor de que o texto foi encurtado.
+    """
+    if not isinstance(texto, str):
+        return texto
+    import re as _re
+    t = _re.sub(r"\s+", " ", texto).strip()
+    if len(t) <= limite:
+        return t
+    # fim de frase: ponto/ponto e vírgula seguido de espaço e maiúscula, aspas
+    # ou sinal ("cap. 7" e "art. 118" não contam)
+    fins = [m.end() for m in _re.finditer(r"[.;!?](?=\s+[A-ZÀ-Ý\"'“‘(⚠])", t[: limite + 1])
+            if m.end() <= limite]
+    if fins and fins[-1] >= int(limite * 0.85):
+        return t[: fins[-1]]
+    corte = t[: limite - 1]
+    esp = corte.rfind(" ")
+    if esp >= int(limite * 0.6):
+        corte = corte[:esp]
+    return corte.rstrip(" ,;:-—") + "…"
+
+
+def _norm_limite_comentarios(data: dict[str, Any]) -> dict[str, Any]:
+    """Comentários de verbas e reflexos dentro do limite do campo do PJE-Calc."""
+    for v in data.get("verbas_principais") or []:
+        if not isinstance(v, dict):
+            continue
+        alvos = [v.get("parametros")]
+        alvos += [r.get("parametros_override") for r in v.get("reflexos") or [] if isinstance(r, dict)]
+        for p in alvos:
+            if not isinstance(p, dict) or not isinstance(p.get("comentarios"), str):
+                continue
+            novo = limitar_comentario(p["comentarios"])
+            if novo != p["comentarios"]:
+                if len(p["comentarios"]) > LIMITE_COMENTARIO_VERBA:
+                    import logging
+                    logging.getLogger(__name__).warning("Normalizer: comentário de '%s' tinha %d caracteres — ajustado ao limite de %d",
+                                 v.get("nome_pjecalc"), len(p["comentarios"]), LIMITE_COMENTARIO_VERBA)
+                p["comentarios"] = novo or None
+    return data
+
+
 def _norm_fgts(fgts: dict[str, Any], *, parametros: dict | None = None) -> dict[str, Any]:
     # compor_principal: projeto externo gera bool; Pydantic espera "SIM"/"NAO"
     cp = fgts.get("compor_principal")
@@ -4599,5 +4654,8 @@ def normalize_v2_json(
         pc = data.get("parametros_calculo")
         if isinstance(pc, dict) and pc.get("zerar_valor_negativo") is True:
             pc["zerar_valor_negativo"] = False
+
+    # Por último: nenhuma etapa acima deve voltar a alongar o comentário.
+    data = _norm_limite_comentarios(data)
 
     return data
