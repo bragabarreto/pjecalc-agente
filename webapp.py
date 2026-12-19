@@ -5148,7 +5148,11 @@ def registrar_pjc_definitivo(sessao_id: str, dados: bytes, nome_arquivo: str, db
     # ele vive no NOME do arquivo e no nome da ENTRY interna do ZIP
     # (PROCESSO_<CNJ>_CALCULO_...). Checar as 3 fontes.
     _cnj_limpo = "".join(c for c in numero if c.isdigit())
-    _pertence = bool(nome_arquivo) and f"PROCESSO_{_cnj_limpo}" in nome_arquivo.upper()
+    # O próprio arquivo GERADO pela sessão (cálculo usado sem correção) pertence
+    # a ela por definição — e o nome dele pode trazer outro número quando o
+    # número do processo foi corrigido na prévia (0000123-45 × PJC 0000123-38).
+    _pertence = dados == Path(calculo.arquivo_pjc).read_bytes()
+    _pertence = _pertence or (bool(nome_arquivo) and f"PROCESSO_{_cnj_limpo}" in nome_arquivo.upper())
     if not _pertence:
         try:
             import io as _io

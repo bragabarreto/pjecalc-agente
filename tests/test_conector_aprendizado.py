@@ -14,13 +14,13 @@ CNJ = "0000408-54.2026.5.07.0003"
 CNJ_LIMPO = "".join(c for c in CNJ if c.isdigit())
 
 
-def _pjc(divisor="220"):
+def _pjc(divisor="220", cnj=CNJ_LIMPO):
     xml = ("<Calculo><verbas><Set><Calculada><descricao>HORAS EXTRAS 50%</descricao>"
            f"<formula><FormulaCalculada><divisor><Divisor><outroValor>{divisor}</outroValor>"
            "</Divisor></divisor></FormulaCalculada></formula></Calculada></Set></verbas></Calculo>")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
-        z.writestr(f"PROCESSO_{CNJ_LIMPO}_CALCULO_1.PJC", xml.encode("iso-8859-1"))
+        z.writestr(f"PROCESSO_{cnj}_CALCULO_1.PJC", xml.encode("iso-8859-1"))
     return buf.getvalue()
 
 
@@ -141,7 +141,9 @@ def test_calculo_usado_sem_correcao_conta_como_acerto(amb, monkeypatch, tmp_path
     from learning import conector_aprendizado as CA
     monkeypatch.setattr(webapp, "_APRENDIZADO_PJC_DIR", tmp_path / "apr")
     monkeypatch.setattr(PA, "_APRENDIZADO_DIR", tmp_path / "apr")
-    gerado = tmp_path / f"PROCESSO_{CNJ_LIMPO}_CALCULO_9.PJC"
+    # o nome do PJC gerado traz OUTRO número (processo corrigido na prévia): o
+    # arquivo da própria sessão é aceito mesmo assim
+    gerado = tmp_path / "PROCESSO_00001233820245070001_20261207_004956.pjc"
 
     class _Calc:
         id = 1
@@ -177,7 +179,7 @@ def test_calculo_usado_sem_correcao_conta_como_acerto(amb, monkeypatch, tmp_path
     assert erro and "texto novo" in txt                    # sentença mudou: exige o texto
     txt, erro = _chamar(ia, t, "pjecalc_confirmar_sem_correcao", **ok)
     assert erro and "não tem .PJC gerado" in txt           # automação ainda não exportou
-    gerado.write_bytes(_pjc("220"))
+    gerado.write_bytes(_pjc("220", cnj="00001233820245070001"))
     txt, erro = _chamar(ia, t, "pjecalc_confirmar_sem_correcao", **ok, sentenca_alterada=True,
                         sentenca_texto="Dispositivo novo: mantida a condenação.",
                         particularidades="Empregado doméstico, sem cartão de ponto.")
