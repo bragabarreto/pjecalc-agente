@@ -69,3 +69,59 @@ def test_prompt_previa_e_bot_observam_o_limite():
     bot = (RAIZ / "modules/playwright_v2.py").read_text(encoding="utf-8")
     assert 'self._setar_text_se_diferente("comentarios", _com)' in bot
     assert "limitar_comentario(str(p.comentarios))" in bot
+
+
+# ─── Comentários dos PARÂMETROS DO CÁLCULO: JG + periciais a cargo da União ───
+
+def _previa_uniao(nome_rec="MARIA DA SILVA", com_suc=True):
+    hons = [{"tipo_honorario": "PERICIAIS_MEDICO", "tipo_devedor": "RECLAMANTE_ARCADO_PELA_UNIAO",
+             "tipo_valor": "INFORMADO", "valor_informado_brl": 1500.0,
+             "credor": {"nome": "JOAO PERITO", "doc_fiscal_tipo": "CPF", "doc_fiscal_numero": ""}}]
+    if com_suc:
+        hons.append({"tipo_honorario": "SUCUMBENCIAIS", "tipo_devedor": "RECLAMANTE",
+                     "tipo_valor": "CALCULADO", "aliquota_pct": 10, "base_para_apuracao": "BRUTO"})
+    return {"processo": {"reclamante": {"nome": nome_rec}, "reclamado": {"nome": "EMPRESA X LTDA"}},
+            "parametros_calculo": {"justica_gratuita": {"reclamante": True, "reclamado": False},
+                                   "comentarios_jg": None},
+            "honorarios": hons, "verbas_principais": []}
+
+
+def test_periciais_pela_uniao_viram_comentario_ao_lado_da_frase_de_jg():
+    from modules.json_normalizer import _build_comentarios_jg
+    out = normalize_v2_json(_previa_uniao())
+    c = out["parametros_calculo"]["comentarios_jg"]
+    jg = _build_comentarios_jg("reclamante", "MARIA DA SILVA", "EMPRESA X LTDA")
+    assert c.startswith(jg + " Honorários periciais de R$ 1.500,00")   # frase de JG inteira, antes
+    assert "a cargo da União" in c and len(c) <= 255
+    # o PJE-Calc não tem devedor União: o honorário não vai para a página Honorários
+    assert [h["tipo_devedor"] for h in out["honorarios"]] == ["RECLAMANTE"]
+    # idempotente: a re-normalização (confirmação/execução) mantém o comentário
+    assert normalize_v2_json(out)["parametros_calculo"]["comentarios_jg"] == c
+
+
+def test_periciais_pela_uniao_sem_frase_de_jg():
+    out = normalize_v2_json(_previa_uniao(com_suc=False))
+    c = out["parametros_calculo"]["comentarios_jg"]
+    assert c.startswith("Honorários periciais de R$ 1.500,00 (perito JOAO PERITO) a cargo da União")
+    assert "art. 790-B" in c and len(c) <= 255 and out["honorarios"] == []
+
+
+def test_frase_de_jg_nunca_e_encurtada_e_a_da_uniao_cabe_no_que_sobra():
+    from modules.json_normalizer import _build_comentarios_jg
+    nome = "MARIA APARECIDA DOS SANTOS OLIVEIRA DE ALBUQUERQUE CAVALCANTE"
+    jg = _build_comentarios_jg("reclamante", nome, "EMPRESA X LTDA")
+    c = normalize_v2_json(_previa_uniao(nome_rec=nome))["parametros_calculo"]["comentarios_jg"]
+    assert c.startswith(jg) and len(c) <= 255
+    assert c[len(jg):].strip().startswith("Honorários periciais") and c.endswith("União.")
+    # frase de JG que já enche o campo: fica inteira e nada é acrescentado
+    nome = "N" * 150
+    jg = _build_comentarios_jg("reclamante", nome, "EMPRESA X LTDA")
+    assert normalize_v2_json(_previa_uniao(nome_rec=nome))["parametros_calculo"]["comentarios_jg"] == jg
+
+
+def test_previa_mostra_o_comentario_que_o_bot_grava():
+    tpl = (RAIZ / "templates/previa_v2.html").read_text(encoding="utf-8")
+    assert 'data-campo="parametros_calculo.comentarios_jg"' in tpl
+    assert 'data-campo="parametros_calculo.comentarios"' not in tpl
+    from modules.extraction_v2 import SYSTEM_PROMPT_V2_EXTERNAL
+    assert "RECLAMANTE_ARCADO_PELA_UNIAO" in SYSTEM_PROMPT_V2_EXTERNAL

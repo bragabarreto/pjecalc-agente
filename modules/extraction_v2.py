@@ -2335,6 +2335,17 @@ honorário próprio com:
   no objeto da perícia; com JG do autor, a reclamada)
 - `credor.nome` = o NOME do perito quando constar da sentença/laudo
 
+**Honorários periciais A CARGO DA UNIÃO** (reclamante sucumbente no objeto da
+perícia e beneficiário da Justiça Gratuita — art. 790-B, § 4º, da CLT): emita o
+honorário com `tipo_devedor = "RECLAMANTE_ARCADO_PELA_UNIAO"`, `tipo_valor =
+"INFORMADO"`, o valor fixado e o nome do perito em `credor.nome`. NUNCA use
+`RECLAMANTE` nem `RECLAMADO` nesse caso. **REGRA GERAL: o valor desses
+honorários NÃO entra no cálculo, porque nenhuma das partes o suporta — fica só o
+registro no comentário do cálculo** (diga isso no resumo da Etapa 1). O PJE-Calc
+não tem devedor "União": o sistema NÃO lança esse honorário e o registra nos
+comentários dos parâmetros do cálculo, ao lado da frase de suspensão dos
+honorários advocatícios. Não escreva você esse comentário (`comentarios_jg: null`).
+
 ### Sucumbência parcial — Justiça Gratuita (JG)
 
 ⚠️ **POLÍTICA — preencha APENAS FATOS, não o texto do comentário** (26/05/2026):

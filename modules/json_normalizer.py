@@ -2132,6 +2132,92 @@ def _norm_comentarios_jg(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+# ─── Comentários dos PARÂMETROS DO CÁLCULO (calculo.xhtml, 255 caracteres) ───
+# Um só campo recebe, nesta ordem: (1) a frase de suspensão dos honorários
+# advocatícios sucumbenciais (JG) — NUNCA encurtada; (2) a frase dos honorários
+# periciais a cargo da União, na forma mais completa que couber no que sobra.
+LIMITE_COMENTARIO_CALCULO = 255
+_DEVEDOR_UNIAO = "RECLAMANTE_ARCADO_PELA_UNIAO"
+_MARCA_PERICIAIS_UNIAO = "Honorários periciais"
+
+
+def _brl(valor: Any) -> str:
+    try:
+        return f"{float(valor):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    except (TypeError, ValueError):
+        return ""
+
+
+def _frases_periciais_uniao(hons: list[dict[str, Any]]) -> list[str]:
+    """Da mais completa à mais curta; a primeira que couber é a usada."""
+    com_perito, so_valor = [], []
+    for h in hons:
+        v = _brl(h.get("valor_informado_brl")) if h.get("valor_informado_brl") else ""
+        nome = str(((h.get("credor") or {}) if isinstance(h.get("credor"), dict) else {}).get("nome") or "").strip()
+        if v:
+            so_valor.append(f"R$ {v}")
+            com_perito.append(f"R$ {v}" + (f" (perito {nome})" if nome else ""))
+    de_p = (" de " + "; ".join(com_perito)) if com_perito else ""
+    de_v = (" de " + " e ".join(so_valor)) if so_valor else ""
+    frases = [
+        f"{_MARCA_PERICIAIS_UNIAO}{de_p} a cargo da União - parte reclamante sucumbente no objeto da "
+        f"perícia e beneficiária da Justiça Gratuita (art. 790-B, § 4º, da CLT).",
+        f"{_MARCA_PERICIAIS_UNIAO}{de_v} a cargo da União - parte reclamante beneficiária da Justiça "
+        f"Gratuita (art. 790-B, § 4º, da CLT).",
+        f"{_MARCA_PERICIAIS_UNIAO}{de_v} a cargo da União (art. 790-B, § 4º, da CLT).",
+        f"{_MARCA_PERICIAIS_UNIAO}{de_v} a cargo da União.",
+        f"{_MARCA_PERICIAIS_UNIAO} a cargo da União.",
+    ]
+    return list(dict.fromkeys(frases))
+
+
+def _norm_comentarios_calculo(data: dict[str, Any]) -> dict[str, Any]:
+    """Monta `parametros_calculo.comentarios_jg` (campo Comentários de Dados do Cálculo).
+
+    Honorário com devedor União (`RECLAMANTE_ARCADO_PELA_UNIAO`) não tem como ser
+    lançado na página Honorários — o PJE-Calc só oferece Reclamante/Reclamado.
+    Ele SAI de `honorarios[]` e vira frase neste comentário, depois da frase de
+    JG. A frase de JG não é tocada; a da União ocupa só o espaço que sobra.
+    Idempotente: sem honorário de origem, a frase já gravada é mantida.
+    """
+    import logging
+    _log = logging.getLogger(__name__)
+    pc = data.get("parametros_calculo")
+    if not isinstance(pc, dict):
+        return _norm_comentarios_jg(data)
+
+    # separa a frase da União já gravada (sempre a última) do resto
+    txt = pc.get("comentarios_jg")
+    cauda = ""
+    if isinstance(txt, str):
+        i = txt.find(_MARCA_PERICIAIS_UNIAO)
+        if i >= 0 and "União" in txt[i:]:
+            cauda = txt[i:].strip()
+            pc["comentarios_jg"] = txt[:i].strip() or None
+
+    data = _norm_comentarios_jg(data)
+    pc = data["parametros_calculo"]
+    jg = str(pc.get("comentarios_jg") or "").strip()
+
+    hons = data.get("honorarios")
+    da_uniao = [h for h in hons or [] if isinstance(h, dict)
+                and str(h.get("tipo_devedor") or h.get("devedor") or "").upper() == _DEVEDOR_UNIAO]
+    if da_uniao:
+        data["honorarios"] = [h for h in hons if h not in da_uniao]
+        espaco = LIMITE_COMENTARIO_CALCULO - (len(jg) + 1 if jg else 0)
+        cauda = next((f for f in _frases_periciais_uniao(da_uniao) if len(f) <= espaco), "")
+        if cauda:
+            _log.warning("Normalizer: %d honorário(s) a cargo da União fora da página Honorários — "
+                         "anotado(s) nos comentários do cálculo: %s", len(da_uniao), cauda)
+        else:
+            _log.warning("Normalizer: honorários periciais a cargo da União NÃO anotados — a frase de "
+                         "JG (%d caracteres) não deixa espaço no campo Comentários (255)", len(jg))
+
+    final = " ".join(x for x in (jg, cauda) if x)
+    pc["comentarios_jg"] = final or None
+    return data
+
+
 def _eh_aviso_previo(v: dict[str, Any]) -> bool:
     """True se a verba é AVISO PRÉVIO (por característica ou nome/alvo)."""
     p = v.get("parametros") if isinstance(v.get("parametros"), dict) else {}
@@ -3839,7 +3925,7 @@ def normalize_v2_json(
         data["parametros_calculo"] = _norm_parametros(data["parametros_calculo"])
 
     # 1b. Comentários JG — concordância "parte reclamante/reclamada — NOME, beneficiária"
-    data = _norm_comentarios_jg(data)
+    data = _norm_comentarios_calculo(data)
 
     # 2. FGTS — multa + recolhimentos + saldo a deduzir
     if isinstance(data.get("fgts"), dict):

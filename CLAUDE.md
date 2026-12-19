@@ -235,8 +235,41 @@ playwright_pjecalc.py (Automação)
 > mesmo limitador (no-op em prévia normalizada), relê o campo e avisa (⚠) se
 > o texto não ficou como na prévia. Testes: `tests/test_limite_comentarios.py`.
 >
-> ⚠️ Não coberto: `parametros_calculo.comentarios_jg` (campo Comentários de
-> Dados do Cálculo, também 255) — o texto de JG é montado pelo normalizer.
+> ⚠️ Vale só para a página da VERBA. O campo Comentários dos parâmetros do
+> cálculo tem regra própria (abaixo).
+
+## Regra obrigatória — Comentários dos PARÂMETROS DO CÁLCULO: frase de JG intacta + periciais a cargo da União (19/12/2026) — NÃO REVERTER
+
+> **Regra do usuário:** havendo honorários periciais suportados pela União
+> (gratuidade de justiça), registrar comentário ao lado do comentário dos
+> honorários advocatícios, se houver, dentro do limite do campo. **A frase já
+> configurada dos honorários advocatícios (suspensão de exigibilidade, JG) NÃO
+> é encurtada.** Essas mensagens vão no campo Comentários dos **parâmetros do
+> cálculo** (`calculo.xhtml`, 255, prévia `parametros_calculo.comentarios_jg`)
+> — não no comentário de verba.
+>
+> **Regra geral do aplicativo (usuário, 19/12/2026):** quando a União suporta
+> os honorários periciais, o valor NÃO entra no cálculo — nenhuma das partes o
+> paga. Fica apenas o registro no comentário do cálculo. Nunca lançar esse
+> honorário na página Honorários, nem como devido pelo reclamante.
+>
+> O PJE-Calc só oferece Reclamante/Reclamado em `tipoDeDevedor`: honorário com
+> `tipo_devedor=RECLAMANTE_ARCADO_PELA_UNIAO` não tem como ser lançado.
+> `_norm_comentarios_calculo` (substitui a chamada direta a
+> `_norm_comentarios_jg`) retira-o de `honorarios[]` e acrescenta, DEPOIS da
+> frase de JG, a versão mais completa de "Honorários periciais de R$ X (perito
+> N) a cargo da União …" que couber no espaço restante (5 degraus, até
+> "Honorários periciais a cargo da União."). Sem espaço, nada é acrescentado
+> (log). Idempotente: sem honorário de origem a frase gravada é mantida. O
+> prompt ensina o devedor União; o bot não mudou.
+>
+> A prévia ligava o campo Comentários a `parametros_calculo.comentarios`, que
+> ninguém lê — o texto gravado pelo bot (`comentarios_jg`) não aparecia na
+> revisão. Agora o campo mostra e edita `comentarios_jg`.
+>
+> ⚠️ Em produção, 16 de 289 frases de JG passam sozinhas de 255 (nomes longos,
+> máx. 370) e são cortadas pelo PJE-Calc; por determinação do usuário não são
+> encurtadas. Testes: `tests/test_limite_comentarios.py`.
 
 ## Regra obrigatória — Evolução salarial = OCORRÊNCIAS de 1 histórico, não N históricos (#80-L)
 
