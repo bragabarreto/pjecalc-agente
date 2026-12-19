@@ -300,11 +300,25 @@ def analisar_diff(sessao_id: str, db, orchestrator=None,
             logger.info("pjc_aprendizado(%s): reexecução — ciclo de confiança "
                         "já rodou (%d acerto(s)); pulando", sessao_id, out["acertos"])
         else:
-            out["acertos"] = ciclo_confianca_pjc(db, sessao_id, rel)
+            sc = rel.get("sem_correcao")
+            filtro = None
+            if sc:   # usado sem correção: o acerto só vale nas condições de cada regra
+                def filtro(cands):
+                    mapa, det = regras_aplicaveis_ao_caso(sessao_id, rel, cands, orchestrator)
+                    out["candidatas"] = len(cands)
+                    out["condicoes"] = det
+                    if not det:
+                        out["aviso"] = ("as condições das regras não puderam ser conferidas pela "
+                                        "IA; valeu o critério da verba presente no cálculo")
+                    return mapa
+            out["acertos"] = ciclo_confianca_pjc(db, sessao_id, rel, filtro=filtro)
             try:   # ponto NÃO corrigido neste definitivo = evidência a favor da regra vigente
                 from learning.pjc_conflito import evidencias_sem_correcao
+                part = (sc or {}).get("particularidades")
                 evidencias_sem_correcao(sessao_id, _entidades_do_caso(sessao_id),
-                                        _campos_corrigidos(rel), _contexto_da_previa(sessao_id))
+                                        _campos_corrigidos(rel),
+                                        (f"Particularidades (usuário): {part}\n" if part else "")
+                                        + _contexto_da_previa(sessao_id))
             except Exception:  # noqa: BLE001
                 pass
 
@@ -547,6 +561,54 @@ def analisar_diff_em_background(sessao_id: str, reexecucao: bool = False) -> Non
 
 # ── FATIA 3 — ciclo de confiança ─────────────────────────────────────────────
 
+_SYSTEM_CONDICOES = (
+    "Você audita regras aprendidas de liquidação trabalhista (PJE-Calc). Um cálculo foi usado "
+    "pelo usuário SEM correção. Para cada regra candidata, diga se a CONDIÇÃO dela está presente "
+    "NESTE caso — só então o acerto do cálculo é evidência a favor da regra. Regra geral (sem "
+    "condição específica) é aplicável. Regra cuja condição depende de uma particularidade que o "
+    "caso não tem (ou que não dá para saber pelo contexto) NÃO é aplicável. Considere as "
+    "particularidades ditas pelo usuário e, se houver, a sentença definitiva. Responda só JSON: "
+    '{"regras": [{"id": <id>, "aplicavel": true|false, "motivo": "<frase curta>"}]}'
+)
+
+
+def regras_aplicaveis_ao_caso(sessao_id: str, rel: dict, candidatas: list,
+                              orchestrator=None) -> tuple[dict, list]:
+    """Cálculo usado sem correção: separa as regras cuja condição está presente
+    neste caso. Retorna ({id: bool}, detalhe). Falha da IA → ({}, []) — vale o
+    critério determinístico (verba no caso), e quem chama registra o aviso."""
+    try:
+        if orchestrator is None:
+            from core.llm_orchestrator import LLMOrchestrator
+            from infrastructure.config import get_settings
+            orchestrator = LLMOrchestrator(settings=get_settings())
+        from core.llm_orchestrator import TaskType
+        sc = rel.get("sem_correcao") or {}
+        sent = _sentenca_definitiva_txt(sessao_id, rel)
+        prompt = (
+            "## Contexto do caso (prévia confirmada)\n" + _contexto_da_previa(sessao_id)
+            + ("\n\n## Particularidades do caso, nas palavras do usuário\n" + sc["particularidades"]
+               if sc.get("particularidades") else "")
+            + ("\n\n## Sentença DEFINITIVA (o texto mudou depois do cálculo)\n" + sent if sent else "")
+            + "\n\n## Registros da conversa\n" + (_registros_do_conector(sessao_id) or "(nenhum)")
+            + "\n\n## Regras candidatas\n"
+            + "\n".join(f"- id {r.id} | quando: {r.condicao} | faz: {r.acao}" for r in candidatas))
+        result, erro, _ = _chamar_llm(orchestrator, TaskType.LEARNING_ANALYSIS, prompt,
+                                      system=_SYSTEM_CONDICOES)
+        if erro:
+            logger.warning("regras_aplicaveis_ao_caso(%s): %s", sessao_id, erro)
+            return {}, []
+        ids = {r.id for r in candidatas}
+        detalhe = [{"id": int(x["id"]), "aplicavel": bool(x.get("aplicavel")),
+                    "motivo": str(x.get("motivo") or "")[:300]}
+                   for x in result["regras"]
+                   if isinstance(x, dict) and str(x.get("id")).isdigit() and int(x["id"]) in ids]
+        return {d["id"]: d["aplicavel"] for d in detalhe}, detalhe
+    except Exception as e:  # noqa: BLE001
+        logger.warning("regras_aplicaveis_ao_caso(%s): %s", sessao_id, e)
+        return {}, []
+
+
 def _correcoes_do_diff(rel: dict) -> set[str]:
     """Chaves (verba::campo::para) de TODAS as correções presentes num diff."""
     chaves: set[str] = set()
@@ -597,7 +659,7 @@ def _entidades_do_caso(sessao_id: str) -> Optional[str]:
 
 
 def ciclo_confianca_pjc(db, sessao_id: str, rel: dict,
-                        entidades: Optional[str] = None) -> int:
+                        entidades: Optional[str] = None, filtro=None) -> int:
     """FATIA 3 — a cada novo PJC definitivo, para cada regra pjc_definitivo
     ATIVA: se a correção que a originou NÃO se repetiu neste diff (a automação
     acertou), a regra ganha acerto (+0.05). A reincidência da MESMA correção é
@@ -610,12 +672,17 @@ def ciclo_confianca_pjc(db, sessao_id: str, rel: dict,
     saturava no teto por idade (245 de 302 regras em 0,95), não por acerto.
     Sem a prévia do caso, nenhuma regra é bonificada.
 
+    `filtro(candidatas) -> {id: bool}` (opcional): decide, pelas CONDIÇÕES de
+    cada regra, se ela se aplica às particularidades deste caso; regra fora das
+    condições não é bonificada (nada se conclui). Id ausente = aplicável.
+
     Retorna o nº de regras com acerto registrado. Best-effort."""
     try:
         from infrastructure.database import RegrasAprendidas
     except Exception:
         return 0
     acertos = 0
+    candidatas: list = []
     corrigidos = _campos_corrigidos(rel)
     if entidades is None:
         entidades = _entidades_do_caso(sessao_id)
@@ -648,10 +715,15 @@ def ciclo_confianca_pjc(db, sessao_id: str, rel: dict,
             if not relevancia_regra(verba, tokens_caso):
                 continue  # verba da regra ausente do caso — nada a concluir
             if f"{_norm(verba)}::{_norm(campo)}" not in corrigidos:
-                r.acertos = (r.acertos or 0) + 1
-                r.confianca = min(_CONF_TETO, (r.confianca or 0.5) + _CONF_ACERTO)
-                r.atualizado_em = datetime.utcnow()
-                acertos += 1
+                candidatas.append(r)
+        aplicavel = (filtro(candidatas) or {}) if (filtro and candidatas) else {}
+        for r in candidatas:
+            if aplicavel.get(r.id, True) is False:
+                continue  # fora das condições da regra neste caso
+            r.acertos = (r.acertos or 0) + 1
+            r.confianca = min(_CONF_TETO, (r.confianca or 0.5) + _CONF_ACERTO)
+            r.atualizado_em = datetime.utcnow()
+            acertos += 1
         db.commit()
     except Exception as e:
         logger.warning("ciclo_confianca_pjc(%s): %s", sessao_id, e)

@@ -3123,6 +3123,28 @@ como `<internalRef>` — o parser substitui definições aninhadas por `ref:<nom
 > primeiro) e no prompt do diálogo que delimita as condições. Nunca resolve
 > sozinha.
 >
+> **Cálculo usado sem correção = acerto (19/12/2026).** Regras do usuário:
+> (1) basta UMA pergunta — "quer que este cálculo entre no aprendizado?";
+> (2) observar se o texto da sentença mudou depois do cálculo (dito pelo
+> usuário ou constatado na conversa); (3) atenção às particularidades do caso:
+> nem tudo que se aprende vale para todos — muitas vezes vale em condições
+> específicas.
+>
+> `pjecalc_confirmar_sem_correcao` (`usuario_autorizou`, `particularidades`,
+> `sentenca_alterada` + `sentenca_texto`/`envio`) registra o próprio .PJC
+> gerado como definitivo pelo núcleo do site (`registrar_pjc_definitivo`) →
+> diff idêntico → `analisar_diff` na hora. O relatório ganha `sem_correcao:
+> {confirmado_em, origem, particularidades, sentenca_alterada}`. Nesse fluxo o
+> ciclo de confiança recebe um `filtro`: `regras_aplicaveis_ao_caso` pergunta à
+> IA, regra a regra, se a CONDIÇÃO dela está presente no caso (prévia,
+> particularidades, sentença definitiva, registros da conversa); regra fora
+> das condições não é bonificada e é listada na resposta. Falha da IA → vale o
+> critério da verba presente, com aviso. As particularidades entram também no
+> contexto das evidências `sem_correcao` das contradições. Sentença marcada
+> como alterada sem o texto novo é recusada. Repetir não conta duas vezes;
+> recusa se já houver cálculo corrigido (.PJC ou PDF) da sessão. O upload de
+> PJC definitivo pelo site não usa o filtro (comportamento anterior).
+>
 > A linha "LIMITAÇÃO À INICIAL" não é sinal de falha. Testes:
 > `tests/test_conector_aprendizado.py`.
 

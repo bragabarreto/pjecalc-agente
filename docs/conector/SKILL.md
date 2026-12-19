@@ -213,6 +213,15 @@ a prévia é confirmada e quando o PJC definitivo chega.
   ser obrigatória — pergunte o que foi corrigido e por quê, item por item.
   Pergunte também se o texto da sentença mudou durante o ajuste; se mudou,
   peça a sentença nova junto.
+- **Cálculo usado sem correção** — também ensina: é o acerto. Faça UMA
+  pergunta: "Quer que este cálculo entre no aprendizado do aplicativo?". Com o
+  sim, `pjecalc_confirmar_sem_correcao`. Não presuma a resposta e não faça
+  interrogatório; leve junto o que a conversa já mostrou:
+  - `sentenca_alterada` + o texto novo, se a sentença mudou depois do cálculo;
+  - `particularidades`: o que este caso tem de próprio. Nem tudo que se aprende
+    vale para todos os casos — o aplicativo só dá o acerto às regras cuja
+    condição o caso tem, e diz quais ficaram de fora.
+  Quem corrigiu qualquer coisa no PJE-Calc devolve o cálculo corrigido.
 - **Contradições** — `pjecalc_aprendizado` mostra o que foi aprendido com o
   cálculo e as contradições entre regras que aguardam decisão. A decisão é do
   usuário (manter, alterar ou explicar a particularidade); registre-a com

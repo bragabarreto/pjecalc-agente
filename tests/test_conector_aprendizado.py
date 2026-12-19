@@ -133,6 +133,107 @@ def test_pjc_definitivo_chega_pelo_conector(amb, monkeypatch, tmp_path):
     assert not erro and "PJC definitivo: recebido; análise em andamento" in txt
 
 
+def test_calculo_usado_sem_correcao_conta_como_acerto(amb, monkeypatch, tmp_path):
+    ia, t, sid, _, _ = _amb_alterar(amb, monkeypatch, {"meta": {}})
+    M = amb[2]
+    import webapp
+    import learning.pjc_aprendizado as PA
+    from learning import conector_aprendizado as CA
+    monkeypatch.setattr(webapp, "_APRENDIZADO_PJC_DIR", tmp_path / "apr")
+    monkeypatch.setattr(PA, "_APRENDIZADO_DIR", tmp_path / "apr")
+    gerado = tmp_path / f"PROCESSO_{CNJ_LIMPO}_CALCULO_9.PJC"
+
+    class _Calc:
+        id = 1
+        arquivo_pjc = str(gerado)
+
+        class processo:
+            numero_processo = CNJ
+
+    class _Repo:
+        def __init__(self, db): pass
+        def buscar_sessao(self, s): return _Calc()
+    monkeypatch.setattr(webapp, "RepositorioCalculo", _Repo)
+
+    class _R:
+        def __init__(self, i, cond):
+            self.id, self.condicao, self.acao = i, cond, "faz x"
+    ciclos, visto = [], {}
+
+    def _ciclo(db, s, rel, filtro=None, **k):      # 2 candidatas; o filtro decide
+        ciclos.append(s)
+        return sum(1 for v in filtro([_R(1, "sempre"), _R(2, "jornada 12x36")]).values() if v)
+    monkeypatch.setattr(PA, "ciclo_confianca_pjc", _ciclo)
+    monkeypatch.setattr(PA, "_chamar_llm", lambda o, tp, prompt, system=None: (
+        visto.update(prompt=prompt) or {"regras": [
+            {"id": 1, "aplicavel": True, "motivo": "geral"},
+            {"id": 2, "aplicavel": False, "motivo": "o caso não tem jornada 12x36"},
+            {"id": 99, "aplicavel": True}]}, None, None))
+    ok = dict(sessao=sid, usuario_autorizou=True)
+
+    txt, erro = _chamar(ia, t, "pjecalc_confirmar_sem_correcao", sessao=sid, usuario_autorizou=False)
+    assert erro and "Pergunte ao usuário" in txt
+    txt, erro = _chamar(ia, t, "pjecalc_confirmar_sem_correcao", **ok, sentenca_alterada=True)
+    assert erro and "texto novo" in txt                    # sentença mudou: exige o texto
+    txt, erro = _chamar(ia, t, "pjecalc_confirmar_sem_correcao", **ok)
+    assert erro and "não tem .PJC gerado" in txt           # automação ainda não exportou
+    gerado.write_bytes(_pjc("220"))
+    txt, erro = _chamar(ia, t, "pjecalc_confirmar_sem_correcao", **ok, sentenca_alterada=True,
+                        sentenca_texto="Dispositivo novo: mantida a condenação.",
+                        particularidades="Empregado doméstico, sem cartão de ponto.")
+    assert not erro, txt
+    assert "1 regra(s) aprendida(s) ganharam" in txt and "não tem jornada 12x36" in txt and ciclos == [sid]
+    assert "Empregado doméstico" in visto["prompt"] and "Dispositivo novo" in visto["prompt"]
+    assert "jornada 12x36" in visto["prompt"]
+    rel = json.loads((tmp_path / "apr" / f"{sid}_diff.json").read_text(encoding="utf-8"))
+    assert rel["resumo"]["identicos"] and rel["sem_correcao"]["sentenca_alterada"] is True
+    assert rel["sentenca_definitiva"]["alterada"] is True
+    assert rel["aprendizado"]["acertos"] == 1
+    assert [d["id"] for d in rel["aprendizado"]["condicoes"]] == [1, 2]      # id estranho descartado
+    assert any("Empregado doméstico" in l for l in CA.linhas(sid))
+
+    # repetir não conta duas vezes
+    txt, erro = _chamar(ia, t, "pjecalc_confirmar_sem_correcao", **ok)
+    assert not erro and "já estava no aprendizado" in txt and ciclos == [sid]
+    txt, erro = _chamar(ia, t, "pjecalc_aprendizado", sessao=sid)
+    assert not erro and "1 regra(s) confirmada(s) pelo acerto; 1 fora das condições" in txt
+    assert "Sentença alterada" in txt
+
+    # quem já devolveu cálculo corrigido não entra como "sem correção"
+    rel.pop("sem_correcao")
+    (tmp_path / "apr" / f"{sid}_diff.json").write_text(json.dumps(rel), encoding="utf-8")
+    txt, erro = _chamar(ia, t, "pjecalc_confirmar_sem_correcao", **ok)
+    assert erro and "já enviou um cálculo corrigido" in txt and ciclos == [sid]
+    assert "Quer que este cálculo entre no aprendizado" in M._INSTRUCOES
+
+
+def test_ciclo_de_confianca_respeita_o_filtro_de_condicoes(monkeypatch):
+    import learning.pjc_aprendizado as PA
+
+    class _R:
+        tipo_regra, ativa = "pjc_definitivo", True
+        def __init__(self, i):
+            self.id, self.confianca, self.aplicacoes, self.acertos = i, 0.6, 1, 0
+            self.exemplos_json = json.dumps([{"sessao_id": "outra", "verba": "HORAS EXTRAS 50%", "campo": "divisor"}])
+            self.atualizado_em = None
+
+    class _Q:
+        def __init__(self, rs): self.rs = rs
+        def filter(self, *a): return self
+        def all(self): return self.rs
+
+    class _DB:
+        def __init__(self, rs): self.rs = rs
+        def query(self, m): return _Q(self.rs)
+        def commit(self): pass
+        def rollback(self): pass
+    rs = [_R(1), _R(2)]
+    n = PA.ciclo_confianca_pjc(_DB(rs), "s", {}, entidades="HORAS EXTRAS 50%", filtro=lambda c: {2: False})
+    assert n == 1 and rs[0].acertos == 1 and rs[1].acertos == 0 and rs[1].confianca == 0.6
+    # falha da IA (mapa vazio) → vale o critério da verba presente
+    assert PA.ciclo_confianca_pjc(_DB(rs), "s", {}, entidades="HORAS EXTRAS 50%", filtro=lambda c: {}) == 2
+
+
 def test_so_o_pdf_corrigido_exige_explicacao_e_vai_para_analise(amb, monkeypatch, tmp_path):
     ia, t, sid, _, _ = _amb_alterar(amb, monkeypatch, {"meta": {}})
     M = amb[2]

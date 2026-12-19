@@ -291,7 +291,8 @@ def situacao(sessao_id: str) -> dict:
         rel = carregar_relatorio(sessao_id, _APRENDIZADO_DIR)
         if rel:
             out["pjc_definitivo"] = {"resumo": rel.get("resumo"),
-                                     "aprendizado": rel.get("aprendizado")}
+                                     "aprendizado": rel.get("aprendizado"),
+                                     "sem_correcao": rel.get("sem_correcao")}
     except Exception:  # noqa: BLE001
         pass
     try:
