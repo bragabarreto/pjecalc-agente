@@ -3170,6 +3170,16 @@ como `<internalRef>` — o parser substitui definições aninhadas por `ref:<nom
 > guardado e segue só com o resumo. Teste:
 > `test_sentenca_original_chega_as_duas_analises`.
 >
+> **A IA vê COMO cada verba foi lançada.** Teste real no 0001713-73
+> (19/12/2026): com só o resumo da prévia, a IA afirmou "saldo lançado como
+> valor informado" (estava CALCULADO) e excluiu quatro regras aplicáveis.
+> `_contexto_da_previa(detalhado=True)` — usado nas duas análises do PJC
+> definitivo — traz, por verba, valor, período, ocorrência, base, divisor,
+> multiplicador, quantidade, valor pago, incidências e reflexos
+> (`_parametros_da_verba`), mais históricos, FGTS, honorários e correção. O
+> contexto das evidências e da revisão da prévia segue o resumo curto. Teste:
+> `test_contexto_detalhado_mostra_como_cada_verba_foi_lancada`.
+>
 > A linha "LIMITAÇÃO À INICIAL" não é sinal de falha. Testes:
 > `tests/test_conector_aprendizado.py`.
 

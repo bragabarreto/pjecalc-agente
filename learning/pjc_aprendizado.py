@@ -166,8 +166,45 @@ Diretrizes:
 
 # ── FATIA 2 — análise LLM do diff ────────────────────────────────────────────
 
-def _contexto_da_previa(sessao_id: str) -> str:
-    """Resumo do contexto do caso (prévia v2) p/ ancorar o gatilho das regras."""
+def _parametros_da_verba(v: dict) -> str:
+    """Como a verba foi lançada na prévia — o que a IA precisa ver para dizer se
+    a condição de uma regra ('saldo calculado', 'base maior remuneração',
+    'divisor 30') está presente no caso. Sem isto ela supunha (0001713-73:
+    afirmou saldo INFORMADO com a prévia em CALCULADO)."""
+    p = v.get("parametros") or {}
+    partes = [f"valor={p.get('valor')}", f"periodo={p.get('periodo_inicio')}→{p.get('periodo_fim')}",
+              f"ocorrencia={p.get('ocorrencia_pagamento')}"]
+    f = p.get("formula_calculado") or {}
+    if str(p.get("valor")) == "CALCULADO" and f:
+        bc, dv, q = f.get("base_calculo") or {}, f.get("divisor") or {}, f.get("quantidade") or {}
+        base = str(bc.get("tipo")) + (f"/{bc['historico_nome']}" if bc.get("historico_nome") else "")
+        comp = [str(x.get("verba")) for x in bc.get("bases_compostas") or [] if isinstance(x, dict)]
+        partes += [f"base={base}" + (f"+{'+'.join(comp)}" if comp else "")
+                   + f" (proporcionaliza={bc.get('proporcionaliza')})",
+                   f"divisor={dv.get('tipo')}" + (f"={dv['valor']}" if dv.get("valor") is not None else ""),
+                   f"multiplicador={f.get('multiplicador')}",
+                   f"quantidade={q.get('tipo')}" + (f"={q['valor']}" if q.get("valor") is not None else "")]
+    else:
+        partes.append(f"valor_informado={(p.get('valor_devido') or {}).get('valor_informado_brl')}")
+    vp = p.get("valor_pago") or {}
+    if vp.get("tipo") == "CALCULADO" or vp.get("valor_brl"):
+        partes.append(f"valor_pago={vp.get('tipo')}" + (f"={vp['valor_brl']}" if vp.get("valor_brl") else ""))
+    inc = p.get("incidencias") or {}
+    partes.append("incidencias=" + ("+".join(k for k in ("fgts", "cs_inss", "irpf") if inc.get(k)) or "nenhuma"))
+    if str(p.get("gerar_reflexa")) != "DEVIDO" or str(p.get("gerar_principal")) != "DEVIDO":
+        partes.append(f"gerar_reflexa={p.get('gerar_reflexa')}, gerar_principal={p.get('gerar_principal')}")
+    if (v.get("ocorrencias_override") or {}).get("valores_mensais"):
+        partes.append("devido/pago por competência")
+    refl = [str(r.get("nome") or r.get("expresso_reflex_alvo")) for r in v.get("reflexos") or [] if isinstance(r, dict)]
+    if refl:
+        partes.append("reflexos: " + "; ".join(refl[:12]))
+    return ", ".join(partes)
+
+
+def _contexto_da_previa(sessao_id: str, detalhado: bool = False) -> str:
+    """Resumo do contexto do caso (prévia v2) p/ ancorar o gatilho das regras.
+    `detalhado` (análises da IA): acrescenta os parâmetros de cada verba, os
+    históricos, o FGTS e os honorários."""
     try:
         from modules.webapp_v2 import _load_previa
         previa = _load_previa(sessao_id)
@@ -180,7 +217,46 @@ def _contexto_da_previa(sessao_id: str) -> str:
     for k in ("data_admissao", "data_demissao", "data_ajuizamento", "motivo_rescisao"):
         if pc.get(k):
             linhas.append(f"- {k}: {pc[k]}")
-    for v in (previa.get("verbas_principais") or [])[:15]:
+    if detalhado:
+        try:
+            for k in ("modalidade_rescisao", "data_inicio_calculo", "data_termino_calculo",
+                      "prescricao_quinquenal", "projeta_aviso_indenizado"):
+                if pc.get(k) is not None:
+                    linhas.append(f"- {k}: {pc[k]}")
+            for h in previa.get("historico_salarial") or []:
+                if isinstance(h, dict):
+                    inc = h.get("incidencias") or {}
+                    linhas.append(f"- histórico: {h.get('nome')} ({h.get('tipo_valor')}, parcela={h.get('parcela')}, "
+                                  f"{h.get('competencia_inicial')}→{h.get('competencia_final')}, "
+                                  f"fgts={inc.get('fgts')}, cs_inss={inc.get('cs_inss')}, "
+                                  f"evolução={len(h.get('evolucao') or [])} degrau(s))")
+            for v in (previa.get("verbas_principais") or [])[:40]:
+                if isinstance(v, dict):
+                    linhas.append(f"- verba: {v.get('nome_pjecalc') or v.get('nome_sentenca') or '?'} "
+                                  f"(estrategia={v.get('estrategia_preenchimento')}, "
+                                  f"nome_sentenca={v.get('nome_sentenca')!r}) — {_parametros_da_verba(v)}")
+            fg = previa.get("fgts") or {}
+            if fg:
+                m = fg.get("multa") or {}
+                linhas.append(f"- fgts: {fg.get('tipo_verba')}, multa={m.get('percentual') if m.get('ativa') else 'não'}, "
+                              f"base_multa={fg.get('incidencia')}, excluir_aviso={m.get('excluir_aviso_da_multa')}, "
+                              f"multa_467={fg.get('multa_artigo_467')}, deduzir={fg.get('deduzir_do_fgts')}, "
+                              f"saldos={len(fg.get('saldos_a_deduzir') or [])}")
+            for h in previa.get("honorarios") or []:
+                if isinstance(h, dict):
+                    linhas.append(f"- honorário: {h.get('tipo_honorario')} devedor={h.get('tipo_devedor')} "
+                                  f"{h.get('tipo_valor')} {h.get('aliquota_pct')}% base={h.get('base_para_apuracao')}")
+            cj = previa.get("correcao_juros_multa") or {}
+            if cj:
+                linhas.append(f"- correção/juros: {cj.get('indice_trabalhista')}"
+                              + (f"+{cj.get('indice_combinado')}@{cj.get('data_inicio_combinacao')}"
+                                 if cj.get("combinar_outro_indice") else "")
+                              + f", juros={cj.get('juros')}, combinações="
+                              + "; ".join(f"{c.get('tabela')}@{c.get('data_inicio')}"
+                                          for c in cj.get("juros_combinacoes") or [] if isinstance(c, dict)))
+        except Exception as e:  # noqa: BLE001
+            logger.warning("_contexto_da_previa(%s): detalhe falhou: %s", sessao_id, e)
+    for v in ([] if detalhado else (previa.get("verbas_principais") or [])[:15]):
         if isinstance(v, dict):
             nome = v.get("nome_pjecalc") or v.get("nome_sentenca") or "?"
             refl = [r.get("nome") for r in (v.get("reflexos") or []) if isinstance(r, dict)]
@@ -360,7 +436,7 @@ def analisar_diff(sessao_id: str, db, orchestrator=None,
             orchestrator = LLMOrchestrator(settings=get_settings())
         from core.llm_orchestrator import TaskType
 
-        contexto = _contexto_da_previa(sessao_id)
+        contexto = _contexto_da_previa(sessao_id, detalhado=True)
         # #80-CF: sentença DEFINITIVA (quando o calculista alterou o texto
         # durante a revisão) — sem ela o LLM compararia o PJC corrigido com o
         # título ANTIGO e aprenderia correções que decorrem da mudança do
@@ -397,7 +473,7 @@ def analisar_diff(sessao_id: str, db, orchestrator=None,
 
         _novas_objs: list = []
         novas, reconf, conflitos = _persistir_regras(db, sessao_id, regras,
-                                                     contexto=contexto,
+                                                     contexto=_contexto_da_previa(sessao_id),
                                                      novas_objs=_novas_objs)
         conflitos += _auditar_novas(db, _novas_objs, orchestrator)
         out["regras_novas"], out["regras_reconfirmadas"] = novas, reconf
@@ -597,7 +673,9 @@ _SYSTEM_CONDICOES = (
     "caso não tem (ou que não dá para saber pelo contexto) NÃO é aplicável. Identifique VOCÊ as "
     "particularidades do caso pela sentença fornecida (norma coletiva, tipo de empregado, jornada "
     "reconhecida, critério fixado pelo juiz); o que o usuário informar complementa a sua leitura. "
-    "Havendo sentença definitiva (texto alterado), é ela o título que vale. Responda só JSON: "
+    "Havendo sentença definitiva (texto alterado), é ela o título que vale. Como cada verba foi "
+    "LANÇADA (calculada ou informada, base, divisor, incidências) está no contexto da prévia: "
+    "leia ali, nunca suponha. Responda só JSON: "
     '{"regras": [{"id": <id>, "aplicavel": true|false, "motivo": "<frase curta>"}]}'
 )
 
@@ -616,7 +694,8 @@ def regras_aplicaveis_ao_caso(sessao_id: str, rel: dict, candidatas: list,
         part = rel.get("particularidades") or (rel.get("sem_correcao") or {}).get("particularidades")
         sent = _sentenca_definitiva_txt(sessao_id, rel)
         prompt = (
-            "## Contexto do caso (prévia confirmada)\n" + _contexto_da_previa(sessao_id)
+            "## Contexto do caso (prévia confirmada — é assim que cada verba foi lançada)\n"
+            + _contexto_da_previa(sessao_id, detalhado=True)
             + ("\n\n## Particularidades do caso, nas palavras do usuário\n" + part if part else "")
             + _sentenca_original_txt(sessao_id)
             + sent

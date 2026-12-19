@@ -704,3 +704,41 @@ def test_sentenca_original_chega_as_duas_analises(db, tmp_path, monkeypatch):
     assert all("jornada 12x36 prevista na CCT" in p for p in orq.prompts)
     assert "PARTICULARIDADES DO CASO" in PA._SYSTEM_PROMPT
     assert PA._sentenca_original_txt("sem-texto") == ""
+
+
+def test_contexto_detalhado_mostra_como_cada_verba_foi_lancada(monkeypatch):
+    """0001713-73: sem os parâmetros, a IA afirmou 'saldo lançado como valor
+    informado' com a prévia em CALCULADO e excluiu regras que se aplicavam."""
+    import learning.pjc_aprendizado as PA
+    import modules.webapp_v2 as W
+    previa = {
+        "parametros_calculo": {"data_admissao": "03/02/2025", "data_demissao": "22/10/2026",
+                               "modalidade_rescisao": "sem_justa_causa"},
+        "historico_salarial": [{"nome": "ÚLTIMA REMUNERAÇÃO", "tipo_valor": "INFORMADO", "parcela": "FIXA",
+                                "incidencias": {"fgts": False, "cs_inss": False}}],
+        "verbas_principais": [
+            {"nome_pjecalc": "SALDO DE SALÁRIO", "estrategia_preenchimento": "expresso_direto",
+             "parametros": {"valor": "CALCULADO", "periodo_inicio": "01/10/2026", "periodo_fim": "22/10/2026",
+                            "ocorrencia_pagamento": "DESLIGAMENTO",
+                            "incidencias": {"fgts": True, "cs_inss": True, "irpf": True},
+                            "gerar_reflexa": "DEVIDO", "gerar_principal": "DEVIDO",
+                            "formula_calculado": {
+                                "base_calculo": {"tipo": "HISTORICO_SALARIAL", "historico_nome": "ÚLTIMA REMUNERAÇÃO",
+                                                 "proporcionaliza": "SIM"},
+                                "divisor": {"tipo": "OUTRO_VALOR", "valor": 1.0}, "multiplicador": 1.0,
+                                "quantidade": {"tipo": "INFORMADA", "valor": 1.0}}}},
+            {"nome_pjecalc": "MULTA DO ARTIGO 477 DA CLT", "estrategia_preenchimento": "expresso_direto",
+             "parametros": {"valor": "INFORMADO", "valor_devido": {"valor_informado_brl": 1621.0},
+                            "incidencias": {}, "gerar_reflexa": "DEVIDO", "gerar_principal": "DEVIDO"}}],
+        "fgts": {"tipo_verba": "DEPOSITAR", "multa": {"ativa": True, "percentual": "QUARENTA_POR_CENTO"}},
+    }
+    monkeypatch.setattr(W, "_load_previa", lambda s: previa)
+    det = PA._contexto_da_previa("x", detalhado=True)
+    assert "SALDO DE SALÁRIO" in det and "valor=CALCULADO" in det
+    assert "base=HISTORICO_SALARIAL/ÚLTIMA REMUNERAÇÃO (proporcionaliza=SIM)" in det
+    assert "divisor=OUTRO_VALOR=1.0" in det and "incidencias=fgts+cs_inss+irpf" in det
+    assert "valor=INFORMADO" in det and "valor_informado=1621.0" in det
+    assert "histórico: ÚLTIMA REMUNERAÇÃO" in det and "fgts: DEPOSITAR" in det
+    curto = PA._contexto_da_previa("x")                 # evidências: resumo, como antes
+    assert "valor=CALCULADO" not in curto and "SALDO DE SALÁRIO" in curto
+    assert "nunca suponha" in PA._SYSTEM_CONDICOES
