@@ -667,16 +667,24 @@ def analisar_diff_em_background(sessao_id: str, reexecucao: bool = False) -> Non
 _SYSTEM_CONDICOES = (
     "Você audita regras aprendidas de liquidação trabalhista (PJE-Calc). O usuário aceitou o "
     "cálculo SEM corrigir os pontos de que tratam as regras candidatas (o cálculo inteiro foi "
-    "usado sem correção, ou o PJC definitivo não mexeu nesses pontos). Para cada regra candidata, diga se a CONDIÇÃO dela está presente "
-    "NESTE caso — só então o acerto do cálculo é evidência a favor da regra. Regra geral (sem "
-    "condição específica) é aplicável. Regra cuja condição depende de uma particularidade que o "
-    "caso não tem (ou que não dá para saber pelo contexto) NÃO é aplicável. Identifique VOCÊ as "
-    "particularidades do caso pela sentença fornecida (norma coletiva, tipo de empregado, jornada "
-    "reconhecida, critério fixado pelo juiz); o que o usuário informar complementa a sua leitura. "
-    "Havendo sentença definitiva (texto alterado), é ela o título que vale. Como cada verba foi "
-    "LANÇADA (calculada ou informada, base, divisor, incidências) está no contexto da prévia: "
-    "leia ali, nunca suponha. Responda só JSON: "
-    '{"regras": [{"id": <id>, "aplicavel": true|false, "motivo": "<frase curta>"}]}'
+    "usado sem correção, ou o PJC definitivo não mexeu nesses pontos). O aceite só é evidência "
+    "a favor de uma regra quando DUAS coisas são verdadeiras, e você responde cada uma em "
+    "separado:\n"
+    "1. `condicao_presente` — a CONDIÇÃO da regra está presente NESTE caso. Regra geral (sem "
+    "condição específica) tem a condição presente. Condição que depende de uma particularidade "
+    "que o caso não tem, ou que não dá para saber pelo contexto, é false.\n"
+    "2. `calculo_seguiu` — o cálculo aceito FEZ o que a regra prescreve naquele ponto. Compare a "
+    "AÇÃO da regra com a forma como a verba ou a seção foi LANÇADA na prévia (valor calculado "
+    "ou informado, base, divisor, multiplicador, quantidade, período, incidências, FGTS, "
+    "honorários). Se o cálculo adotou outro modelo, ainda que correto, é false: o aceite não "
+    "confirma uma regra que não foi seguida. Se não der para verificar pelo contexto, é false.\n"
+    "Identifique VOCÊ as particularidades do caso pela sentença fornecida (norma coletiva, tipo "
+    "de empregado, jornada reconhecida, critério fixado pelo juiz); o que o usuário informar "
+    "complementa a sua leitura. Havendo sentença definitiva (texto alterado), é ela o título "
+    "que vale. Como cada verba foi lançada está no contexto da prévia: leia ali, nunca suponha "
+    "— no motivo, cite o parâmetro que você leu. Responda só JSON: "
+    '{"regras": [{"id": <id>, "condicao_presente": true|false, "calculo_seguiu": true|false, '
+    '"motivo": "<frase curta>"}]}'
 )
 
 
@@ -704,17 +712,25 @@ def regras_aplicaveis_ao_caso(sessao_id: str, rel: dict, candidatas: list,
                "\n\n## O que o calculista corrigiu neste cálculo (outros pontos)\n"
                + _diff_em_linhas(rel)[:6000])
             + "\n\n## Regras candidatas\n"
-            + "\n".join(f"- id {r.id} | quando: {r.condicao} | faz: {r.acao}" for r in candidatas))
+            + "\n".join(f"- id {r.id} | CONDIÇÃO: {r.condicao} | AÇÃO: {r.acao}" for r in candidatas))
         result, erro, _ = _chamar_llm(orchestrator, TaskType.LEARNING_ANALYSIS, prompt,
                                       system=_SYSTEM_CONDICOES)
         if erro:
             logger.warning("regras_aplicaveis_ao_caso(%s): %s", sessao_id, erro)
             return {}, []
         ids = {r.id for r in candidatas}
-        detalhe = [{"id": int(x["id"]), "aplicavel": bool(x.get("aplicavel")),
-                    "motivo": str(x.get("motivo") or "")[:300]}
-                   for x in result["regras"]
-                   if isinstance(x, dict) and str(x.get("id")).isdigit() and int(x["id"]) in ids]
+        detalhe = []
+        for x in result["regras"]:
+            if not (isinstance(x, dict) and str(x.get("id")).isdigit() and int(x["id"]) in ids):
+                continue
+            # acerto = condição presente E cálculo seguiu a regra (0001713-73: a
+            # regra 56 tinha a condição presente, mas o cálculo aceito usou outro
+            # modelo — o aceite não a confirma)
+            cond = bool(x.get("condicao_presente", x.get("aplicavel")))
+            seguiu = bool(x.get("calculo_seguiu", x.get("aplicavel")))
+            detalhe.append({"id": int(x["id"]), "condicao_presente": cond, "calculo_seguiu": seguiu,
+                            "aplicavel": cond and seguiu,
+                            "motivo": str(x.get("motivo") or "")[:300]})
         return {d["id"]: d["aplicavel"] for d in detalhe}, detalhe
     except Exception as e:  # noqa: BLE001
         logger.warning("regras_aplicaveis_ao_caso(%s): %s", sessao_id, e)

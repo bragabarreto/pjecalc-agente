@@ -1515,12 +1515,15 @@ def _t_confirmar_sem_correcao(args: dict, base: str) -> str:
     linhas = ["O cálculo entrou no aprendizado como usado sem correção."
               + (" A sentença nova ficou registrada: o acerto vale contra o texto definitivo." if alterada else "")]
     if n:
-        linhas.append(f"{n} regra(s) aprendida(s) ganharam confiança: a condição de cada uma está presente neste caso.")
+        linhas.append(f"{n} regra(s) aprendida(s) ganharam confiança: a condição de cada uma está "
+                      "presente neste caso e o cálculo fez o que ela prescreve.")
     else:
         linhas.append("Nenhuma regra aprendida ganhou confiança: só conta a regra que foi aplicada na "
-                      "extração, cuja verba está no cálculo e cuja condição o caso tem.")
+                      "extração, cuja verba está no cálculo, cuja condição o caso tem e que o cálculo seguiu.")
     if fora:
-        linhas.append(f"{len(fora)} regra(s) ficaram de fora por não se aplicarem às condições deste caso:\n"
+        nseg = sum(1 for d in fora if d.get("condicao_presente") and not d.get("calculo_seguiu"))
+        linhas.append(f"{len(fora)} regra(s) ficaram de fora: {len(fora) - nseg} por não se aplicarem às "
+                      f"condições deste caso e {nseg} porque o cálculo não fez o que elas prescrevem. Exemplos:\n"
                       + "\n".join(f"- {_curto(d.get('motivo'))}" for d in fora[:8]))
     if out.get("aviso") and cand:
         linhas.append("Aviso: " + out["aviso"] + ".")

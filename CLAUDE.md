@@ -3202,6 +3202,22 @@ como `<internalRef>` — o parser substitui definições aninhadas por `ref:<nom
 > contexto das evidências e da revisão da prévia segue o resumo curto. Teste:
 > `test_contexto_detalhado_mostra_como_cada_verba_foi_lancada`.
 >
+> **Acerto = condição presente E cálculo que seguiu a regra (19/12/2026).**
+> Simulação no 0001713-73: a regra 56 (saldo calculado com divisor 30) tinha a
+> condição presente, mas o cálculo aceito usou outro modelo (proporcionalidade,
+> divisor 1) — o critério antigo lhe daria acerto. `regras_aplicaveis_ao_caso`
+> pede à IA, por regra, `condicao_presente` e `calculo_seguiu` (a AÇÃO da regra
+> × como a verba foi lançada na prévia); só bonifica com as duas. Regra não
+> seguida não ganha nem perde. Resposta no formato antigo (`aplicavel`) ainda é
+> aceita. ⚠️ A conferência oscila: 17 de 120 vereditos mudaram entre duas
+> rodadas do mesmo caso. Teste:
+> `test_acerto_exige_condicao_presente_e_calculo_que_seguiu_a_regra`.
+>
+> Limpeza do teste com cálculo fictício (0000123-45): bônus das 44 regras
+> desfeito e 25 evidências retiradas das contradições (cópia em
+> `aprendizado_pjc/conflitos_backup_evid_ficticio`). Caso inventado não deve
+> ser registrado como usado sem correção.
+>
 > A linha "LIMITAÇÃO À INICIAL" não é sinal de falha. Testes:
 > `tests/test_conector_aprendizado.py`.
 

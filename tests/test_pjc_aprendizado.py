@@ -665,9 +665,10 @@ def test_pjc_definitivo_so_bonifica_regra_cuja_condicao_o_caso_tem(db, tmp_path,
         def complete(self, task_type, prompt, **kw):
             self.prompts.append(prompt)
             if "## Regras candidatas" in prompt:
-                return {"regras": [{"id": geral.id, "aplicavel": True, "motivo": "geral"},
-                                   {"id": especifica.id, "aplicavel": False,
-                                    "motivo": "o caso não tem escala 12x36"}]}
+                return {"regras": [{"id": geral.id, "condicao_presente": True, "calculo_seguiu": True,
+                                    "motivo": "geral"},
+                                   {"id": especifica.id, "condicao_presente": False,
+                                    "calculo_seguiu": False, "motivo": "o caso não tem escala 12x36"}]}
             return {"regras": [], "resumo": "nada"}
     out = analisar_diff("up1", db, orchestrator=_Orq())
     for r in (geral, especifica):
@@ -742,3 +743,25 @@ def test_contexto_detalhado_mostra_como_cada_verba_foi_lancada(monkeypatch):
     curto = PA._contexto_da_previa("x")                 # evidências: resumo, como antes
     assert "valor=CALCULADO" not in curto and "SALDO DE SALÁRIO" in curto
     assert "nunca suponha" in PA._SYSTEM_CONDICOES
+
+
+def test_acerto_exige_condicao_presente_e_calculo_que_seguiu_a_regra():
+    """0001713-73: a regra 56 (saldo calculado com divisor 30) tinha a condição
+    presente, mas o cálculo aceito usou outro modelo — o aceite não a confirma."""
+    import learning.pjc_aprendizado as PA
+
+    class _R:
+        def __init__(self, i):
+            self.id, self.condicao, self.acao = i, "saldo com dias expressos", "divisor 30"
+
+    class _Orq:
+        def complete(self, task_type, prompt, **kw):
+            return {"regras": [
+                {"id": 1, "condicao_presente": True, "calculo_seguiu": True, "motivo": "a"},
+                {"id": 2, "condicao_presente": True, "calculo_seguiu": False, "motivo": "divisor=1 na prévia"},
+                {"id": 3, "condicao_presente": False, "calculo_seguiu": True, "motivo": "c"},
+                {"id": 4, "aplicavel": True, "motivo": "resposta no formato antigo"}]}
+    mapa, det = PA.regras_aplicaveis_ao_caso("x", {}, [_R(1), _R(2), _R(3), _R(4)], _Orq())
+    assert mapa == {1: True, 2: False, 3: False, 4: True}
+    assert det[1]["condicao_presente"] and not det[1]["calculo_seguiu"]
+    assert "calculo_seguiu" in PA._SYSTEM_CONDICOES and "AÇÃO" in PA._SYSTEM_CONDICOES
