@@ -681,7 +681,11 @@ _SYSTEM_CONDICOES = (
     "Identifique VOCÊ as particularidades do caso pela sentença fornecida (norma coletiva, tipo "
     "de empregado, jornada reconhecida, critério fixado pelo juiz); o que o usuário informar "
     "complementa a sua leitura. Havendo sentença definitiva (texto alterado), é ela o título "
-    "que vale. Como cada verba foi lançada está no contexto da prévia: leia ali, nunca suponha "
+    "que vale. Os registros da conversa são HISTÓRICO do que se discutiu e alterou; uma "
+    "alteração registrada pode ter sido ajustada depois por regra do sistema. O estado FINAL "
+    "de cada verba é o do contexto da prévia: havendo divergência entre um registro e a "
+    "prévia, vale a prévia. "
+    "Como cada verba foi lançada está no contexto da prévia: leia ali, nunca suponha "
     "— no motivo, cite o parâmetro que você leu. Responda só JSON: "
     '{"regras": [{"id": <id>, "condicao_presente": true|false, "calculo_seguiu": true|false, '
     '"motivo": "<frase curta>"}]}'

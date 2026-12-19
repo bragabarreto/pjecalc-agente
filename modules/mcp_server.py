@@ -1280,7 +1280,7 @@ def _t_alterar_previa(args: dict, base: str) -> str:
     if outros:
         linhas.append("\nAo validar, as regras do sistema também ajustaram (confira se está de acordo "
                       "com a sentença):\n" + "\n".join(outros))
-    _registrar_motivos(sid, atual, alteracoes, feitas)
+    _registrar_motivos(sid, atual, alteracoes, feitas, dump)
     logger.info("mcp: prévia %s alterada pelo conector (%d alteração(ões))", sid, len(feitas))
     return ("Prévia alterada e gravada.\n" + "\n".join(linhas) + "\n\n" + _avisos(previa) + "\n\n"
             + ("A confirmação anterior foi DESFEITA. " if estava_confirmada else "")
@@ -1288,7 +1288,44 @@ def _t_alterar_previa(args: dict, base: str) -> str:
               "lá, ou pede a você (pjecalc_confirmar_previa).")
 
 
-def _registrar_motivos(sid: str, antes: dict, alteracoes: list, feitas: list) -> None:
+def _contido(pedido, ficou) -> bool:
+    """O que foi pedido está no que ficou gravado? (a validação acrescenta
+    campos com valor padrão a objetos — isso não é divergência)"""
+    if isinstance(pedido, dict):
+        return isinstance(ficou, dict) and all(_contido(v, ficou.get(k)) for k, v in pedido.items())
+    if isinstance(pedido, list):
+        return (isinstance(ficou, list) and len(ficou) == len(pedido)
+                and all(_contido(a, b) for a, b in zip(pedido, ficou)))
+    if isinstance(pedido, (int, float)) and isinstance(ficou, (int, float)):
+        return abs(float(pedido) - float(ficou)) < 1e-9
+    return pedido == ficou or str(pedido) == str(ficou)
+
+
+def _nao_prevaleceu(f: dict, gravada: dict | None) -> str:
+    """Nota para o registro quando a alteração pedida NÃO ficou na prévia
+    gravada (uma regra do sistema a ajustou ou desfez). 0001713-73: o saldo
+    alterado para INFORMADO voltou a CALCULADO pelo #80-CR, o registro dizia
+    INFORMADO e a IA do aprendizado leu o cálculo errado."""
+    if not isinstance(gravada, dict):
+        return ""
+    try:
+        ficou = _ler_caminho(gravada, f["passos"])
+    except Exception:  # noqa: BLE001
+        return ""
+    if f["op"] == "removido":
+        igual = ficou is None
+    elif f["op"] == "acrescentado":
+        return ""
+    else:
+        igual = _contido(f.get("pedido"), ficou)
+    if igual:
+        return ""
+    return (f" [NÃO PREVALECEU: uma regra do sistema ajustou este campo; na prévia ficou "
+            f"{_curto(ficou)}]")
+
+
+def _registrar_motivos(sid: str, antes: dict, alteracoes: list, feitas: list,
+                       gravada: dict | None = None) -> None:
     """Motivo informado em cada alteração vira registro de aprendizado (etapa
     prévia). Best-effort."""
     try:
@@ -1308,7 +1345,7 @@ def _registrar_motivos(sid: str, antes: dict, alteracoes: list, feitas: list) ->
             itens.append({"etapa": "previa", "verba": verba, "campo": f["caminho"],
                           "de": f.get("antes"),
                           "para": "(removido)" if f["op"] == "removido" else f.get("pedido"),
-                          "motivo": motivo})
+                          "motivo": motivo + _nao_prevaleceu(f, gravada)})
         if itens:
             registrar(sid, itens)
     except Exception as e:  # noqa: BLE001

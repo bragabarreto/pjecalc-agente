@@ -352,3 +352,26 @@ def test_skill_e_instrucoes_ensinam_o_aprendizado(amb):
     assert "pjecalc_enviar_calculo_corrigido" in M._INSTRUCOES and "`motivo`" in M._INSTRUCOES
     skill = open("docs/conector/SKILL.md", encoding="utf-8").read()
     assert "## Aprendizado do aplicativo" in skill and "pjecalc_registrar_aprendizado" in skill
+
+
+def test_registro_marca_a_alteracao_que_a_regra_do_sistema_desfez():
+    """0001713-73: saldo alterado para INFORMADO voltou a CALCULADO (#80-CR); o
+    registro dizia INFORMADO e a IA do aprendizado leu o cálculo errado."""
+    import modules.mcp_server as M
+    import learning.pjc_aprendizado as PA
+    gravada = {"verbas_principais": [{"parametros": {
+        "valor": "CALCULADO", "periodo_fim": "22/10/2026",
+        "valor_devido": {"tipo": "CALCULADO", "valor_informado_brl": None, "proporcionalizar": False},
+        "formula_calculado": {"divisor": {"valor": 1}}}}]}
+    base = ["verbas_principais", 0, "parametros"]
+    f = lambda op, campo, pedido=None: {"op": op, "passos": base + [campo], "pedido": pedido}
+    assert "NÃO PREVALECEU" in M._nao_prevaleceu(f("alterado", "valor", "INFORMADO"), gravada)
+    assert "CALCULADO" in M._nao_prevaleceu(f("alterado", "valor", "INFORMADO"), gravada)
+    assert "NÃO PREVALECEU" in M._nao_prevaleceu(f("removido", "formula_calculado"), gravada)
+    assert "NÃO PREVALECEU" in M._nao_prevaleceu(
+        f("alterado", "valor_devido", {"tipo": "INFORMADO", "valor_informado_brl": 1188.73}), gravada)
+    # o que prevaleceu não é marcado — nem objeto que só ganhou campos padrão
+    assert M._nao_prevaleceu(f("alterado", "periodo_fim", "22/10/2026"), gravada) == ""
+    assert M._nao_prevaleceu(f("alterado", "valor_devido", {"tipo": "CALCULADO"}), gravada) == ""
+    assert M._nao_prevaleceu(f("removido", "exclusoes"), gravada) == ""
+    assert "vale a prévia" in PA._SYSTEM_CONDICOES
