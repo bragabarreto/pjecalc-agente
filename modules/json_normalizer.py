@@ -3763,6 +3763,73 @@ def _comp_int_ei(comp: Any) -> int | None:
         return None
 
 
+def _norm_ultima_remuneracao_com_evolucao(data: dict) -> None:
+    """Evolução salarial NÃO cabe no histórico "ÚLTIMA REMUNERAÇÃO" (19/12/2026,
+    0001713-73 — NÃO REVERTER).
+
+    No PJE-Calc esse histórico é o default criado a partir do valor da última
+    remuneração de Dados do Cálculo, e a tela trava o valor de cada ocorrência
+    (`historico-salarial.xhtml`: `valor` com `disabled` quando
+    `registro.nome == 'ÚLTIMA REMUNERAÇÃO'`; o painel de competências/valor nem
+    é renderizado para ele). A prévia mostrava R$ 1.518,00 em 2025 e
+    R$ 1.621,00 em 2026; o .PJC saiu com R$ 1.621,00 em todos os meses, em
+    silêncio — toda verba de ano anterior calcularia pelo último salário.
+
+    Histórico com esse nome e evolução de valores DIFERENTES é renomeado para
+    "SALÁRIO BASE" (histórico próprio, que o bot cria e no qual aplica a
+    evolução mês a mês — #80-L), e as verbas que o usam como base passam a
+    apontar para o nome novo. Evolução de valor único fica como está."""
+    import unicodedata as _ud
+
+    def _n(t) -> str:
+        return "".join(c for c in _ud.normalize("NFD", str(t or ""))
+                       if _ud.category(c) != "Mn").upper().strip()
+
+    hist = data.get("historico_salarial")
+    if not isinstance(hist, list):
+        return
+    alvo = None
+    for h in hist:
+        if not isinstance(h, dict) or _n(h.get("nome")) != "ULTIMA REMUNERACAO":
+            continue
+        valores = set()
+        for st in h.get("evolucao") or []:
+            try:
+                v = round(float((st or {}).get("valor_brl") or 0), 2)
+            except (TypeError, ValueError):
+                continue
+            if v > 0:
+                valores.add(v)
+        if len(valores) >= 2:
+            alvo = h
+            break
+    if alvo is None:
+        return
+    existentes = {_n(h.get("nome")) for h in hist if isinstance(h, dict) and h is not alvo}
+    novo = next(n for n in ("SALÁRIO BASE", "SALÁRIO CONTRATUAL", "SALÁRIO DO CONTRATO")
+                if _n(n) not in existentes)
+    alvo["nome"] = novo
+
+    def _trocar(no) -> None:
+        if isinstance(no, dict):
+            for k, v in no.items():
+                if k in ("historico_nome", "base_historico_nome") and _n(v) == "ULTIMA REMUNERACAO":
+                    no[k] = novo
+                elif k == "bases_compostas" and isinstance(v, list):
+                    for it in v:
+                        if isinstance(it, dict) and _n(it.get("verba")) == "ULTIMA REMUNERACAO":
+                            it["verba"] = novo
+                else:
+                    _trocar(v)
+        elif isinstance(no, list):
+            for it in no:
+                _trocar(it)
+
+    for chave in ("verbas_principais", "cartao_de_ponto", "cartoes_de_ponto", "fgts",
+                  "contribuicao_social", "seguro_desemprego"):
+        _trocar(data.get(chave))
+
+
 def _norm_historico_incidencias(
     data: dict[str, Any], sentenca_texto: str | None = None
 ) -> None:
@@ -4646,6 +4713,10 @@ def normalize_v2_json(
             )
             if _positivos:
                 _h["valor_brl"] = float(_positivos[0]["valor_brl"])
+
+    # Evolução salarial não cabe no default "ÚLTIMA REMUNERAÇÃO" (o PJE-Calc
+    # trava o valor mensal dele): vira histórico próprio antes da prévia.
+    _norm_ultima_remuneracao_com_evolucao(data)
 
     # #80-EI — incidências do histórico (CS só com ordem expressa; FGTS conforme
     # a sentença, sem dupla incidência).

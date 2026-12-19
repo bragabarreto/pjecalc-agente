@@ -2525,6 +2525,17 @@ class PlaywrightAutomatorV2:
             # reabertura via Recentes.
             if _norm(hist.nome) in defaults_norm:
                 self.log(f"  ⏭ Pulando '{hist.nome}' — default do PJE-Calc (edição pós-Recentes)")
+                # O PJE-Calc trava o valor mensal do default (historico-salarial
+                # .xhtml: `valor` disabled p/ ÚLTIMA REMUNERAÇÃO). O normalizer
+                # renomeia o histórico com evolução antes da prévia; se uma
+                # prévia antiga chegar aqui, a perda nunca é silenciosa.
+                _vals = {round(float(s.valor_brl or 0), 2)
+                         for s in (getattr(hist, "evolucao", None) or []) if (s.valor_brl or 0) > 0}
+                if len(_vals) >= 2:
+                    self.log(f"  🛑 '{hist.nome}' tem evolução salarial na prévia ({len(_vals)} valores), "
+                             f"mas o PJE-Calc não permite valor por mês nesse histórico: o cálculo "
+                             f"usará o valor único em todas as competências. Reabra a prévia para "
+                             f"renomear o histórico (ex.: SALÁRIO BASE).")
                 continue
 
             # Reset de estado: após save anterior o form fica aberto em modo edição

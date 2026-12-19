@@ -299,6 +299,28 @@ playwright_pjecalc.py (Automação)
 > com valores evoluindo (PISO 1.727,26 em 2024, 1.827,96 em 01/2025). Protegido
 > por `test_inv15` (reescrito) + `test_inv47`.
 
+## Regra obrigatória — Evolução salarial NUNCA no histórico "ÚLTIMA REMUNERAÇÃO" (19/12/2026) — NÃO REVERTER
+
+> **0001713-73 (19/12/2026):** a prévia trazia o histórico "ÚLTIMA REMUNERAÇÃO"
+> com evolução (R$ 1.518,00 em 2025, R$ 1.621,00 em 2026); o .PJC saiu com
+> R$ 1.621,00 em todos os meses, sem aviso. Não é falha do #80-L/#80-DJ: o
+> PJE-Calc trava esse histórico. `historico-salarial.xhtml`: o `valor` de cada
+> ocorrência tem `disabled` quando `registro.nome == 'ÚLTIMA REMUNERAÇÃO'`, o
+> painel de competências/valor não é renderizado para ele e a coluna dele na
+> Grade de Ocorrências também é desabilitada. O valor vem só da última
+> remuneração de Dados do Cálculo.
+>
+> **Camadas:** prompt (salário que mudou → histórico "SALÁRIO BASE" com
+> `evolucao`, nunca "ÚLTIMA REMUNERAÇÃO"); normalizer
+> `_norm_ultima_remuneracao_com_evolucao` (antes do #80-EI): histórico com esse
+> nome e evolução de valores diferentes é renomeado para "SALÁRIO BASE" (ou
+> "SALÁRIO CONTRATUAL" se o nome já existir) e as referências das verbas
+> (`historico_nome`, `base_historico_nome`, `bases_compostas`) acompanham — o
+> bot então o cria e aplica a evolução mês a mês (#80-L); bot: prévia antiga
+> que chegue com evolução no default loga 🛑 na Fase 3. Evolução de valor único
+> fica como está. ⚠️ Não validado em execução real. Testes:
+> `tests/test_ultima_remuneracao_evolucao.py`.
+
 ## Regra obrigatória — Incidências do histórico salarial na prévia (#80-EI) — NÃO REVERTER
 
 > **Regra do usuário (10/11/2026):** CS/INSS do histórico quase nunca — a JT só

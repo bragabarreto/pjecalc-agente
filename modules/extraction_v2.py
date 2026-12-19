@@ -327,6 +327,12 @@ estabelecido na página parâmetro da verba."*
 - Salário "por fora" → 2 entradas: "ÚLTIMA REMUNERAÇÃO" (registrado) + "SALÁRIO PAGO POR FORA"
 - Diferença salarial por piso normativo → 2 entradas: "PISO CATEGORIA" + "SALÁRIO REGISTRADO"
 - Evolução salarial (dissídio anual) → entradas segmentadas por competências
+- ⚠️ **Salário que MUDOU durante o período do cálculo** (reajuste, dissídio, promoção) → o histórico
+  com a `evolucao` se chama **"SALÁRIO BASE"**, NUNCA "ÚLTIMA REMUNERAÇÃO". No PJE-Calc o histórico
+  "ÚLTIMA REMUNERAÇÃO" tem valor ÚNICO (o da última remuneração dos Dados do Cálculo) e a tela não
+  deixa alterar o valor de cada mês: uma evolução lançada nele é ignorada e as verbas de anos
+  anteriores sairiam pelo último salário. Use "ÚLTIMA REMUNERAÇÃO" só quando o salário foi o mesmo
+  no período inteiro; as verbas que usam o histórico como base apontam para o nome escolhido.
 
 ⚠️ **INCIDÊNCIAS DO HISTÓRICO SALARIAL — INVARIANTE PERMANENTE — NÃO REVERTER (#80-EI)**:
 - O histórico **"ÚLTIMA REMUNERAÇÃO"** NUNCA recebe incidência: `{"fgts": false, "cs_inss": false}` sempre, sem exceção.
