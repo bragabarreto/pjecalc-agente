@@ -3227,6 +3227,27 @@ como `<internalRef>` — o parser substitui definições aninhadas por `ref:<nom
 > rodadas do mesmo caso. Teste:
 > `test_acerto_exige_condicao_presente_e_calculo_que_seguiu_a_regra`.
 >
+> **Cálculo aceito que fez diferente da regra abre alerta (19/12/2026).**
+> Pergunta do usuário: como o aprendizado evolui quando ele passa a preferir
+> uma forma posterior de calcular? Sem correção no PJE-Calc a regra antiga só
+> deixava de ganhar confiança e seguia orientando as extrações. Agora a
+> conferência devolve também `verificado` (a IA LEU o parâmetro na prévia) e
+> `pjc_conflito.abrir_aceito_diferente` abre pendência `tipo="aceito"`, par
+> `aceito:<id>`, para regra consolidada com condição presente, não seguida e
+> verificada: até 8 por cálculo (as de maior confiança), uma por regra, nunca
+> reaberta depois de decidida; caso novo sobre pendência aberta vira evidência
+> (`aceito_diferente`). Decisão do usuário: alterar = a regra é desativada
+> (não nasce regra nova — a forma nova é a que o app já faz); manter = fica;
+> particularidade = a condição da regra é delimitada. Card da home e
+> `pjecalc_aprendizado`/`pjecalc_confirmar_sem_correcao` mostram. Testes:
+> `tests/test_pjc_conflito.py::test_calculo_aceito_*`.
+>
+> **A execução grava a prévia que aplica** (`executar_v2_como_generator`): o
+> que o normalizer muda na execução (regra nova do sistema) é salvo na prévia,
+> com aviso no registro — antes valia só em memória e a tela e o aprendizado
+> liam a versão antiga (0001713-73: "ÚLTIMA REMUNERAÇÃO" e 1,33 na prévia,
+> "SALÁRIO BASE" e 1,33333333 no .PJC).
+>
 > Limpeza do teste com cálculo fictício (0000123-45): bônus das 44 regras
 > desfeito e 25 evidências retiradas das contradições (cópia em
 > `aprendizado_pjc/conflitos_backup_evid_ficticio`). Caso inventado não deve

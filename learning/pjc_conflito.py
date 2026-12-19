@@ -332,7 +332,7 @@ def _aplicar_refinamento(db, reg: dict, refin: dict) -> str:
                 ja_nova.ativa = False
                 feitos.append("regra aprendida desativada (a explicação não a sustenta)")
             ja_nova.atualizado_em = datetime.utcnow()
-        elif isinstance(nova, dict) and nova.get("acao"):
+        elif isinstance(nova, dict) and nova.get("acao") and reg.get("tipo") != "aceito":
             nc = reg["nova_correcao"]
             exemplo = {
                 "chave": f"{_norm(nc.get('verba'))}::{_norm(nc.get('campo'))}::"
@@ -425,6 +425,7 @@ def _generico(verba: str, campo: str) -> str:
 _MAX_EVIDENCIAS = 40
 _ROTULO_LADO = {"atual": "seguiu a regra atual", "novo": "repetiu a correção nova",
                 "outro": "usou um terceiro valor",
+                "aceito_diferente": "foi aceito sem correção tendo feito diferente da regra",
                 "sem_correcao": "saiu pela regra vigente e não foi corrigido"}
 
 
@@ -563,6 +564,78 @@ def _gravar_pendencia(registro: dict) -> dict:
     registro.setdefault("contexto", "")
     _salvar(registro)
     return registro
+
+
+# ── Cálculo ACEITO que fez diferente de uma regra aplicável (19/12/2026) ─────
+#
+# Regra do usuário: quando ele passa a preferir outra forma de calcular, a
+# regra antiga não pode seguir valendo calada. O cálculo aceito sem correção
+# (ou o PJC definitivo que não mexeu no ponto) que NÃO fez o que uma regra
+# aplicável manda abre o mesmo alerta das contradições: alterar (a regra sai),
+# manter, ou particularidade (a condição da regra é delimitada).
+
+_MAX_ACEITO_POR_CALCULO = 8
+
+
+def abrir_aceito_diferente(db, sessao_id: str, detalhe: list, contexto: str = "") -> dict:
+    """`detalhe` é o da conferência das condições (id, condicao_presente,
+    calculo_seguiu, verificado, motivo). Só abre para o que a IA VERIFICOU na
+    prévia. Uma pendência por regra, nunca reaberta depois de decidida; caso
+    novo sobre pendência aberta entra como evidência. Nunca levanta."""
+    out = {"abertas": 0, "evidencias": 0, "excedente": 0}
+    try:
+        from infrastructure.database import RegrasAprendidas
+        alvo = [d for d in detalhe or [] if isinstance(d, dict) and d.get("condicao_presente")
+                and not d.get("calculo_seguiu") and d.get("verificado")]
+        if not alvo:
+            return out
+        regras = {r.id: r for r in db.query(RegrasAprendidas)
+                  .filter(RegrasAprendidas.id.in_([d["id"] for d in alvo]),
+                          RegrasAprendidas.ativa == True).all()}  # noqa: E712
+        todos = listar_conflitos(None)
+        abertos = {str(r.get("par")): r for r in todos
+                   if r.get("par") and r.get("status") == "aguardando_explicacao"}
+        tratados = {str(r.get("par")) for r in todos if r.get("par")}
+        alvo.sort(key=lambda d: -(getattr(regras.get(d["id"]), "confianca", 0) or 0))
+        for d in alvo:
+            r = regras.get(d["id"])
+            if r is None or (r.confianca or 0) < LIMIAR_CONSOLIDADA:
+                continue
+            par, motivo = f"aceito:{r.id}", str(d.get("motivo") or "")[:300]
+            if par in abertos:
+                out["evidencias"] += int(_anexar(abertos[par], {
+                    "sessao_id": sessao_id, "lado": "aceito_diferente", "para": motivo[:200],
+                    "contexto": (contexto or "")[:700], "condicao": "",
+                    "origem": "aceito", "em": datetime.utcnow().isoformat() + "Z"}))
+                continue
+            if par in tratados:
+                continue                      # o usuário já decidiu este ponto
+            if out["abertas"] >= _MAX_ACEITO_POR_CALCULO:
+                out["excedente"] += 1
+                continue
+            e0 = _exemplo0(r)
+            _gravar_pendencia({
+                "tipo": "aceito", "par": par, "sessao_id": sessao_id,
+                "regra_existente": _lado(r),
+                "nova_correcao": {"verba": e0.get("verba"), "campo": e0.get("campo"),
+                                  "de": e0.get("para"), "para": motivo,
+                                  "condicao_sugerida": None, "acao_sugerida": None,
+                                  "justificativa_llm": None},
+                "contexto": (contexto or "")[:1500],
+                "explicacao_contradicao": ("Um cálculo aceito sem correção neste ponto fez "
+                                           "diferente do que esta regra aprendida manda."),
+                "pergunta_atual": ("O cálculo aceito fez diferente desta regra. A forma nova passa a "
+                                   "valer (a regra sai), a regra continua valendo, ou este caso tem "
+                                   "uma particularidade — qual?"),
+            })
+            tratados.add(par)
+            out["abertas"] += 1
+        if out["abertas"] or out["evidencias"]:
+            logger.info("Cálculo aceito × regra (%s): %d alerta(s), %d evidência(s), %d além do limite",
+                        sessao_id, out["abertas"], out["evidencias"], out["excedente"])
+    except Exception as e:  # noqa: BLE001
+        logger.warning("abrir_aceito_diferente(%s): %s", sessao_id, e)
+    return out
 
 
 def auditar_estoque(db) -> int:
@@ -770,7 +843,16 @@ def decidir_conflito(conflito_id: str, decisao: str, db) -> dict:
         if reg.get("regra_nova_id"):
             nova = db.query(RegrasAprendidas).filter_by(id=reg["regra_nova_id"]).first()
 
-        if decisao == "manter":
+        if tipo == "aceito":
+            # cálculo aceito que fez diferente da regra: não há regra nova a criar
+            if decisao == "manter":
+                feitos.append("regra mantida; o cálculo aceito fica como caso isolado")
+            elif atual is not None:
+                atual.ativa, atual.atualizado_em = False, agora
+                feitos.append("regra desativada: deixa de orientar as próximas extrações")
+            else:
+                feitos.append("a regra já não existia")
+        elif decisao == "manter":
             if nova is not None:
                 nova.ativa, nova.atualizado_em = False, agora
                 feitos.append("regra divergente desativada")

@@ -27,7 +27,8 @@
 <div class="card" style="border-left:4px solid #e67e22;">
   <h2>🤝 Aprendizado — contradição a decidir <span class="badge badge-amarelo">{{ conflitos_aprendizado|length }}</span></h2>
   <p style="color:#6c757d; margin-top:-6px;">
-    O que foi aprendido com as suas correções <strong>contradiz</strong> outra regra.
+    O que foi aprendido com as suas correções <strong>contradiz</strong> outra regra, ou um
+    cálculo que você aceitou fez diferente de uma regra aprendida.
     Para cada caso, escolha: <strong>manter</strong> a regra atual, <strong>alterar</strong>
     para a nova, ou explicar a <strong>particularidade</strong> que torna o caso
     específico — aí as duas passam a valer, cada uma na sua situação.
@@ -38,6 +39,7 @@
     <div style="font-size:0.85rem; color:#6c757d;">
       {% if tipo == 'sistema' %}Regra aprendida × regra do sistema
       {% elif tipo == 'regras' %}Duas regras aprendidas
+      {% elif tipo == 'aceito' %}Cálculo aceito × regra aprendida
       {% else %}Correção nova × regra aprendida{% endif %}
       {% if cf.nova_correcao.verba %} · {{ cf.nova_correcao.verba }}{% endif %}
       {% if cf.nova_correcao.campo %} · <code>{{ cf.nova_correcao.campo }}</code>{% endif %}
@@ -58,9 +60,9 @@
       </div>
       <div style="border:1px solid #e5e5e5; border-radius:6px; padding:8px 10px; background:#fff;">
         <div style="font-size:0.78rem; color:#6c757d; text-transform:uppercase;">
-          {% if tipo == 'correcao' %}Sua correção neste cálculo{% else %}Regra nova (aprendida){% if cf.regra_nova and cf.regra_nova.n_calculos %} · {{ cf.regra_nova.n_calculos }} cálculo(s){% endif %}{% endif %}
+          {% if tipo == 'correcao' %}Sua correção neste cálculo{% elif tipo == 'aceito' %}Como o cálculo aceito fez{% else %}Regra nova (aprendida){% if cf.regra_nova and cf.regra_nova.n_calculos %} · {{ cf.regra_nova.n_calculos }} cálculo(s){% endif %}{% endif %}
         </div>
-        <div><strong>{{ cf.nova_correcao.para }}</strong></div>
+        <div>{% if tipo == 'aceito' %}{{ cf.nova_correcao.para }}{% else %}<strong>{{ cf.nova_correcao.para }}</strong>{% endif %}</div>
         {% if cf.nova_correcao.acao_sugerida %}
         <div style="font-size:0.85rem;">{% if cf.nova_correcao.condicao_sugerida %}Quando {{ cf.nova_correcao.condicao_sugerida }}: {% endif %}{{ cf.nova_correcao.acao_sugerida }}</div>
         {% endif %}
@@ -72,7 +74,7 @@
       <button class="btn" style="padding:5px 14px; font-size:0.85rem;"
               onclick="decidirConflito('{{ cf.id }}', 'manter')">Manter a regra atual</button>
       <button class="btn" style="padding:5px 14px; font-size:0.85rem;"
-              onclick="decidirConflito('{{ cf.id }}', 'alterar')">Alterar para a nova</button>
+              onclick="decidirConflito('{{ cf.id }}', 'alterar')">{% if tipo == 'aceito' %}Vale a forma nova (retirar a regra){% else %}Alterar para a nova{% endif %}</button>
     </div>
     <p style="margin:8px 0 4px;"><em>🤖 {{ cf.pergunta_atual }}</em></p>
     <textarea id="exp-{{ cf.id }}" rows="2" style="width:100%; box-sizing:border-box;"

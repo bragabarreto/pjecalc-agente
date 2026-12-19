@@ -1562,6 +1562,17 @@ def _t_confirmar_sem_correcao(args: dict, base: str) -> str:
         linhas.append(f"{len(fora)} regra(s) ficaram de fora: {len(fora) - nseg} por não se aplicarem às "
                       f"condições deste caso e {nseg} porque o cálculo não fez o que elas prescrevem. Exemplos:\n"
                       + "\n".join(f"- {_curto(d.get('motivo'))}" for d in fora[:8]))
+    ad = out.get("aceito_diferente") or {}
+    if ad.get("abertas") or ad.get("evidencias"):
+        linhas.append(
+            f"ALERTA AO USUÁRIO: em {ad.get('abertas', 0)} ponto(s) o cálculo aceito fez diferente de uma "
+            "regra aprendida que se aplicava"
+            + (f" (e reforçou {ad['evidencias']} alerta(s) já aberto(s))" if ad.get("evidencias") else "")
+            + ". Mostre-os com pjecalc_aprendizado e pergunte, para cada um: a forma nova passa a valer "
+              "(a regra sai), a regra continua valendo, ou este caso tem uma particularidade? Registre a "
+              "resposta com pjecalc_decidir_contradicao."
+            + (f" Outros {ad['excedente']} ponto(s) ficaram para o próximo cálculo (limite por cálculo)."
+               if ad.get("excedente") else ""))
     if out.get("aviso") and cand:
         linhas.append("Aviso: " + out["aviso"] + ".")
     linhas.append("Se o usuário corrigir o cálculo depois, use pjecalc_enviar_calculo_corrigido. "
@@ -1575,7 +1586,8 @@ def _linha_conflito(c: dict) -> str:
     return (f"- id {c.get('id')} — {nv.get('verba') or e0.get('verba') or '?'} / "
             f"{nv.get('campo') or e0.get('campo') or '?'}\n"
             f"  vale hoje: {_curto(ex.get('acao') or e0.get('para'))}\n"
-            f"  novo: {_curto(nv.get('acao_sugerida') or nv.get('para'))}\n"
+            + (f"  o cálculo aceito fez: {_curto(nv.get('para'))}\n" if c.get("tipo") == "aceito" else
+               f"  novo: {_curto(nv.get('acao_sugerida') or nv.get('para'))}\n") +
             f"  pergunta: {c.get('pergunta_atual') or ''}"
             + _evid(c))
 

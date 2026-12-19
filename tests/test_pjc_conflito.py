@@ -193,3 +193,60 @@ def test_reincidencia_da_mesma_correcao_nao_e_conflito(db, _dirs):
     _preparar(_dirs, "s2", "180")
     out = analisar_diff("s2", db, orchestrator=_FakeOrchestrator(_resposta_llm("180")))
     assert out["conflitos_abertos"] == 0 and out["regras_reconfirmadas"] == 1
+
+# ── Cálculo ACEITO que fez diferente de uma regra aplicável (19/12/2026) ─────
+
+import learning.pjc_conflito as PC  # noqa: E402
+
+def _regra(db, conf=0.7, acao="usar divisor 30 no saldo de salário"):
+    from infrastructure.database import RegrasAprendidas
+    r = RegrasAprendidas(tipo_regra="pjc_definitivo", condicao="saldo com dias expressos", acao=acao,
+                         exemplos_json=json.dumps([{"verba": "SALDO DE SALÁRIO", "campo": "divisor",
+                                                    "para": "30", "sessao_id": "s0"}]),
+                         confianca=conf, ativa=True, aplicacoes=1)
+    db.add(r); db.commit()
+    return r
+
+
+def _det(rid, **k):
+    return {"id": rid, "condicao_presente": True, "calculo_seguiu": False, "verificado": True,
+            "motivo": "a prévia usa divisor=1 com proporcionalidade", **k}
+
+
+def test_calculo_aceito_que_fez_diferente_abre_alerta_e_o_usuario_decide(db, _dirs):
+    seguida, nao_verif, fraca, alvo, outra = (_regra(db), _regra(db), _regra(db, conf=0.4),
+                                              _regra(db), _regra(db))
+    det = [_det(seguida.id, calculo_seguiu=True), _det(nao_verif.id, verificado=False),
+           _det(fraca.id), _det(alvo.id), _det(outra.id), _det(999999)]
+    res = PC.abrir_aceito_diferente(db, "sessA", det, "contexto do caso")
+    assert res == {"abertas": 2, "evidencias": 0, "excedente": 0}
+    pend = {c["par"]: c for c in PC.listar_conflitos()}
+    assert set(pend) == {f"aceito:{alvo.id}", f"aceito:{outra.id}"}
+    c = pend[f"aceito:{alvo.id}"]
+    assert c["tipo"] == "aceito" and c["regra_existente"]["id"] == alvo.id
+    assert "divisor=1" in c["nova_correcao"]["para"] and c["nova_correcao"]["verba"] == "SALDO DE SALÁRIO"
+
+    # o mesmo cálculo não repete; outro cálculo vira evidência, não pendência nova
+    assert PC.abrir_aceito_diferente(db, "sessA", det)["abertas"] == 0
+    res2 = PC.abrir_aceito_diferente(db, "sessB", [_det(alvo.id)])
+    assert res2 == {"abertas": 0, "evidencias": 1, "excedente": 0}
+    assert "aceito sem correção tendo feito diferente" in PC.resumo_evidencias(PC.carregar_conflito(c["id"]))
+
+    # alterar: a regra sai e não nasce regra nova; decidido, nunca reabre
+    from infrastructure.database import RegrasAprendidas
+    n = db.query(RegrasAprendidas).count()
+    assert PC.decidir_conflito(c["id"], "alterar", db)["status"] == "resolvido"
+    db.refresh(alvo)
+    assert alvo.ativa is False and db.query(RegrasAprendidas).count() == n
+    assert PC.abrir_aceito_diferente(db, "sessC", [_det(alvo.id)]) == {"abertas": 0, "evidencias": 0, "excedente": 0}
+
+    # manter: a regra continua ativa
+    assert PC.decidir_conflito(pend[f"aceito:{outra.id}"]["id"], "manter", db)["status"] == "resolvido"
+    db.refresh(outra)
+    assert outra.ativa is True
+
+
+def test_alerta_de_calculo_aceito_tem_limite_por_calculo(db, _dirs):
+    rs = [_regra(db) for _ in range(PC._MAX_ACEITO_POR_CALCULO + 3)]
+    res = PC.abrir_aceito_diferente(db, "sessA", [_det(r.id) for r in rs])
+    assert res == {"abertas": PC._MAX_ACEITO_POR_CALCULO, "evidencias": 0, "excedente": 3}

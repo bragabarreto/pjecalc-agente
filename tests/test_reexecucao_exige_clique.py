@@ -120,3 +120,13 @@ def test_dw_pagina_nao_reconecta_nativamente_com_rerun(client):
     # fonte: o endpoint continua com a guarda
     src = (REPO_ROOT / "webapp.py").read_text(encoding="utf-8")
     assert "ja_houve_execucao_v2(sessao_id)" in src, "REGRESSÃO #80-DW: guarda removida do endpoint v2"
+
+
+def test_execucao_grava_a_previa_que_ela_aplica():
+    """0001713-73 (19/12/2026): regra nova do normalizer valia só em memória; a
+    prévia gravada (tela e aprendizado) ficava com o histórico e o multiplicador antigos."""
+    src = open("modules/webapp_v2.py", encoding="utf-8").read()
+    i = src.index("def executar_v2_como_generator")
+    corpo = src[i:i + 6000]
+    assert "_previa_gravada = json.dumps(data" in corpo
+    assert corpo.index("PreviaCalculoV2.model_validate(data)") < corpo.index("_save_previa(sessao_id, data)")

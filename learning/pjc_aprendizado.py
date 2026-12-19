@@ -414,6 +414,12 @@ def analisar_diff(sessao_id: str, db, orchestrator=None,
                                     "IA; valeu o critério da verba presente no cálculo")
                 return mapa
             out["acertos"] = ciclo_confianca_pjc(db, sessao_id, rel, filtro=filtro)
+            try:   # cálculo aceito que fez diferente de regra aplicável → alerta ao usuário
+                from learning.pjc_conflito import abrir_aceito_diferente
+                out["aceito_diferente"] = abrir_aceito_diferente(
+                    db, sessao_id, out.get("condicoes") or [], _contexto_da_previa(sessao_id))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("pjc_aprendizado(%s): alerta de cálculo aceito: %s", sessao_id, e)
             try:   # ponto NÃO corrigido neste definitivo = evidência a favor da regra vigente
                 from learning.pjc_conflito import evidencias_sem_correcao
                 part = rel.get("particularidades") or (sc or {}).get("particularidades")
@@ -678,6 +684,9 @@ _SYSTEM_CONDICOES = (
     "ou informado, base, divisor, multiplicador, quantidade, período, incidências, FGTS, "
     "honorários). Se o cálculo adotou outro modelo, ainda que correto, é false: o aceite não "
     "confirma uma regra que não foi seguida. Se não der para verificar pelo contexto, é false.\n"
+    "3. `verificado` — true quando você LEU na prévia o parâmetro que mostra o que o cálculo "
+    "fez naquele ponto (seguiu ou fez diferente); false quando a prévia não traz o dado e você "
+    "não pôde verificar.\n"
     "Identifique VOCÊ as particularidades do caso pela sentença fornecida (norma coletiva, tipo "
     "de empregado, jornada reconhecida, critério fixado pelo juiz); o que o usuário informar "
     "complementa a sua leitura. Havendo sentença definitiva (texto alterado), é ela o título "
@@ -688,6 +697,7 @@ _SYSTEM_CONDICOES = (
     "Como cada verba foi lançada está no contexto da prévia: leia ali, nunca suponha "
     "— no motivo, cite o parâmetro que você leu. Responda só JSON: "
     '{"regras": [{"id": <id>, "condicao_presente": true|false, "calculo_seguiu": true|false, '
+    '"verificado": true|false, '
     '"motivo": "<frase curta>"}]}'
 )
 
@@ -733,7 +743,7 @@ def regras_aplicaveis_ao_caso(sessao_id: str, rel: dict, candidatas: list,
             cond = bool(x.get("condicao_presente", x.get("aplicavel")))
             seguiu = bool(x.get("calculo_seguiu", x.get("aplicavel")))
             detalhe.append({"id": int(x["id"]), "condicao_presente": cond, "calculo_seguiu": seguiu,
-                            "aplicavel": cond and seguiu,
+                            "aplicavel": cond and seguiu, "verificado": bool(x.get("verificado")),
                             "motivo": str(x.get("motivo") or "")[:300]})
         return {d["id"]: d["aplicavel"] for d in detalhe}, detalhe
     except Exception as e:  # noqa: BLE001

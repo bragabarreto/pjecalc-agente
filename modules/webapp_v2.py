@@ -1141,6 +1141,7 @@ def executar_v2_como_generator(sessao_id: str):
     if not data:
         yield f"ERRO: sessão {sessao_id} não encontrada"
         return
+    _previa_gravada = json.dumps(data, ensure_ascii=False, sort_keys=True, default=str)
 
     # #80-X (REGINALDO 0001876-87, 30/06/2026): a re-execução validava o JSON
     # CRU, sem o normalize/limpeza que a confirmação aplica (linhas 518-519).
@@ -1171,6 +1172,16 @@ def executar_v2_como_generator(sessao_id: str):
             yield f"    → Como corrigir: {it.get('como_corrigir', '')}"
         yield "  ℹ Abra a prévia, corrija os itens acima e confirme novamente."
         return
+
+    # A prévia GRAVADA acompanha o que a execução aplica (19/12/2026, 0001713-73):
+    # regra nova do normalizer valia só em memória — a tela e a análise do
+    # aprendizado seguiam mostrando o histórico e o multiplicador antigos.
+    try:
+        if json.dumps(data, ensure_ascii=False, sort_keys=True, default=str) != _previa_gravada:
+            _save_previa(sessao_id, data)
+            yield "  ℹ Prévia gravada atualizada com as regras atuais do sistema (é o que esta execução aplica)."
+    except Exception as _e:  # noqa: BLE001
+        yield f"  ⚠ prévia gravada não atualizada (não-fatal): {_e}"
 
     if previa.meta.validacao.completude != "OK":
         from modules.erro_previa_humanizer import humanizar_incompleta
