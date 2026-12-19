@@ -5117,7 +5117,8 @@ def _texto_da_sentenca_definitiva(
 
 def registrar_pjc_definitivo(sessao_id: str, dados: bytes, nome_arquivo: str, db,
                              sentenca_alterada: bool = False, sentenca_txt: str = "",
-                             sentenca_origem: str = "não informada") -> dict:
+                             sentenca_origem: str = "não informada",
+                             particularidades: str = "") -> dict:
     """Núcleo do upload do PJC definitivo (site e conector): valida, compara com
     o PJC gerado e grava o relatório. A análise (FATIA 2) é disparada por quem
     chama. Levanta HTTPException com a recusa."""
@@ -5214,6 +5215,18 @@ def registrar_pjc_definitivo(sessao_id: str, dados: bytes, nome_arquivo: str, db
             "Sentença marcada como alterada mas o texto não pôde ser lido — "
             "o aprendizado usará o contexto da prévia original."
         )
+    # Particularidades do caso, nas palavras do usuário: nem tudo que se aprende
+    # vale para todos os casos. Entram na análise das correções (como registro)
+    # e na conferência das condições de cada regra antes do acerto.
+    particularidades = (particularidades or "").strip()[:4000]
+    if particularidades:
+        rel["particularidades"] = particularidades
+        try:
+            from learning import conector_aprendizado as _CA
+            _CA.registrar(sessao_id, [{"etapa": "arquivos", "campo": "particularidades do caso",
+                                       "motivo": particularidades}], origem="usuario")
+        except Exception as _e_p:
+            logger.warning("pjc-definitivo: falha ao registrar particularidades: %s", _e_p)
     try:
         # mesmo nome usado por executar_diff_e_persistir/carregar_relatorio
         (_APRENDIZADO_PJC_DIR / f"{sessao_id}_diff.json").write_text(
@@ -5245,6 +5258,7 @@ def registrar_pjc_definitivo(sessao_id: str, dados: bytes, nome_arquivo: str, db
         "resumo": rel["resumo"],
         "linhas": resumo_legivel(rel),
         "sentenca_definitiva": rel.get("sentenca_definitiva", {}),
+        "particularidades": bool(particularidades),
         "relatorio": f"/api/pjc-definitivo/{sessao_id}/relatorio",
     }
 
@@ -5257,6 +5271,7 @@ async def enviar_pjc_definitivo(
     sentenca_alterada: bool = Form(False),
     sentenca_texto: str = Form(""),
     sentenca_arquivo: Optional[UploadFile] = File(None),
+    particularidades: str = Form(""),
     db: Session = Depends(get_db),
 ):
     """Plano 3 (FATIA 1) — upload OPCIONAL do PJC DEFINITIVO (corrigido
@@ -5277,7 +5292,7 @@ async def enviar_pjc_definitivo(
             sessao_id, sentenca_texto, sentenca_arquivo, _bytes_sent,
         )
     res = registrar_pjc_definitivo(sessao_id, dados, pjc.filename or "", db,
-                                   sentenca_alterada, _sent_txt, _sent_origem)
+                                   sentenca_alterada, _sent_txt, _sent_origem, particularidades)
     # FATIA 2 — análise LLM em background
     from learning.pjc_aprendizado import analisar_diff_em_background
     background_tasks.add_task(analisar_diff_em_background, sessao_id)

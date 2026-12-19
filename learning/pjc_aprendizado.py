@@ -135,6 +135,13 @@ Diretrizes:
   (generalizavel=false nesses casos, ou omita se irrelevante).
 - A condição deve citar SINAIS OBSERVÁVEIS na sentença/contexto — nunca
   "sempre" sem qualificação, exceto para constantes legais.
+- PARTICULARIDADES DO CASO: leia a sentença fornecida e identifique VOCÊ o que
+  este caso tem de próprio e explica a correção (norma coletiva, tipo de
+  empregado, jornada reconhecida, critério fixado pelo juiz, modalidade da
+  rescisão). Nem toda correção serve para todos os casos: muitas valem só em
+  condições específicas — escreva essas condições em `condicao`. O que o
+  usuário informar como particularidade (nos registros) complementa a sua
+  leitura; não a substitui.
 - Uma regra por correção raiz; não desdobre a mesma causa em várias regras.
 - COMENTÁRIOS/OBSERVAÇÕES removidos ou esvaziados no PJC definitivo NÃO são
   correções: o calculista USA os comentários gerados como checklist de revisão
@@ -214,6 +221,24 @@ def _sentenca_definitiva_txt(sessao_id: str, rel: dict) -> str:
             "Este é o título executivo REAL — avalie o PJC definitivo contra ele.\n"
             "O cálculo automático foi gerado a partir da versão ANTERIOR do texto.\n\n"
             + txt[:_MAX_SENT_DEF])
+
+
+def _sentenca_original_txt(sessao_id: str) -> str:
+    """Bloco da sentença submetida ao cálculo (guardada junto da prévia). É dela
+    que a IA tira as PARTICULARIDADES do caso — norma coletiva, tipo de
+    empregado, jornada reconhecida, critério fixado pelo juiz — para delimitar
+    em que condições cada regra vale. Vazio em prévia vinda de JSON colado."""
+    try:
+        from modules.webapp_v2 import texto_sentenca_da_sessao
+        txt = (texto_sentenca_da_sessao(sessao_id) or "").strip()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("pjc_aprendizado: sentença original ilegível (%s): %s", sessao_id, e)
+        return ""
+    if not txt:
+        return ""
+    return ("\n\n## SENTENÇA SUBMETIDA AO CÁLCULO (texto original)\n"
+            "O cálculo automático foi gerado a partir deste texto. Identifique nele as "
+            "particularidades do caso.\n\n" + txt[:_MAX_SENT_DEF])
 
 
 def _registros_do_conector(sessao_id: str) -> str:
@@ -315,7 +340,7 @@ def analisar_diff(sessao_id: str, db, orchestrator=None,
             out["acertos"] = ciclo_confianca_pjc(db, sessao_id, rel, filtro=filtro)
             try:   # ponto NÃO corrigido neste definitivo = evidência a favor da regra vigente
                 from learning.pjc_conflito import evidencias_sem_correcao
-                part = (sc or {}).get("particularidades")
+                part = rel.get("particularidades") or (sc or {}).get("particularidades")
                 evidencias_sem_correcao(sessao_id, _entidades_do_caso(sessao_id),
                                         _campos_corrigidos(rel),
                                         (f"Particularidades (usuário): {part}\n" if part else "")
@@ -344,6 +369,7 @@ def analisar_diff(sessao_id: str, db, orchestrator=None,
         prompt = (
             "## Contexto do caso (prévia confirmada)\n"
             + contexto
+            + _sentenca_original_txt(sessao_id)
             + _sent_def
             + "\n\n## Correções manuais detectadas (PJC gerado → PJC definitivo)\n"
             + _diff_em_linhas(rel)
@@ -568,8 +594,10 @@ _SYSTEM_CONDICOES = (
     "usado sem correção, ou o PJC definitivo não mexeu nesses pontos). Para cada regra candidata, diga se a CONDIÇÃO dela está presente "
     "NESTE caso — só então o acerto do cálculo é evidência a favor da regra. Regra geral (sem "
     "condição específica) é aplicável. Regra cuja condição depende de uma particularidade que o "
-    "caso não tem (ou que não dá para saber pelo contexto) NÃO é aplicável. Considere as "
-    "particularidades ditas pelo usuário e, se houver, a sentença definitiva. Responda só JSON: "
+    "caso não tem (ou que não dá para saber pelo contexto) NÃO é aplicável. Identifique VOCÊ as "
+    "particularidades do caso pela sentença fornecida (norma coletiva, tipo de empregado, jornada "
+    "reconhecida, critério fixado pelo juiz); o que o usuário informar complementa a sua leitura. "
+    "Havendo sentença definitiva (texto alterado), é ela o título que vale. Responda só JSON: "
     '{"regras": [{"id": <id>, "aplicavel": true|false, "motivo": "<frase curta>"}]}'
 )
 
@@ -585,13 +613,13 @@ def regras_aplicaveis_ao_caso(sessao_id: str, rel: dict, candidatas: list,
             from infrastructure.config import get_settings
             orchestrator = LLMOrchestrator(settings=get_settings())
         from core.llm_orchestrator import TaskType
-        sc = rel.get("sem_correcao") or {}
+        part = rel.get("particularidades") or (rel.get("sem_correcao") or {}).get("particularidades")
         sent = _sentenca_definitiva_txt(sessao_id, rel)
         prompt = (
             "## Contexto do caso (prévia confirmada)\n" + _contexto_da_previa(sessao_id)
-            + ("\n\n## Particularidades do caso, nas palavras do usuário\n" + sc["particularidades"]
-               if sc.get("particularidades") else "")
-            + ("\n\n## Sentença DEFINITIVA (o texto mudou depois do cálculo)\n" + sent if sent else "")
+            + ("\n\n## Particularidades do caso, nas palavras do usuário\n" + part if part else "")
+            + _sentenca_original_txt(sessao_id)
+            + sent
             + "\n\n## Registros da conversa\n" + (_registros_do_conector(sessao_id) or "(nenhum)")
             + ("" if (rel.get("resumo") or {}).get("identicos", True) else
                "\n\n## O que o calculista corrigiu neste cálculo (outros pontos)\n"

@@ -38,6 +38,21 @@
                        padding:8px; border:1px solid #ccc; border-radius:5px; resize:vertical;"></textarea>
     </div>
 
+    <div style="margin-top:14px;">
+      <label for="pjcDefParticularidades" style="display:block; font-size:0.9rem; margin-bottom:4px;">
+        <b>Particularidades deste caso</b> <span style="color:#6c757d;">(opcional)</span>
+      </label>
+      <p style="margin:0 0 6px; color:#6c757d; font-size:0.83rem;">
+        O que este processo tem de próprio e explica as suas correções ou o acerto do cálculo.
+        Nem tudo que se aprende vale para todos os casos: o que você escrever aqui delimita
+        em que condições o aprendizado se aplica.
+      </p>
+      <textarea id="pjcDefParticularidades" rows="3" maxlength="4000"
+                placeholder="Ex.: empregado doméstico, sem cartão de ponto; norma coletiva fixa divisor 200"
+                style="width:100%; box-sizing:border-box; font-size:0.85rem; font-family:inherit; padding:8px;
+                       border:1px solid #ccc; border-radius:5px; resize:vertical;"></textarea>
+    </div>
+
     <div style="margin-top:18px; display:flex; gap:10px; justify-content:flex-end;">
       <button type="button" onclick="pjcDefFechar()" class="btn btn-secondary"
               style="padding:7px 16px; font-size:0.9rem;">Cancelar</button>
@@ -65,6 +80,7 @@ function enviarPjcDefinitivo(sessaoId) {
     document.getElementById('pjcDefSentBox').style.display = 'none';
     document.getElementById('pjcDefSentTexto').value = '';
     document.getElementById('pjcDefSentArquivo').value = '';
+    document.getElementById('pjcDefParticularidades').value = '';
     document.getElementById('pjcDefModal').style.display = 'flex';
   };
   inp.click();
@@ -102,6 +118,8 @@ async function pjcDefEnviar() {
     if (texto) fd.append('sentenca_texto', texto);
     if (sentFile) fd.append('sentenca_arquivo', sentFile);
   }
+  const part = document.getElementById('pjcDefParticularidades').value.trim();
+  if (part) fd.append('particularidades', part);
   try {
     const r = await fetch(`/api/pjc-definitivo/${_pjcDefSessao}`, { method: 'POST', body: fd });
     const j = await r.json();
@@ -119,6 +137,8 @@ async function pjcDefEnviar() {
       `${j.resumo.entidades_adicionadas_removidas} verba(s)/reflexo(s) incluído(s)/removido(s).\n\n` +
       (linhas || '✓ Nenhuma diferença — o PJC gerado já estava correto.') +
       infoSent +
+      (j.particularidades ? '\n\nParticularidades do caso registradas: o aprendizado as usa para ' +
+                            'delimitar em que condições cada regra vale.' : '') +
       '\n\nRelatório completo: ' + j.relatorio
     );
     pjcDefFechar();

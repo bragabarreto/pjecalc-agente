@@ -684,3 +684,23 @@ def test_pjc_definitivo_so_bonifica_regra_cuja_condicao_o_caso_tem(db, tmp_path,
         {"campo": "outroCampo", "de": "a", "para": "b"}]))
     out = analisar_diff("up2", db, orchestrator=_FakeOrchestrator("texto solto"))
     assert out["acertos"] == 2 and "não puderam ser conferidas" in out["aviso"]
+
+
+def test_sentenca_original_chega_as_duas_analises(db, tmp_path, monkeypatch):
+    """A IA identifica as particularidades do caso pela sentença: o texto
+    guardado junto da prévia vai à análise das correções e à conferência das
+    condições. Prévia sem texto guardado (JSON colado) segue só com o resumo."""
+    import learning.pjc_aprendizado as PA
+    import modules.webapp_v2 as W
+    textos = {"so1": "Reconheço a jornada 12x36 prevista na CCT 2024/2025."}
+    monkeypatch.setattr(W, "texto_sentenca_da_sessao", lambda s, texto=None: textos.get(s))
+    r = _nova_regra(db, "HORAS EXTRAS 50%", "x", aplicacoes=2)
+    monkeypatch.setattr(PA, "_entidades_do_caso", lambda sid: "HORAS EXTRAS 50%")
+    _preparar_relatorio(tmp_path, monkeypatch, _rel_diff("so1", campos=[
+        {"campo": "outroCampo", "de": "a", "para": "b"}]))
+    orq = _FakeOrchestrator({"regras": [{"id": r.id, "aplicavel": True}], "resumo": ""})
+    analisar_diff("so1", db, orchestrator=orq)
+    assert len(orq.prompts) == 2                      # condições + correções
+    assert all("jornada 12x36 prevista na CCT" in p for p in orq.prompts)
+    assert "PARTICULARIDADES DO CASO" in PA._SYSTEM_PROMPT
+    assert PA._sentenca_original_txt("sem-texto") == ""

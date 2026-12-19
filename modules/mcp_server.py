@@ -1496,12 +1496,9 @@ def _t_confirmar_sem_correcao(args: dict, base: str) -> str:
             raise ErroFerramenta("Este cálculo ainda não tem .PJC gerado pela automação: não há o que incluir.")
         try:
             webapp.registrar_pjc_definitivo(sid, arq.read_bytes(), arq.name, db, alterada, txt,
-                                            origem if alterada else "não informada")
+                                            origem if alterada else "não informada", part)
         except HTTPException as ex:
             raise ErroFerramenta("Não foi possível registrar: " + str(ex.detail))
-        if part:
-            CA.registrar(sid, [{"etapa": "arquivos", "campo": "particularidades do caso (cálculo usado sem correção)",
-                                "motivo": part}], origem="usuario")
         p = _APRENDIZADO_DIR / f"{sid}_diff.json"
         rel = json.loads(p.read_text(encoding="utf-8"))
         rel["sem_correcao"] = {"confirmado_em": datetime.utcnow().isoformat() + "Z", "origem": "conector",

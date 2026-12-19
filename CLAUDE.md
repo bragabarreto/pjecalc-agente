@@ -3152,6 +3152,24 @@ como `<internalRef>` — o parser substitui definições aninhadas por `ref:<nom
 > `aprendizado.condicoes` (id, aplicavel, motivo) e `aviso` se a IA falhou.
 > Testes: `test_pjc_definitivo_so_bonifica_regra_cuja_condicao_o_caso_tem`.
 >
+> **Particularidades no site:** o modal "PJC definitivo" tem o campo opcional
+> "Particularidades deste caso" (`particularidades`, até 4.000 caracteres).
+> `registrar_pjc_definitivo` grava `rel["particularidades"]` e um registro
+> (etapa `arquivos`) — assim o texto chega à análise das correções e à
+> conferência das condições. O conector passa pelo mesmo parâmetro. A reanálise
+> preserva `particularidades` e `sem_correcao` (`_CHAVES_PRESERVADAS`). Teste:
+> `tests/test_pjc_definitivo_sentenca.py::test_particularidades_do_caso_vao_ao_relatorio_e_aos_registros`.
+>
+> **Quem identifica as particularidades é a IA (regra do usuário, 19/12/2026);
+> o campo do usuário é complemento.** Para isso a sentença submetida ao cálculo
+> (`texto_sentenca_da_sessao`, `previa_v2/sentencas/<sessao>.txt`) entra nas
+> duas análises — a das correções e a das condições — por
+> `_sentenca_original_txt` (até 60 mil caracteres), ao lado da definitiva
+> quando o texto mudou. Antes a IA só via o resumo da prévia (datas, motivo da
+> rescisão, nomes das verbas). Prévia vinda de JSON colado não tem texto
+> guardado e segue só com o resumo. Teste:
+> `test_sentenca_original_chega_as_duas_analises`.
+>
 > A linha "LIMITAÇÃO À INICIAL" não é sinal de falha. Testes:
 > `tests/test_conector_aprendizado.py`.
 

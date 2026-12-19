@@ -140,3 +140,33 @@ def test_cf_alterada_sem_texto_avisa_e_nao_quebra(app_client):
     sd = r.json()["sentenca_definitiva"]
     assert sd["alterada"] is True and sd["chars"] == 0
     assert "aviso" in _rel(store, "sess-cf-4")["sentenca_definitiva"]
+
+
+def test_particularidades_do_caso_vao_ao_relatorio_e_aos_registros(app_client, monkeypatch, tmp_path):
+    client, cnj_limpo, store = app_client
+    from learning import conector_aprendizado as CA
+    import learning.pjc_aprendizado as PA
+    monkeypatch.setattr(CA, "_arquivo", lambda s: tmp_path / f"obs_{s}.json")
+    monkeypatch.setattr(PA, "_APRENDIZADO_DIR", store)
+    part = "Empregado doméstico, sem cartão de ponto."
+    arq = {"pjc": ("PROCESSO_%s_CALCULO_9.PJC" % cnj_limpo,
+                   _pjc_bytes(cnj_limpo, divisor="180"), "application/octet-stream")}
+    r = client.post("/api/pjc-definitivo/sess-part-1", files=arq, data={"particularidades": part})
+    assert r.status_code == 200 and r.json()["particularidades"] is True, r.text
+    assert _rel(store, "sess-part-1")["particularidades"] == part
+    assert any("Empregado doméstico" in l for l in CA.linhas("sess-part-1"))
+
+    class _R:
+        id, condicao, acao = 7, "jornada 12x36", "divisor 180"
+    visto = {}
+    monkeypatch.setattr(PA, "_chamar_llm", lambda o, tp, prompt, system=None: (
+        visto.update(prompt=prompt) or {"regras": [{"id": 7, "aplicavel": False, "motivo": "sem 12x36"}]},
+        None, None))
+    mapa, _ = PA.regras_aplicaveis_ao_caso("sess-part-1", _rel(store, "sess-part-1"), [_R()], object())
+    assert mapa == {7: False} and "Empregado doméstico" in visto["prompt"]
+
+    # a reanálise (re-diff) não perde as particularidades
+    from learning.pjc_diff import _CHAVES_PRESERVADAS
+    assert "particularidades" in _CHAVES_PRESERVADAS and "sem_correcao" in _CHAVES_PRESERVADAS
+    src = open("templates/_pjc_definitivo_js.html", encoding="utf-8").read()
+    assert "pjcDefParticularidades" in src and "fd.append('particularidades'" in src

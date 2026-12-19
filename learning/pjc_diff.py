@@ -624,7 +624,8 @@ def executar_diff_e_persistir(
 
 # Chaves do relatório que NÃO vêm do diff (metadados do upload/aprendizado)
 _CHAVES_PRESERVADAS = ("sessao_id", "pjc_gerado", "pjc_definitivo",
-                       "sentenca_definitiva", "aprendizado")
+                       "sentenca_definitiva", "aprendizado",
+                       "particularidades", "sem_correcao")
 
 
 def reprocessar_relatorio(sessao_id: str, store_dir,
