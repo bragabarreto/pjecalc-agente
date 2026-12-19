@@ -1579,8 +1579,10 @@ def _t_aprendizado(args: dict, base: str) -> str:
             ap = pd.get("aprendizado") or {}
             partes.append("- PJC definitivo: " + (
                 f"{ap.get('regras_novas', 0)} regra(s) nova(s), {ap.get('regras_reconfirmadas', 0)} "
-                f"reconfirmada(s), {ap.get('acertos', 0)} regra(s) confirmada(s) pelo acerto, "
-                f"{ap.get('conflitos_abertos', 0)} contradição(ões). {ap.get('resumo') or ''}"
+                f"reconfirmada(s), {ap.get('acertos', 0)} regra(s) confirmada(s) pelo acerto"
+                + (f" ({sum(1 for d in ap['condicoes'] if not d.get('aplicavel'))} fora das condições deste caso)"
+                   if ap.get("condicoes") else "")
+                + f", {ap.get('conflitos_abertos', 0)} contradição(ões). {ap.get('resumo') or ''}"
                 + (f" [falha: {ap['erro']}]" if ap.get("erro") else "")
                 if ap else "recebido; análise em andamento."))
         else:

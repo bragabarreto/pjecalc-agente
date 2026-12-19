@@ -3142,8 +3142,15 @@ como `<internalRef>` — o parser substitui definições aninhadas por `ref:<nom
 > critério da verba presente, com aviso. As particularidades entram também no
 > contexto das evidências `sem_correcao` das contradições. Sentença marcada
 > como alterada sem o texto novo é recusada. Repetir não conta duas vezes;
-> recusa se já houver cálculo corrigido (.PJC ou PDF) da sessão. O upload de
-> PJC definitivo pelo site não usa o filtro (comportamento anterior).
+> recusa se já houver cálculo corrigido (.PJC ou PDF) da sessão.
+>
+> **O filtro por condições vale para TODO PJC definitivo** (site e conector,
+> a pedido do usuário no mesmo dia): em `analisar_diff` o ciclo de confiança
+> sempre recebe o `filtro`; no diff não idêntico o prompt leva também o que o
+> calculista corrigiu nos outros pontos. Custa uma chamada à IA por PJC
+> definitivo, só quando há regra candidata. O relatório guarda
+> `aprendizado.condicoes` (id, aplicavel, motivo) e `aviso` se a IA falhou.
+> Testes: `test_pjc_definitivo_so_bonifica_regra_cuja_condicao_o_caso_tem`.
 >
 > A linha "LIMITAÇÃO À INICIAL" não é sinal de falha. Testes:
 > `tests/test_conector_aprendizado.py`.

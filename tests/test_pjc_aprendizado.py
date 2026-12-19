@@ -646,3 +646,41 @@ def test_aud_manter_contra_sistema_desativa_a_aprendida(db, monkeypatch, tmp_pat
     PC.decidir_conflito(PC.listar_conflitos()[0]["id"], "manter", db)
     db.refresh(r)
     assert not r.ativa
+
+
+def test_pjc_definitivo_so_bonifica_regra_cuja_condicao_o_caso_tem(db, tmp_path, monkeypatch):
+    """Upload pelo site (diff NÃO idêntico): ponto não corrigido só é acerto da
+    regra se a condição dela está presente no caso — nem toda regra vale para
+    todos os casos."""
+    import learning.pjc_aprendizado as PA
+    geral = _nova_regra(db, "HORAS EXTRAS 50%", "geral", aplicacoes=3)
+    especifica = _nova_regra(db, "HORAS EXTRAS 50%", "so em 12x36", aplicacoes=3)
+    monkeypatch.setattr(PA, "_entidades_do_caso", lambda sid: "HORAS EXTRAS 50%")
+    _preparar_relatorio(tmp_path, monkeypatch, _rel_diff("up1", campos=[
+        {"campo": "outroCampo", "de": "a", "para": "b"}]))
+
+    class _Orq:
+        prompts = []
+
+        def complete(self, task_type, prompt, **kw):
+            self.prompts.append(prompt)
+            if "## Regras candidatas" in prompt:
+                return {"regras": [{"id": geral.id, "aplicavel": True, "motivo": "geral"},
+                                   {"id": especifica.id, "aplicavel": False,
+                                    "motivo": "o caso não tem escala 12x36"}]}
+            return {"regras": [], "resumo": "nada"}
+    out = analisar_diff("up1", db, orchestrator=_Orq())
+    for r in (geral, especifica):
+        db.refresh(r)
+    assert out["acertos"] == 1 and out["candidatas"] == 2
+    assert geral.acertos == 1 and geral.confianca == pytest.approx(0.65)
+    assert not especifica.acertos and especifica.confianca == pytest.approx(0.6)
+    assert "outroCampo" in _Orq.prompts[0]          # o que foi corrigido vai como contexto
+    rel = json.loads((tmp_path / "up1_diff.json").read_text(encoding="utf-8"))
+    assert [d["aplicavel"] for d in rel["aprendizado"]["condicoes"]] == [True, False]
+
+    # IA sem resposta aproveitável → critério anterior (verba presente), com aviso
+    _preparar_relatorio(tmp_path, monkeypatch, _rel_diff("up2", campos=[
+        {"campo": "outroCampo", "de": "a", "para": "b"}]))
+    out = analisar_diff("up2", db, orchestrator=_FakeOrchestrator("texto solto"))
+    assert out["acertos"] == 2 and "não puderam ser conferidas" in out["aviso"]

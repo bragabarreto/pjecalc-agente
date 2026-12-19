@@ -301,16 +301,17 @@ def analisar_diff(sessao_id: str, db, orchestrator=None,
                         "já rodou (%d acerto(s)); pulando", sessao_id, out["acertos"])
         else:
             sc = rel.get("sem_correcao")
-            filtro = None
-            if sc:   # usado sem correção: o acerto só vale nas condições de cada regra
-                def filtro(cands):
-                    mapa, det = regras_aplicaveis_ao_caso(sessao_id, rel, cands, orchestrator)
-                    out["candidatas"] = len(cands)
-                    out["condicoes"] = det
-                    if not det:
-                        out["aviso"] = ("as condições das regras não puderam ser conferidas pela "
-                                        "IA; valeu o critério da verba presente no cálculo")
-                    return mapa
+
+            # o acerto só vale nas condições de cada regra — cálculo usado sem
+            # correção (conector) e PJC definitivo enviado pelo site ou conector
+            def filtro(cands):
+                mapa, det = regras_aplicaveis_ao_caso(sessao_id, rel, cands, orchestrator)
+                out["candidatas"] = len(cands)
+                out["condicoes"] = det
+                if not det:
+                    out["aviso"] = ("as condições das regras não puderam ser conferidas pela "
+                                    "IA; valeu o critério da verba presente no cálculo")
+                return mapa
             out["acertos"] = ciclo_confianca_pjc(db, sessao_id, rel, filtro=filtro)
             try:   # ponto NÃO corrigido neste definitivo = evidência a favor da regra vigente
                 from learning.pjc_conflito import evidencias_sem_correcao
@@ -562,8 +563,9 @@ def analisar_diff_em_background(sessao_id: str, reexecucao: bool = False) -> Non
 # ── FATIA 3 — ciclo de confiança ─────────────────────────────────────────────
 
 _SYSTEM_CONDICOES = (
-    "Você audita regras aprendidas de liquidação trabalhista (PJE-Calc). Um cálculo foi usado "
-    "pelo usuário SEM correção. Para cada regra candidata, diga se a CONDIÇÃO dela está presente "
+    "Você audita regras aprendidas de liquidação trabalhista (PJE-Calc). O usuário aceitou o "
+    "cálculo SEM corrigir os pontos de que tratam as regras candidatas (o cálculo inteiro foi "
+    "usado sem correção, ou o PJC definitivo não mexeu nesses pontos). Para cada regra candidata, diga se a CONDIÇÃO dela está presente "
     "NESTE caso — só então o acerto do cálculo é evidência a favor da regra. Regra geral (sem "
     "condição específica) é aplicável. Regra cuja condição depende de uma particularidade que o "
     "caso não tem (ou que não dá para saber pelo contexto) NÃO é aplicável. Considere as "
@@ -574,8 +576,8 @@ _SYSTEM_CONDICOES = (
 
 def regras_aplicaveis_ao_caso(sessao_id: str, rel: dict, candidatas: list,
                               orchestrator=None) -> tuple[dict, list]:
-    """Cálculo usado sem correção: separa as regras cuja condição está presente
-    neste caso. Retorna ({id: bool}, detalhe). Falha da IA → ({}, []) — vale o
+    """Ponto aceito sem correção (cálculo usado como veio, ou PJC definitivo
+    que não mexeu nele): separa as regras cuja condição está presente neste caso. Retorna ({id: bool}, detalhe). Falha da IA → ({}, []) — vale o
     critério determinístico (verba no caso), e quem chama registra o aviso."""
     try:
         if orchestrator is None:
@@ -591,6 +593,9 @@ def regras_aplicaveis_ao_caso(sessao_id: str, rel: dict, candidatas: list,
                if sc.get("particularidades") else "")
             + ("\n\n## Sentença DEFINITIVA (o texto mudou depois do cálculo)\n" + sent if sent else "")
             + "\n\n## Registros da conversa\n" + (_registros_do_conector(sessao_id) or "(nenhum)")
+            + ("" if (rel.get("resumo") or {}).get("identicos", True) else
+               "\n\n## O que o calculista corrigiu neste cálculo (outros pontos)\n"
+               + _diff_em_linhas(rel)[:6000])
             + "\n\n## Regras candidatas\n"
             + "\n".join(f"- id {r.id} | quando: {r.condicao} | faz: {r.acao}" for r in candidatas))
         result, erro, _ = _chamar_llm(orchestrator, TaskType.LEARNING_ANALYSIS, prompt,
