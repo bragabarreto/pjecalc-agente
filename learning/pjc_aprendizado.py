@@ -508,6 +508,11 @@ def _auditar_novas(db, novas_objs: list, orchestrator=None) -> int:
     ids = [r.id for r in novas_objs if getattr(r, "id", None)]
     if not ids:
         return 0
+    try:   # regra nova já nasce classificada (nível, família, periodicidade)
+        from learning.classificacao import classificar_pendentes
+        classificar_pendentes(db, orchestrator=orchestrator, ids=ids)
+    except Exception as e:
+        logger.warning("classificação das regras novas: %s", e)
     try:
         from learning.pjc_conflito import auditar_contra_sistema
         return auditar_contra_sistema(db, orchestrator=orchestrator, ids=ids)
@@ -854,8 +859,9 @@ def ciclo_confianca_pjc(db, sessao_id: str, rel: dict,
             verba, campo = exs[0].get("verba", ""), exs[0].get("campo", "")
             if tokens_caso is None or not (r.aplicacoes or 0):
                 continue  # sem evidência de que a regra agiu neste cálculo
-            if not relevancia_regra(verba, tokens_caso):
-                continue  # verba da regra ausente do caso — nada a concluir
+            from learning.classificacao import familias_do_texto, relevancia as _relev
+            if not _relev(r, verba, tokens_caso, familias_do_texto(entidades), relevancia_regra):
+                continue  # verba (ou família) da regra ausente do caso — nada a concluir
             if f"{_norm(verba)}::{_norm(campo)}" not in corrigidos:
                 candidatas.append(r)
         aplicavel = (filtro(candidatas) or {}) if (filtro and candidatas) else {}
@@ -917,15 +923,19 @@ def montar_bloco_pjc_definitivo(db, limiar_conf: float = LIMIAR_INJECAO,
     if not rows:
         return None
     if contexto:
+        from learning.classificacao import afinidade, familias_do_texto, relevancia as _relev
         tokens_caso = set(_tokens(contexto))
+        familias_caso = familias_do_texto(contexto)
         pontuadas = []
         for r in rows:
             verba, n_ev = _verba_da_regra(r)
-            rel = relevancia_regra(verba, tokens_caso)
+            # 3 = verba no caso; 2 = família de verba do caso; 1 = geral
+            rel = _relev(r, verba, tokens_caso, familias_caso, relevancia_regra)
             if rel:
-                pontuadas.append((rel, n_ev, r.confianca or 0, r.id or 0, r))
-        pontuadas.sort(key=lambda t: t[:4], reverse=True)
-        rows = [t[4] for t in pontuadas]
+                pontuadas.append((rel, afinidade(r.condicao, tokens_caso, _tokens), n_ev,
+                                  r.confianca or 0, r.id or 0, r))
+        from learning.classificacao import selecionar
+        rows = selecionar(pontuadas, familias_caso, top_n)
         if not rows:
             return None
     rows = rows[:top_n]

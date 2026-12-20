@@ -305,7 +305,9 @@ def test_dp_reemissao_recupera_resposta_valida(db, tmp_path, monkeypatch):
     out = analisar_diff("sdk2", db, orchestrator=orq)
     assert out["regras_novas"] == 1 and "erro" not in out
     # +1: auditoria da regra nova contra as regras do sistema
-    assert len([p for p in orq.prompts if "REGRAS DO SISTEMA" not in p]) == 2
+    # fora da conta: auditoria contra o sistema e classificação da regra nova
+    assert len([p for p in orq.prompts
+                if "REGRAS DO SISTEMA" not in p and not p.startswith("## Regras\n")]) == 2
 
 
 def test_dp_excecao_da_chamada_llm_fica_no_relatorio(db, tmp_path, monkeypatch):
@@ -765,3 +767,127 @@ def test_acerto_exige_condicao_presente_e_calculo_que_seguiu_a_regra():
     assert mapa == {1: True, 2: False, 3: False, 4: True}
     assert det[1]["condicao_presente"] and not det[1]["calculo_seguiu"]
     assert "calculo_seguiu" in PA._SYSTEM_CONDICOES and "AÇÃO" in PA._SYSTEM_CONDICOES
+
+
+# ── Classificação das regras (19/12/2026) ────────────────────────────────────
+
+def _regra_cls(db, verba, classe=None, conf=0.7, cond="c", acao="a"):
+    from infrastructure.database import RegrasAprendidas
+    ex = {"verba": verba, "campo": "x", "para": "1", "sessao_id": "s0"}
+    if classe:
+        ex["classe"] = classe
+    r = RegrasAprendidas(tipo_regra="pjc_definitivo", condicao=cond, acao=acao,
+                         exemplos_json=json.dumps([ex]), confianca=conf, ativa=True, aplicacoes=0)
+    db.add(r); db.commit()
+    return r
+
+
+def test_classificacao_leva_a_regra_da_familia_a_verba_de_outro_nome(db):
+    import learning.classificacao as CL
+    from learning.pjc_aprendizado import montar_bloco_pjc_definitivo as bloco
+    fam = {"nivel": "familia", "familia": "diferencas_salariais", "periodicidade": "mensal"}
+    _regra_cls(db, "DIFERENÇA SALARIAL - CCT 2023/2024", fam, acao="LICAO-FAMILIA")
+    _regra_cls(db, "DIFERENÇA SALARIAL - CCT 2023/2024", None, acao="LICAO-SEM-CLASSE")
+    _regra_cls(db, "KIT NATALINO", {"nivel": "verba", "familia": "beneficios_normativos",
+                                    "verba_canonica": "KIT NATALINO"}, acao="LICAO-KIT")
+    _regra_cls(db, "GLOBAL", {"nivel": "geral", "familia": "correcao_juros"}, acao="LICAO-GERAL")
+    _regra_cls(db, "HORAS EXTRAS 50%", {"nivel": "familia", "familia": "duracao_do_trabalho"},
+               acao="LICAO-HE")
+    caso = "Sentença defere diferenças salariais por equiparação com o paradigma e reflexos."
+    txt = bloco(db, contexto=caso, registrar_aplicacao=False)
+    # a lição da família chega a uma diferença salarial de OUTRO nome; a regra
+    # sem classe segue presa ao nome de origem; verba e família ausentes ficam fora
+    assert "LICAO-FAMILIA" in txt and "LICAO-GERAL" in txt
+    assert "LICAO-SEM-CLASSE" not in txt and "LICAO-KIT" not in txt and "LICAO-HE" not in txt
+    assert txt.index("LICAO-FAMILIA") < txt.index("LICAO-GERAL")     # família antes de geral
+    assert "duracao_do_trabalho" not in CL.familias_do_texto(caso)
+    assert {"fgts", "correcao_juros", "diferencas_salariais"} <= CL.familias_do_texto(caso)
+
+
+def test_classe_invalida_nao_e_gravada_e_regra_nova_e_classificada(db):
+    import learning.classificacao as CL
+    r = _regra_cls(db, "PLR SEMESTRAL")
+    assert CL.gravar_classe(r, {"nivel": "tudo", "familia": "x"}) is False
+    assert CL.classe_da_regra(r) is None
+
+    class _Orq:
+        def complete(self, task_type, prompt, **kw):
+            assert "PLR SEMESTRAL" in prompt and "NA DÚVIDA entre" in kw["system_override"]
+            return {"regras": [{"id": r.id, "nivel": "familia", "familia": "beneficios_normativos",
+                                "periodicidade": "semestral", "atributos": ["ocorrencias_mensais", "zzz"],
+                                "dinamica": "mensal com valor só em junho e dezembro",
+                                "assunto": "PLR semestral nas ocorrências"}]}
+    assert CL.classificar_pendentes(db, _Orq()) == 1
+    c = CL.classe_da_regra(r)
+    assert c["periodicidade"] == "semestral" and c["atributos"] == ["ocorrencias_mensais"]
+    assert CL.classificar_pendentes(db, _Orq()) == 0          # já classificada: não repete
+
+
+def test_selecao_tira_familia_ausente_nao_repete_o_ponto_e_distribui_as_vagas(db):
+    from learning.pjc_aprendizado import montar_bloco_pjc_definitivo as bloco
+    he = lambda ass: {"nivel": "familia", "familia": "duracao_do_trabalho", "assunto": ass}
+    for i in range(6):                                    # 6 regras de HE, 2 sobre o mesmo ponto
+        _regra_cls(db, "HORAS EXTRAS 50%", he("divisor" if i < 2 else f"ponto {i}"),
+                   conf=0.9, acao=f"HE-{i}")
+    _regra_cls(db, "FGTS", {"nivel": "geral", "familia": "fgts", "assunto": "multa"}, conf=0.6, acao="FGTS-1")
+    _regra_cls(db, "HONORÁRIOS", {"nivel": "geral", "familia": "honorarios_custas", "assunto": "aliq"},
+               conf=0.6, acao="HON-1")
+    # o nome casa com o texto ("férias"), mas a família da regra não está no caso
+    _regra_cls(db, "HORAS EXTRAS 50%", {"nivel": "verba", "familia": "pos_contratuais",
+                                        "verba_canonica": "HORAS EXTRAS 50%", "assunto": "z"},
+               conf=0.95, acao="FAMILIA-AUSENTE")
+    caso = "Condenação em horas extras 50% com reflexos; FGTS e honorários."
+    txt = bloco(db, contexto=caso, top_n=4, registrar_aplicacao=False)
+    assert "FAMILIA-AUSENTE" not in txt
+    assert "FGTS-1" in txt and "HON-1" in txt             # as vagas não ficam todas com a HE
+    assert sum(f"HE-{i}" in txt for i in range(6)) == 2
+    assert not ("HE-0" in txt and "HE-1" in txt)          # mesmo ponto conta uma vez
+
+
+def test_familia_so_conta_quando_a_verba_e_principal_nao_destino_de_reflexo():
+    import learning.classificacao as CL
+    t = ("a) horas extras excedentes da 8ª diária, com adicional de 50%, e reflexos em aviso-prévio, "
+         "13º salário, férias + 1/3 e FGTS + 40%;\nb) indenização por danos morais de R$ 5.000,00.")
+    pr, rf = CL.mencoes_do_texto(t)
+    assert "duracao_do_trabalho" in pr and "indenizacoes_valor_fixo" in pr
+    assert {"ferias", "decimo_terceiro", "rescisorias"} <= rf and not ({"ferias", "decimo_terceiro"} & pr)
+    f = CL.familias_do_texto(t)
+    assert "reflexos" in f and "ferias" not in f and "decimo_terceiro" not in f
+    # condenação principal em férias e 13º: aí a família está no caso
+    f2 = CL.familias_do_texto("Defiro férias proporcionais + 1/3 e 13º salário proporcional de 2026. "
+                              "Horas extras com reflexos em férias.")
+    assert {"ferias", "decimo_terceiro", "duracao_do_trabalho"} <= f2
+    # nome de reflexo ("X sobre Y") não torna X verba principal do caso
+    f3 = CL.familias_do_texto("FÉRIAS + 1/3 SOBRE HORAS EXTRAS 50%; HORAS EXTRAS 50%")
+    assert "ferias" not in f3 and "duracao_do_trabalho" in f3 and "reflexos" in f3
+
+
+def test_dentro_da_familia_vem_antes_a_regra_cuja_condicao_a_fundamentacao_menciona(db):
+    from learning.pjc_aprendizado import montar_bloco_pjc_definitivo as bloco
+    he = lambda ass: {"nivel": "familia", "familia": "duracao_do_trabalho", "assunto": ass}
+    _regra_cls(db, "HORAS EXTRAS 50%", he("a"), conf=0.95, acao="MAIS-FORTE",
+               cond="quando o empregado for comissionista puro remunerado por producao")
+    _regra_cls(db, "HORAS EXTRAS 50%", he("b"), conf=0.6, acao="DA-FUNDAMENTACAO",
+               cond="quando a jornada reconhecida for escala 12x36 com divisor 180")
+    caso = ("Fundamentação: reconhecida a escala 12x36, divisor 180, jornada das 19h às 7h.\n"
+            "DISPOSITIVO\ncondeno ao pagamento de horas extras 50% e reflexos em férias.")
+    txt = bloco(db, contexto=caso, top_n=1, registrar_aplicacao=False)
+    assert "DA-FUNDAMENTACAO" in txt and "MAIS-FORTE" not in txt
+    from modules.extraction_v2 import SYSTEM_PROMPT_V2_EXTERNAL as P
+    assert "a **FUNDAMENTAÇÃO** diz COMO apurar" in P
+
+
+def test_dispositivo_sem_titulo_e_achado_pela_formula_de_fecho():
+    import learning.classificacao as CL
+    fund = ("Das horas extras. Ante o exposto, defiro as horas extras. As férias foram gozadas e o 13º "
+            "salário foi pago, conforme recibos.\n")
+    for fecho in ("Isto posto, decide a 3ª Vara do Trabalho de Fortaleza condenar a reclamada a pagar",
+                  "ISSO POSTO, julgo procedentes em parte os pedidos para condenar a reclamada a pagar",
+                  "Decide o Juízo da 3ª Vara do Trabalho condenar a reclamada a pagar",
+                  "Ante o exposto, julgo PROCEDENTES EM PARTE os pedidos para condenar a pagar"):
+        t = fund + fecho + ": horas extras 50% e reflexos em férias + 1/3 e 13º salário."
+        d = CL.trecho_decisorio(t)
+        assert "condenar" in d and "foram gozadas" not in d, fecho
+        f = CL.familias_do_texto(t)
+        assert "duracao_do_trabalho" in f and "ferias" not in f and "decimo_terceiro" not in f, fecho
+    assert CL.trecho_decisorio("texto sem fecho algum") == "texto sem fecho algum"

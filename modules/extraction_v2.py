@@ -469,6 +469,10 @@ corresponda a tabela cadastrada — nesse caso, INFORMADO segmentado.
 Lance APENAS as verbas **efetivamente deferidas no DISPOSITIVO** (as alíneas
 "julgar procedente" / "procedente em parte" / "condenar a reclamada a pagar").
 O DISPOSITIVO é a fonte da verdade do que é devido — não a fundamentação isolada.
+A divisão de papéis (regra do usuário, 19/12/2026): o **DISPOSITIVO** diz QUAIS verbas
+compõem a condenação e os reflexos de cada uma; a **FUNDAMENTAÇÃO** diz COMO apurar cada
+verba deferida — base de cálculo, divisor, adicional, período, jornada reconhecida,
+critério de dedução. Leia a fundamentação para parametrizar; ela não acrescenta verba.
 
 **NUNCA lance uma verba que a sentença MENCIONA como potencialmente devida e em
 seguida NEGA, exclui ou declara inexistente.** Leia a fundamentação INTEIRA da

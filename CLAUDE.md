@@ -3256,6 +3256,45 @@ como `<internalRef>` — o parser substitui definições aninhadas por `ref:<nom
 > A linha "LIMITAÇÃO À INICIAL" não é sinal de falha. Testes:
 > `tests/test_conector_aprendizado.py`.
 
+## Classificação das regras aprendidas e escolha das que vão à IA (19/12/2026) — NÃO REVERTER
+
+> **Medido em produção:** 494 regras ativas presas a 246 nomes de verba. O
+> casamento pelo nome contra o texto inteiro considerava 188–389 delas
+> "relevantes" por cálculo e só 25 entravam, por evidência e confiança: até 5
+> repetiam o mesmo ponto, até 11 eram de família ausente do caso, cobriam 7 das
+> 15 famílias presentes e 293 regras nunca tinham sido levadas à IA.
+>
+> `learning/classificacao.py`. Cada regra ganha uma **classe** em
+> `exemplos_json[0]["classe"]` (sem mudança de schema): `nivel` (geral |
+> familia | verba), `familia` (18, em `FAMILIAS`), `verba_canonica`,
+> `periodicidade` REAL da parcela (não o campo do PJE-Calc — semanal,
+> trimestral, semestral, mês específico…), `atributos`, `assunto`. Regra nova
+> nasce classificada (`classificar_pendentes`, em `_auditar_novas`; na dúvida
+> entre família e verba, verba). Regra sem classe segue pelo nome.
+>
+> **Regras do usuário (19/12/2026):**
+> - *"não basta a menção à verba, tem que entender se ela é principal ou
+>   reflexa"* — `mencoes_do_texto`: o que vem depois de "reflexos em…/
+>   repercussão em…/integração em…" e "<verba> sobre <outra>" é DESTINO de
+>   reflexo e não torna a família presente; cláusula de improcedência não conta.
+> - *"o dispositivo diz QUAIS verbas compõem a condenação e seus reflexos; a
+>   fundamentação diz os PARÂMETROS de apuração"* — as famílias do caso vêm do
+>   trecho decisório (`trecho_decisorio`); dentro da família, `afinidade` põe
+>   primeiro a regra cuja condição o caso menciona. O prompt da extração traz a
+>   mesma divisão de papéis.
+> - o dispositivo é achado pelo título "DISPOSITIVO" ou, sem ele, pela ÚLTIMA
+>   fórmula de fecho ("isto posto", "ante o exposto", "decide a … Vara") — nas
+>   12 sentenças guardadas: 8 pelo título, 4 pela fórmula, 0 não achado.
+>
+> `selecionar` (em `montar_bloco_pjc_definitivo`): sai a regra de família
+> ausente; regras do mesmo ponto (família + assunto) contam uma vez; as vagas
+> são distribuídas em rodízio entre as famílias. Efeito medido: famílias
+> presentes por caso 15 → 12; regras distintas usadas nos 12 casos 63 → 120;
+> 18 das 25 passam a ser outras. ⚠️ Não medido se as prévias saem melhores; a
+> classe do estoque veio da IA sem revisão humana (planilha em
+> `docs/aprendizado/`). Testes: `tests/test_pjc_aprendizado.py` (classificação,
+> seleção, principal × reflexo, fórmula de fecho, afinidade).
+
 ## Banco de dados — novos modelos (infrastructure/database.py)
 
 Além dos 5 modelos existentes, **4 novos** para o Learning Engine:
