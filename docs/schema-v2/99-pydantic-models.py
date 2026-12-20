@@ -15,7 +15,7 @@ from __future__ import annotations
 import re as _re
 from datetime import datetime
 from enum import Enum
-from typing import Literal, Optional, Union
+from typing import ClassVar, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -1332,6 +1332,13 @@ class Honorario(BaseModel):
     apurar_irrf: bool = False
     valor_informado_brl: Optional[float] = None
     comentarios: Optional[str] = None
+    # Sentença que exclui multas/indenizações (página Multas e Indenizações)
+    # da base dos honorários. O PJE-Calc não tem essa opção: a base "Bruto"
+    # soma as multas devidas ao reclamante. Com true, depois da liquidação a
+    # alíquota é reduzida para aliquota_sentenca_pct × (bruto − multas) ÷ bruto
+    # e a reexecução a lança (modules/honorarios_sem_multa.py).
+    excluir_multas_da_base: bool = False
+    aliquota_sentenca_pct: Optional[float] = None  # alíquota da sentença, antes do ajuste
 
     @model_validator(mode="after")
     def _autofill_id(self) -> "Honorario":
@@ -1460,19 +1467,72 @@ class MultaIndenizacao(BaseModel):
     ] = "RECLAMANTE_RECLAMADO"
     terceiro_nome: Optional[str] = None
     tipo_valor: Literal["CALCULADO", "INFORMADO"] = "INFORMADO"
-    # CALCULADO
+    # CALCULADO — values reais de BaseParaApuracaoDeMultaEnum (JAR 2.14.0).
+    # PRINCIPAL = valor da condenação (verbas corrigidas + juros + FGTS…);
+    # VALOR_CAUSA = "Valor Corrigido da Causa" (valor da causa × índice
+    # trabalhista do ajuizamento à liquidação; multa do art. 793-C da CLT).
     aliquota_pct: Optional[float] = None
-    tipo_base: Optional[Literal["PRINCIPAL", "PRINCIPAL_MENOS_CS", "PRINCIPAL_MENOS_CS_MENOS_PP"]] = None
+    tipo_base: Optional[Literal[
+        "PRINCIPAL",
+        "PRINCIPAL_MENOS_CONTRIBUICAO_SOCIAL",
+        "PRINCIPAL_MENOS_CONTRIBUICAO_SOCIAL_MENOS_PREVIDENCIA_PRIVADA",
+        "VALOR_CAUSA",
+    ]] = None
     # INFORMADO
     valor_brl: Optional[float] = None
     data_vencimento: Optional[str] = None  # DD/MM/YYYY
-    # Comuns
-    correcao_monetaria: Literal["INDICE_TRABALHISTA", "OUTRO_INDICE"] = "INDICE_TRABALHISTA"
+    # Só existem no form da multa INFORMADA (correção e juros da multa
+    # calculada seguem a base). Values reais de OpcaoDeIndiceDeCorrecaoEnum.
+    correcao_monetaria: Literal["UTILIZAR_INDICE_TRABALHISTA", "UTILIZAR_OUTRO_INDICE"] = "UTILIZAR_INDICE_TRABALHISTA"
     outro_indice_correcao: Optional[str] = None
     aplicar_juros: bool = True
     data_juros_a_partir_de: Optional[str] = None  # DD/MM/YYYY
-    tipo_cobranca_reclamante: Optional[Literal["COBRAR", "DESCONTAR"]] = None
-    identificacao: Optional[str] = None  # ID do documento judicial
+    # Só com credor_devedor=TERCEIRO_RECLAMANTE (TipoCobrancaReclamanteEnum)
+    tipo_cobranca_reclamante: Optional[Literal["COBRAR", "DESCONTAR_CREDITO"]] = None
+    # Não é campo do PJE-Calc 2.14.0 (a página não tem "Identificação"):
+    # aceito por compatibilidade, não é lançado.
+    identificacao: Optional[str] = None
+
+    _ALIAS_BASE: ClassVar[dict] = {
+        "PRINCIPAL_MENOS_CS": "PRINCIPAL_MENOS_CONTRIBUICAO_SOCIAL",
+        "PRINCIPAL_MENOS_CS_MENOS_PP": "PRINCIPAL_MENOS_CONTRIBUICAO_SOCIAL_MENOS_PREVIDENCIA_PRIVADA",
+        "VALOR_DA_CAUSA": "VALOR_CAUSA",
+        "VALOR_CORRIGIDO_DA_CAUSA": "VALOR_CAUSA",
+    }
+    _ALIAS_CAMPOS: ClassVar[dict] = {
+        # nomes que a tela da prévia gravava até 20/12/2026
+        "vencimento": "data_vencimento", "indice_correcao": "correcao_monetaria",
+        "juros": "aplicar_juros", "base": "tipo_base",
+    }
+
+    @model_validator(mode="before")
+    @classmethod
+    def _aliases(cls, v):
+        if not isinstance(v, dict):
+            return v
+        v = dict(v)
+        for antigo, novo in cls._ALIAS_CAMPOS.items():
+            if antigo in v:
+                val = v.pop(antigo)
+                if v.get(novo) in (None, ""):
+                    v[novo] = val
+        tb = v.get("tipo_base")
+        if isinstance(tb, str):
+            v["tipo_base"] = cls._ALIAS_BASE.get(tb.strip().upper(), tb.strip().upper()) or None
+        cm = v.get("correcao_monetaria")
+        if isinstance(cm, str):
+            cm = cm.strip().upper()
+            v["correcao_monetaria"] = {"INDICE_TRABALHISTA": "UTILIZAR_INDICE_TRABALHISTA",
+                                       "OUTRO_INDICE": "UTILIZAR_OUTRO_INDICE", "": "UTILIZAR_INDICE_TRABALHISTA",
+                                       "TRABALHISTA": "UTILIZAR_INDICE_TRABALHISTA"}.get(cm, cm)
+        tc = v.get("tipo_cobranca_reclamante")
+        if isinstance(tc, str):
+            tc = tc.strip().upper()
+            v["tipo_cobranca_reclamante"] = {"DESCONTAR": "DESCONTAR_CREDITO", "": None}.get(tc, tc)
+        for k in ("data_vencimento", "data_juros_a_partir_de", "outro_indice_correcao", "terceiro_nome"):
+            if v.get(k) == "":
+                v[k] = None
+        return v
 
     @model_validator(mode="after")
     def _check_value_consistency(self) -> "MultaIndenizacao":
@@ -1486,6 +1546,13 @@ class MultaIndenizacao(BaseModel):
                 raise ValueError(
                     "MultaIndenizacao INFORMADO requer valor_brl > 0"
                 )
+            if not self.data_vencimento:
+                # "Vencimento *" é obrigatório no form: sem ele o PJE-Calc recusa o save
+                raise ValueError(
+                    f"Multa '{self.descricao}' com valor INFORMADO requer data_vencimento (DD/MM/AAAA)"
+                )
+        if self.credor_devedor.startswith("TERCEIRO") and not (self.terceiro_nome or "").strip():
+            raise ValueError(f"Multa '{self.descricao}' devida a terceiro requer terceiro_nome")
         return self
 
 

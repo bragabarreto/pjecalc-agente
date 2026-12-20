@@ -15106,51 +15106,233 @@ class PlaywrightAutomatorV2:
             self.log(f"  ⚠ Falha Pensão Alimentícia: {e}")
         self.log("Fase 10d concluída")
 
-    def fase_multas_indenizacoes(self) -> None:
-        """Multas e Indenizações — espelha multas-indenizacoes.xhtml.
+    # ── Multas e Indenizações (20/12/2026, 0001097-98) — NÃO REVERTER ───────
+    # A fase antiga clicava "Novo" e procurava os campos na hora:
+    # `_aguardar_ajax` (networkidle) volta de imediato após um clique A4J
+    # (#80-DX), o formulário ainda não existia, todos os campos eram pulados
+    # com ⚠ e o "Botão não encontrado: salvar" encerrava a fase como
+    # "concluída" — PJC com <multas><Set></Set> em duas execuções.
+    # DOM (multas-indenizacoes.xhtml, 2.14.0): botões incluir/salvar/cancelar;
+    # descricao (60); select credorDevedor (A4J → panelTerceiro,
+    # pnlParametrosReclamante); radio `valor` (INFORMADO|CALCULADO, A4J →
+    # grupoCalculado/grupoInformado); CALCULADO: select tipoBaseMulta +
+    # aliquota; INFORMADO: rich:calendar dataVencimento (input
+    # dataVencimentoInputDate), valor2, radio correcaoMonetaria, select
+    # outroIndiceCorrecao, checkbox aplicarJuros (A4J) e dataJurosAPartirDe.
+    # Cada multa: formulário CONFIRMADO pelo campo `descricao`, campos
+    # relidos, save verificado (mensagem + linha na listagem), retry ×3;
+    # falha → Cancelar + 🛑 + pendência `multas_nao_lancadas` no gate.
 
-        Apenas executa quando há ≥ 1 multa no JSON. SKIP por list vazia.
-        """
+    def _registrar_pendencia_multa(self, descricao: str, motivo: str) -> None:
+        if not hasattr(self, "_pendencias_multas"):
+            self._pendencias_multas = []
+        self._pendencias_multas.append({"multa": descricao, "motivo": motivo})
+
+    def _multas_na_listagem(self) -> list[str]:
+        """Descrições (sem acento, maiúsculas) das linhas da listagem de multas."""
+        try:
+            return self._page.evaluate(
+                """() => [...document.querySelectorAll("[id$=':listagem'] tbody tr, table[id$='listagem'] tbody tr")]
+                    .map(tr => [...tr.querySelectorAll('td')].map(td => (td.textContent||'').trim()))
+                    .filter(c => c.length >= 2).map(c => c[1])"""
+            ) or []
+        except Exception:
+            return []
+
+    def _abrir_listagem_multas(self) -> bool:
+        """Página de multas em modo listagem (botão Novo visível)."""
+        self._aguardar_servidor_ocioso("pré-Multas e Indenizações")
+        for _t in range(2):
+            try:
+                if not self._navegar_menu_via_click("li_calculo_multas_e_indenizacoes"):
+                    self._navegar_menu("li_calculo_multas_e_indenizacoes")
+                self._aguardar_ajax(6000)
+                self._page.wait_for_selector("input[id$=':incluir']", state="visible", timeout=10000)
+                if "multas-indenizacoes" in (self._page.url or ""):
+                    return True
+            except Exception as e:
+                self.log(f"  ⚠ Multas: listagem não abriu (tentativa {_t + 1}/2): {str(e)[:120]}")
+        return False
+
+    def _multa_radio(self, nome: str, valor: str) -> bool:
+        """Radio do form de multas por name+value (enum), clique nativo e releitura."""
+        sel = f"input[type='radio'][name$=':{nome}'][value='{valor}']"
+        try:
+            self._page.wait_for_selector(sel, state="attached", timeout=8000)
+        except Exception:
+            self.log(f"  ⚠ Multas: radio {nome}={valor} não existe")
+            return False
+        for _t in range(3):
+            try:
+                loc = self._page.locator(sel).first
+                if not loc.is_checked():
+                    loc.check(timeout=5000)
+                    self._aguardar_ajax(3000)
+                    self._page.wait_for_timeout(600)
+                if self._page.locator(sel).first.is_checked():
+                    self.log(f"  ✓ radio {nome} = {valor}")
+                    return True
+            except Exception as e:
+                self.log(f"  ⚠ Multas: radio {nome}={valor} tentativa {_t + 1}/3: {str(e)[:100]}")
+                self._page.wait_for_timeout(500)
+        return False
+
+    def _valor_campo(self, sufixo: str) -> str:
+        try:
+            return self._page.evaluate(
+                """(s) => { const e = document.querySelector("[id$='" + s + "']"); return e ? (e.value || '') : ''; }""",
+                sufixo) or ""
+        except Exception:
+            return ""
+
+    def _lancar_multa(self, m) -> list[str]:
+        """Preenche e salva UMA multa com o form já aberto. Devolve as falhas
+        (lista vazia = salva e confirmada na listagem)."""
+        falhas: list[str] = []
+        pg = self._page
+        desc = " ".join(str(m.descricao or "").split())[:60]
+        self._preencher("descricao", desc, obrigatorio=True)
+        try:
+            pg.locator("select[id$=':credorDevedor']").first.select_option(value=m.credor_devedor)
+            self._aguardar_ajax(3000)
+            pg.wait_for_timeout(500)
+            if self._valor_campo(":credorDevedor") != m.credor_devedor:
+                falhas.append(f"credor/devedor não fixou ({m.credor_devedor})")
+            else:
+                self.log(f"  ✓ select credorDevedor = {m.credor_devedor}")
+        except Exception as e:
+            falhas.append(f"credor/devedor: {str(e)[:80]}")
+        if m.credor_devedor.startswith("TERCEIRO"):
+            try:
+                pg.wait_for_selector("input[id$=':terceiro']", state="visible", timeout=8000)
+                self._preencher("terceiro", (m.terceiro_nome or "")[:100], obrigatorio=True)
+            except Exception as e:
+                falhas.append(f"terceiro: {str(e)[:80]}")
+            if m.credor_devedor == "TERCEIRO_RECLAMANTE" and m.tipo_cobranca_reclamante:
+                if not self._multa_radio("tipoCobrancaReclamante", m.tipo_cobranca_reclamante):
+                    falhas.append("tipo de cobrança do reclamante não fixou")
+        if not self._multa_radio("valor", m.tipo_valor):
+            falhas.append(f"radio Valor={m.tipo_valor} não fixou")
+            return falhas
+        if m.tipo_valor == "CALCULADO":
+            try:
+                pg.wait_for_selector("select[id$=':tipoBaseMulta']", state="visible", timeout=8000)
+                pg.locator("select[id$=':tipoBaseMulta']").first.select_option(value=m.tipo_base)
+                if self._valor_campo(":tipoBaseMulta") != m.tipo_base:
+                    falhas.append(f"base não fixou ({m.tipo_base})")
+                else:
+                    self.log(f"  ✓ select tipoBaseMulta = {m.tipo_base}")
+                self._preencher("aliquota", _fmt_br(m.aliquota_pct or 0), obrigatorio=True)
+            except Exception as e:
+                falhas.append(f"base/alíquota: {str(e)[:80]}")
+        else:
+            try:
+                pg.wait_for_selector("input[id$=':valor2']", state="visible", timeout=8000)
+                self._preencher("dataVencimentoInputDate", m.data_vencimento, obrigatorio=True)
+                self._preencher("valor2", _fmt_br(m.valor_brl or 0), obrigatorio=True)
+                if self._valor_campo(":dataVencimentoInputDate") != m.data_vencimento:
+                    falhas.append(f"vencimento não fixou (tela: {self._valor_campo(':dataVencimentoInputDate')!r})")
+            except Exception as e:
+                falhas.append(f"vencimento/valor: {str(e)[:80]}")
+            if not self._multa_radio("correcaoMonetaria", m.correcao_monetaria):
+                falhas.append("correção monetária não fixou")
+            elif m.correcao_monetaria == "UTILIZAR_OUTRO_INDICE":
+                try:
+                    pg.wait_for_function(
+                        """() => { const e = document.querySelector("select[id$=':outroIndiceCorrecao']"); return e && !e.disabled; }""",
+                        timeout=8000)
+                    self._selecionar("outroIndiceCorrecao", m.outro_indice_correcao or "", obrigatorio=True)
+                except Exception as e:
+                    falhas.append(f"outro índice: {str(e)[:80]}")
+            # Aplicar Juros nos dois sentidos, relido após o A4J do checkbox
+            sel_j = "input[type='checkbox'][id$=':aplicarJuros']"
+            try:
+                quer = bool(m.aplicar_juros)
+                for _t in range(3):
+                    if pg.locator(sel_j).first.is_checked() == quer:
+                        break
+                    pg.locator(sel_j).first.click(timeout=5000)
+                    self._aguardar_ajax(3000)
+                    pg.wait_for_timeout(600)
+                if pg.locator(sel_j).first.is_checked() != quer:
+                    falhas.append(f"Aplicar Juros não ficou {quer}")
+                else:
+                    self.log(f"  ✓ checkbox aplicarJuros = {quer}")
+                    if quer and m.data_juros_a_partir_de:
+                        pg.wait_for_selector("input[id$=':dataJurosAPartirDeInputDate']", state="visible", timeout=8000)
+                        self._preencher("dataJurosAPartirDeInputDate", m.data_juros_a_partir_de, obrigatorio=False)
+            except Exception as e:
+                falhas.append(f"Aplicar Juros: {str(e)[:80]}")
+        if falhas:
+            return falhas
+        pg.locator("input[id$=':salvar']").first.click(timeout=8000)
+        self.log("  ✓ click salvar")
+        self._aguardar_ajax(8000)
+        ok_msg = self._aguardar_operacao_sucesso(timeout_ms=15000, bloqueante=False)
+        alvo = self._norm_ascii(desc)
+        na_lista = False
+        for _ in range(10):
+            if any(self._norm_ascii(x) == alvo for x in self._multas_na_listagem()):
+                na_lista = True
+                break
+            pg.wait_for_timeout(500)
+        if not (ok_msg and na_lista):
+            try:
+                msgs = pg.evaluate(
+                    """() => [...document.querySelectorAll('.rich-messages-label, .rich-message-label, [class*=rich-message]')]
+                        .map(e => (e.textContent||'').trim()).filter(Boolean).slice(0, 6)""")
+            except Exception:
+                msgs = []
+            falhas.append(f"save não confirmado (mensagem de sucesso={ok_msg}, linha na listagem={na_lista}; "
+                          f"mensagens: {msgs})")
+        return falhas
+
+    def fase_multas_indenizacoes(self) -> None:
+        """Multas e Indenizações — espelha multas-indenizacoes.xhtml."""
         self.log("Fase 11b — Multas e Indenizações")
         if not self.previa.multas_indenizacoes:
             self.log("  ⏭ Sem multas/indenizações no JSON")
             return
-        if not self._navegar_menu_via_click("li_calculo_multas_e_indenizacoes"):
-            self._navegar_menu("li_calculo_multas_e_indenizacoes")
-        self._aguardar_ajax(6000)
-        self._page.wait_for_timeout(800)
+        pg = self._page
+        pendentes = 0
         for m in self.previa.multas_indenizacoes:
-            try:
-                self._clicar("incluir")
-                self._aguardar_ajax(3000)
-                self._preencher("descricao", m.descricao, obrigatorio=False)
-                self._selecionar("credorDevedor", m.credor_devedor, obrigatorio=False)
-                if m.terceiro_nome and "TERCEIRO" in m.credor_devedor:
-                    self._preencher("terceiro", m.terceiro_nome, obrigatorio=False)
-                self._marcar_radio("valor", m.tipo_valor)
-                self._aguardar_ajax(1500)
-                if m.tipo_valor == "CALCULADO":
-                    self._preencher("aliquota", _fmt_br(m.aliquota_pct or 0), obrigatorio=False)
-                    if m.tipo_base:
-                        self._selecionar("tipoBaseMulta", m.tipo_base, obrigatorio=False)
-                else:
-                    self._preencher("valor2", _fmt_br(m.valor_brl or 0), obrigatorio=False)
-                    if m.data_vencimento:
-                        self._preencher("dataVencimento", m.data_vencimento, obrigatorio=False)
-                self._selecionar("correcaoMonetaria", m.correcao_monetaria, obrigatorio=False)
-                if m.correcao_monetaria == "OUTRO_INDICE" and m.outro_indice_correcao:
-                    self._selecionar("outroIndiceCorrecao", m.outro_indice_correcao, obrigatorio=False)
-                self._marcar_checkbox("aplicarJuros", m.aplicar_juros)
-                if m.data_juros_a_partir_de:
-                    self._preencher("dataJurosAPartirDe", m.data_juros_a_partir_de, obrigatorio=False)
-                if m.tipo_cobranca_reclamante and "RECLAMANTE" in m.credor_devedor[-10:]:
-                    self._selecionar("tipoCobrancaReclamante", m.tipo_cobranca_reclamante, obrigatorio=False)
-                self._clicar("salvar")
-                self._aguardar_ajax(5000)
-                self._aguardar_operacao_sucesso(timeout_ms=8000, bloqueante=False)
-            except Exception as e:
-                self.log(f"  ⚠ Falha Multa '{m.descricao}': {e}")
-        self.log("Fase 11b concluída")
+            desc = " ".join(str(m.descricao or "").split())[:60]
+            self.log(f"  → Multa/indenização: {desc} ({m.tipo_valor})")
+            falhas: list[str] = ["não tentada"]
+            for tentativa in range(1, 4):
+                falhas = []
+                try:
+                    if tentativa == 3:
+                        self._fechar_e_reabrir_calculo("retry Multas e Indenizações")
+                    if not self._abrir_listagem_multas():
+                        falhas = ["página Multas e Indenizações não abriu"]
+                        continue
+                    if any(self._norm_ascii(x) == self._norm_ascii(desc) for x in self._multas_na_listagem()):
+                        self.log(f"  ✓ '{desc}' já está na listagem — não duplicar")
+                        break
+                    pg.locator("input[id$=':incluir']").first.click(timeout=8000)
+                    self.log("  ✓ click incluir")
+                    pg.wait_for_selector("input[id$=':descricao']", state="visible", timeout=15000)
+                    pg.wait_for_selector("input[id$=':salvar']", state="visible", timeout=8000)
+                    falhas = self._lancar_multa(m)
+                except Exception as e:
+                    falhas = [f"{type(e).__name__}: {str(e)[:160]}"]
+                if not falhas:
+                    self.log(f"  ✓ Multa '{desc}' salva e CONFIRMADA na listagem")
+                    break
+                self.log(f"  ⚠ Multa '{desc}' tentativa {tentativa}/3: " + "; ".join(falhas))
+                try:  # sair do form sem deixar o apresentador em modo formulário
+                    if pg.locator("input[id$=':cancelar']").count() > 0:
+                        pg.locator("input[id$=':cancelar']").first.click(timeout=5000)
+                        self._aguardar_ajax(4000)
+                except Exception:
+                    pass
+            if falhas:
+                pendentes += 1
+                self.log(f"  🛑 Multa '{desc}' NÃO lançada após 3 tentativas: " + "; ".join(falhas)
+                         + " — lance manualmente em Multas e Indenizações > Novo")
+                self._registrar_pendencia_multa(desc, "; ".join(falhas))
+        self.log("Fase 11b concluída" + (f" COM PENDÊNCIA — {pendentes} multa(s) não lançada(s)" if pendentes else ""))
 
     def fase_honorarios(self) -> None:
         self.log("Fase 11 — Honorários")
@@ -17854,6 +18036,20 @@ class PlaywrightAutomatorV2:
             res["ok"] = False
             res["fgts_nao_aplicado"] = _pfg
 
+        # ── Multas e Indenizações: prévia × PJC (20/12/2026) ──
+        _pm = list(getattr(self, "_pendencias_multas", []) or [])
+        try:
+            _desc_pjc = {self._norm_ascii(x.findtext("descricao") or "") for x in root.findall("multas/Set/Multa")}
+            for _m in (getattr(self.previa, "multas_indenizacoes", None) or []):
+                _d = " ".join(str(_m.descricao or "").split())[:60]
+                if self._norm_ascii(_d) not in _desc_pjc and not any(p["multa"] == _d for p in _pm):
+                    _pm.append({"multa": _d, "motivo": "está na prévia e não está no PJC"})
+        except Exception as _e:
+            self.log(f"  ⚠ guarda das multas falhou: {str(_e)[:120]}")
+        if _pm:
+            res["ok"] = False
+            res["multas_nao_lancadas"] = _pm
+
         # ── #80-CU: períodos aquisitivos que não chegaram ao PJE-Calc ──
         _pf = list(getattr(self, "_pendencias_ferias", []) or [])
         if _pf:
@@ -17944,6 +18140,8 @@ class PlaywrightAutomatorV2:
                 self.log(f"      • #80-DO FGTS {_fd['campo']}: PJC={_fd['pjc']} ≠ prévia={_fd['previa']}")
             for _pf2 in res.get("fgts_nao_aplicado", []):
                 self.log(f"      • #80-DO FGTS não aplicado pela automação: {_pf2}")
+            for _pm2 in res.get("multas_nao_lancadas", []):
+                self.log(f"      • Multa/indenização '{_pm2['multa']}' NÃO lançada: {_pm2['motivo']}")
             if res.get("periodos_divergentes"):
                 self.log("      → o período de uma verba só muda por save de parâmetros: "
                          "corrija-o no PJE-Calc e Regerar Ocorrências (Sobrescrever) "

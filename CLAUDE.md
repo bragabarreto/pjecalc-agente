@@ -217,6 +217,80 @@ playwright_pjecalc.py (Automação)
 > → totalErros=0 → PJC. Protegido por `test_inv62`. Relacionado: #80-M (base
 > histórico da verba via click nativo + verificação da tabela, `test_inv61`).
 
+## Regra obrigatória — Multas e Indenizações: formulário confirmado, save verificado, conferência no PJC (20/12/2026) — NÃO REVERTER
+
+> **0001097-98 (18–19/12/2026):** multa por litigância de má-fé na prévia e
+> `<multas><Set></Set></multas>` no PJC, em duas execuções. A fase clicava
+> "Novo" e procurava os campos na hora (`_aguardar_ajax` volta de imediato após
+> clique A4J, #80-DX): 7 campos "não existe — pulando", "Botão não encontrado:
+> salvar" (só ⚠) e "Fase 11b concluída". A conferência prévia × PJC não lia
+> multas e respondeu ok.
+>
+> **DOM (`multas-indenizacoes.xhtml`, 2.14.0):** `incluir`/`salvar`/`cancelar`;
+> `descricao` (60); select `credorDevedor`; `terceiro` (100); radio `valor`
+> (INFORMADO|CALCULADO); calculado: select `tipoBaseMulta` + `aliquota`;
+> informado: `dataVencimentoInputDate`, `valor2`, radio `correcaoMonetaria`,
+> select `outroIndiceCorrecao`, checkbox `aplicarJuros`,
+> `dataJurosAPartirDeInputDate`. Não há campo "Identificação". Correção e juros
+> só existem no form da multa informada.
+>
+> **Bases (`BaseParaApuracaoDeMultaEnum`):** `PRINCIPAL` (valor da condenação:
+> verbas corrigidas + juros + FGTS), `PRINCIPAL_MENOS_CONTRIBUICAO_SOCIAL`,
+> `…_MENOS_PREVIDENCIA_PRIVADA`, `VALOR_CAUSA` ("Valor Corrigido da Causa" =
+> valor da causa × índice trabalhista do ajuizamento à liquidação, sem juros).
+> **Regra do usuário:** usar a base que a sentença manda (má-fé do art. 793-C →
+> CALCULADO + `VALOR_CAUSA`); critério que o PJE-Calc não oferece → apurar e
+> lançar INFORMADO.
+>
+> **Camadas:** prompt (§8.5, tabela comando × base, descrição ≤ 60); schema
+> (values reais dos enums; nomes antigos aceitos por alias; INFORMADO exige
+> vencimento); normalizer `_norm_multas_indenizacoes` (limites 60/100); prévia
+> (a tela gravava `vencimento`/`indice_correcao`/`juros`/`base` e
+> `RECLAMANTE_E_RECLAMADO`, que a automação não lia — agora os nomes do schema);
+> bot (gate #80-H, form confirmado por `descricao`, campos relidos, save
+> conferido pela mensagem E pela linha na listagem, retry ×3 com F+R na 3ª,
+> Cancelar em recusa, 🛑 + pendência `multas_nao_lancadas`); `pjc_leitura`
+> (`multas` no resumo e na conferência: ausente, sobrando, credor, valor,
+> vencimento, alíquota, base, juros).
+>
+> **Custas:** "2% sobre a condenação" = base padrão `BRUTO_DEVIDO_AO_RECLAMANTE`,
+> que já soma as multas devidas ao reclamante (`calcularBrutoDevidoAoReclamante`).
+> `…_MAIS_DEBITOS_RECLAMADO` soma também honorários do reclamado, INSS patronal,
+> CS 0,5%/multa 10% do FGTS e multas a terceiros — nunca para valor da condenação.
+>
+> **Honorários sem a multa na base** (`modules/honorarios_sem_multa.py`): as
+> bases "Bruto" dos honorários usam o mesmo total, que inclui a multa do
+> reclamante, e o PJE-Calc não tem opção para excluí-la. Honorário com
+> `excluir_multas_da_base: true` (não aparece na tela: não é campo do PJE-Calc):
+> depois da liquidação a alíquota vira `aliquota_sentenca_pct × (bruto − multas)
+> ÷ bruto`, vai para a prévia e a **reexecução** a lança (como a limitação à
+> inicial). ⚠ A alíquota tem 2 casas (`RVLALIQUOTA NUMERIC(5,2)`): fica a até
+> 0,005% da base do valor exato; o quadro mostra a diferença.
+>
+> ⚠ **Não validado em execução real** até a reexecução do 0001097-98; a
+> estrutura de `<Multa>` no PJC vem dos campos da classe `Multa` (não havia
+> PJC com multa no acervo). Testes: `tests/test_multas_indenizacoes.py`.
+
+## Tabelas de índices do PJE-Calc do servidor: paradas em 02/2026 (20/12/2026)
+
+> `iniciarPjeCalc.sh` restaura o banco de `.dados/pjecalc.h2.db.template` a cada
+> início do container; o modelo no volume é de 01/04/2026 (IPCA e IPCA-E até
+> 02/2026, taxa legal até 03/2026, SELIC até 02/2026). Liquidação em 12/2026 sai
+> com correção 1,0 e juros 0 nas parcelas vencidas depois.
+>
+> "Atualizar Online" (Tabelas > Atualização de Tabelas e Índices,
+> `li_tabelas_sincronizar`, select `regional`, botão `atualizarOnline`) **falha
+> no 2.14.0**: o Regional (2.15.x) envia `RVLPARCELAFAIXAREDUCAO` em
+> `TBTABELAIMPOSTORENDA`, coluna que o banco 2.14.0 não tem; a transação é
+> desfeita. As tabelas publicadas pelos TRTs são para a versão 2.15.1 e saem
+> duas vezes por mês desde 12/2025. **Pendente:** atualizar o `pjecalc-dist`
+> para a versão corrente e, depois, rotina que atualiza e regrava o modelo
+> (`scripts/atualizar_tabelas_pjecalc.py` faz só a atualização).
+>
+> Enquanto isso, `pjc_leitura.taxas_do_relatorio` lê no relatório PDF a "Última
+> taxa … relativa a MM/AAAA" e avisa (⚠ no registro, na página do cálculo e em
+> `pjecalc_resultado`) quando ela fica mais de dois meses atrás da liquidação.
+
 ## Regra obrigatória — Comentários da verba: no máximo 255 caracteres (19/12/2026) — NÃO REVERTER
 
 > **Regra do usuário:** o comentário de cada verba tem de caber no campo

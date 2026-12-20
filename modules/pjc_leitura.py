@@ -283,6 +283,47 @@ def _honorarios(root: ET.Element) -> list[dict]:
     return out
 
 
+def _multas(root: ET.Element) -> list[dict]:
+    """Página Multas e Indenizações. `total` = valor × índice de correção ×
+    (1 + taxa de juros), como `Multa.getValorTotal()`; na multa calculada o
+    valor já sai da base corrigida."""
+    out = []
+    for m in root.findall("multas/Set/Multa"):
+        valor, indice, taxa = _f(m.findtext("valorMulta")), _f(m.findtext("indiceCorrecaoMulta")), _f(m.findtext("taxaJurosMulta"))
+        juros = _b(m.findtext("aplicarJurosSobreMulta"))
+        total = valor * (indice or 1.0) * (1.0 + (taxa if juros else 0.0))
+        out.append({"descricao": m.findtext("descricao"),
+                    "credor_devedor": m.findtext("tipoCredorDevedor"),
+                    "terceiro": (m.findtext("nomeTerceiro") or None) if m.findtext("nomeTerceiro") != "null" else None,
+                    "tipo_valor": m.findtext("tipoValorDaMulta"),
+                    "valor": _n(m.findtext("valorMulta")),
+                    "vencimento": _br(_data(m.findtext("dataVencimentoMulta"))),
+                    "correcao_monetaria": m.findtext("opcaoIndiceDeCorrecaoDaMulta"),
+                    "outro_indice": m.findtext("outroIndiceDeCorrecaoDaMulta"),
+                    "aplicar_juros": juros,
+                    "juros_a_partir_de": _br(_data(m.findtext("dataApartirDeAplicarJuros"))),
+                    "aliquota_pct": _n(m.findtext("aliquotaMulta")),
+                    "tipo_base": m.findtext("tipoBaseMulta"),
+                    "base": _n(m.findtext("baseMulta")),
+                    "indice_correcao": _n(m.findtext("indiceCorrecaoMulta"), 9),
+                    "taxa_juros": _n(m.findtext("taxaJurosMulta"), 6),
+                    "total": round(total, 2)})
+    return out
+
+
+def multas_na_base_do_bruto(multas: list[dict]) -> float:
+    """Quanto das multas entra no "Bruto Devido ao Reclamante" (base dos
+    honorários e das custas): + devidas ao reclamante − devidas ao reclamado
+    (`Calculo.calcularBrutoDevidoAoReclamante`)."""
+    tot = 0.0
+    for m in multas or []:
+        if m.get("credor_devedor") == "RECLAMANTE_RECLAMADO":
+            tot += m.get("total") or 0.0
+        elif m.get("credor_devedor") == "RECLAMADO_RECLAMANTE":
+            tot -= m.get("total") or 0.0
+    return round(tot, 2)
+
+
 def _custas(root: ET.Element) -> dict | None:
     c = root.find("custasJudiciais/CustasJudiciais")
     if c is None:
@@ -357,12 +398,13 @@ def resumo(pjc_bytes: bytes) -> dict:
         "contribuicao_social": _cs(root),
         "imposto_de_renda": _ir(root),
         "honorarios": _honorarios(root),
+        "multas": _multas(root),
         "custas": _custas(root),
     }
 
 
 SECOES = ("totais", "verbas", "historicos", "fgts", "contribuicao_social",
-          "imposto_de_renda", "honorarios", "custas")
+          "imposto_de_renda", "honorarios", "multas", "custas")
 
 
 # ── comparar duas execuções ──────────────────────────────────────────────────
@@ -410,6 +452,10 @@ def _plano(r: dict) -> dict[tuple, float | str | bool | None]:
         nome = f"{h.get('descricao') or h.get('tipo')} ({h.get('devedor')})"
         for campo in ("aliquota_pct", "base_para_apuracao", "base", "valor"):
             p[("Honorários", nome, "", campo)] = h[campo]
+    for m in r.get("multas") or []:
+        for campo in ("credor_devedor", "tipo_valor", "valor", "vencimento", "aliquota_pct", "tipo_base",
+                      "base", "aplicar_juros", "total"):
+            p[("Multas e indenizações", m.get("descricao") or "multa", "", campo)] = m.get(campo)
     c = r.get("custas") or {}
     if c:
         p[("Custas", "Custas", "", "base")] = c.get("base")
@@ -638,6 +684,63 @@ def conferir_valores(previa: dict, res: dict) -> dict:
     for x in hon_previa:
         _p("honorarios", f"{_enum(x.get('tipo_honorario') or x.get('tipo'))} ({_enum(x.get('tipo_devedor') or x.get('devedor'))})",
            "honorário", "previsto na prévia", "não existe no PJC")
+    # 5 — multas e indenizações (página própria): a prévia que tem multa e o
+    # PJC que não tem é pendência — a liquidação fecha sem erro do mesmo jeito.
+    multas_pjc = list(res.get("multas") or [])
+    numeros["multas"] = [{k: m.get(k) for k in ("descricao", "credor_devedor", "tipo_valor", "valor", "vencimento",
+                                               "aliquota_pct", "tipo_base", "base", "aplicar_juros", "total")}
+                         for m in multas_pjc]
+    resto = list(multas_pjc)
+    for mp in previa.get("multas_indenizacoes") or []:
+        if not isinstance(mp, dict):
+            continue
+        desc = str(mp.get("descricao") or "")
+        ch = _chave(desc)[:60]
+        par = next((m for m in resto if _chave(m.get("descricao"))[:60] == ch), None) or next(
+            (m for m in resto if ch and (_chave(m.get("descricao")).startswith(ch[:40]))), None)
+        if par is None:
+            _p("multas", desc, "multa/indenização", "prevista na prévia", "não existe no PJC")
+            continue
+        resto.remove(par)
+        if _enum(mp.get("credor_devedor") or "RECLAMANTE_RECLAMADO") != (par.get("credor_devedor") or ""):
+            _p("multas", desc, "credor/devedor", _enum(mp.get("credor_devedor")), par.get("credor_devedor"))
+        tv = _enum(mp.get("tipo_valor") or "INFORMADO")
+        if tv != (par.get("tipo_valor") or ""):
+            _p("multas", desc, "valor (calculado/informado)", tv, par.get("tipo_valor"))
+        if tv == "INFORMADO":
+            if mp.get("valor_brl") is not None and par.get("valor") is not None \
+                    and abs(float(mp["valor_brl"]) - par["valor"]) > TOLERANCIA:
+                _p("multas", desc, "valor informado", round(float(mp["valor_brl"]), 2), par["valor"])
+            if mp.get("data_vencimento") and par.get("vencimento") and mp["data_vencimento"] != par["vencimento"]:
+                _p("multas", desc, "vencimento", mp["data_vencimento"], par["vencimento"])
+            if mp.get("aplicar_juros") is not None and par.get("aplicar_juros") is not None \
+                    and bool(mp["aplicar_juros"]) != par["aplicar_juros"]:
+                _p("multas", desc, "aplicar juros", bool(mp["aplicar_juros"]), par["aplicar_juros"])
+        else:
+            if mp.get("aliquota_pct") is not None and par.get("aliquota_pct") is not None \
+                    and abs(float(mp["aliquota_pct"]) - par["aliquota_pct"]) > 0.005:
+                _p("multas", desc, "alíquota (%)", round(float(mp["aliquota_pct"]), 2), par["aliquota_pct"])
+            if mp.get("tipo_base") and par.get("tipo_base") and _enum(mp["tipo_base"]) != par["tipo_base"]:
+                _p("multas", desc, "base", _enum(mp["tipo_base"]), par["tipo_base"])
+    for m in resto:
+        _p("multas", m.get("descricao") or "multa", "multa/indenização", "não prevista na prévia", "existe no PJC")
+    # honorário cuja sentença exclui as multas da base: valor ≈ alíquota da
+    # sentença × (bruto − multas). A alíquota do PJE-Calc só tem 2 casas, daí a
+    # folga de 0,005% da base.
+    m_base = multas_na_base_do_bruto(multas_pjc)
+    for x in previa.get("honorarios") or []:
+        if not (isinstance(x, dict) and x.get("excluir_multas_da_base")) or _enum(x.get("tipo_valor") or "CALCULADO") != "CALCULADO":
+            continue
+        aliq_s = x.get("aliquota_sentenca_pct") or x.get("aliquota_pct")
+        h = next((y for y in res.get("honorarios") or [] if y.get("devedor") == _enum(x.get("tipo_devedor"))
+                  and y.get("tipo_valor") == "CALCULADO"), None)
+        if h is None or aliq_s is None or h.get("base") is None or h.get("valor") is None:
+            continue
+        aliq_s = float(aliq_s) * (100 if float(aliq_s) <= 1 else 1)
+        esp = round((h["base"] - m_base) * aliq_s / 100, 2)
+        if abs(esp - h["valor"]) > max(TOLERANCIA, h["base"] * 0.00005 + 0.01):
+            _p("honorarios", f"{h.get('descricao') or h.get('tipo')} ({h.get('devedor')})",
+               f"valor sem as multas na base ({aliq_s:g}% de {round(h['base'] - m_base, 2)})", esp, h["valor"])
     cu = res.get("custas")
     if cu:
         numeros["custas"] = {"base": cu["base"], "base_para_calculadas": cu["base_para_calculadas"],
@@ -781,6 +884,42 @@ def texto_do_pdf(caminho: Path) -> list[str]:
     import pdfplumber
     with pdfplumber.open(str(caminho)) as pdf:
         return [(p.extract_text(layout=True) or p.extract_text() or "").rstrip() for p in pdf.pages]
+
+
+_RE_ULTIMA_TAXA = re.compile(r"[ÚU]ltima taxa\s+'?([^'\n]+?)'?\s+relativa a\s+(\d{2})/(\d{4})", re.I)
+_RE_DATA_LIQ = re.compile(r"Data\s+Liquida[çc][ãa]o:\s*(\d{2})/(\d{2})/(\d{4})", re.I)
+
+
+def taxas_do_relatorio(paginas: list[str], hoje: _dt.date | None = None) -> dict | None:
+    """Última taxa de cada índice citada no relatório × data da liquidação.
+
+    As tabelas do PJE-Calc do servidor não se atualizam sozinhas (20/12/2026:
+    paradas em 02/2026, liquidação em 12/2026 → correção 1,0 e juros 0 nas
+    parcelas vencidas depois). Os índices são pós-fixados: o do mês corrente
+    nunca existe e o do mês anterior pode ainda não ter saído; por isso a
+    folga de dois meses antes de avisar.
+    """
+    texto = "\n".join(paginas or [])
+    taxas: dict[str, tuple[int, int]] = {}
+    for nome, mes, ano in _RE_ULTIMA_TAXA.findall(texto):
+        taxas[" ".join(nome.split())] = max(taxas.get(" ".join(nome.split()), (0, 0)), (int(ano), int(mes)))
+    m = _RE_DATA_LIQ.search(texto)
+    if not taxas or not m:
+        return None
+    liq = _dt.date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    ref = min(liq, hoje or _dt.date.today())
+    limite = ref.year * 12 + ref.month - 1 - 2  # mês de referência − 2, em meses corridos
+    atrasadas = {n: c for n, c in taxas.items() if c[0] * 12 + c[1] - 1 < limite}
+    out = {"data_liquidacao": liq.strftime("%d/%m/%Y"),
+           "ultimas_taxas": [{"indice": n, "competencia": f"{c[1]:02d}/{c[0]}"} for n, c in sorted(taxas.items())],
+           "desatualizado": bool(atrasadas)}
+    if atrasadas:
+        lista = ", ".join(f"{n} até {c[1]:02d}/{c[0]}" for n, c in sorted(atrasadas.items()))
+        out["aviso"] = (f"tabelas de índices do PJE-Calc desatualizadas ({lista}; liquidação em "
+                        f"{out['data_liquidacao']}): as parcelas vencidas depois da última taxa saem sem "
+                        "correção e sem juros. Atualize as tabelas (Tabelas > Atualização de Tabelas e Índices) "
+                        "e reexecute.")
+    return out
 
 
 def faixa_de_paginas(spec, total: int) -> list[int]:

@@ -78,6 +78,46 @@ def _norm_limite_comentarios(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+LIMITE_DESCRICAO_MULTA = 60   # multas-indenizacoes.xhtml: descricao maxlength="60"
+LIMITE_TERCEIRO_MULTA = 100   # idem: terceiro maxlength="100"
+
+
+def _norm_multas_indenizacoes(data: dict[str, Any]) -> dict[str, Any]:
+    """Página Multas e Indenizações (20/12/2026, 0001097-98).
+
+    - descrição e nome do terceiro dentro do limite do campo (o que passa é
+      cortado pelo PJE-Calc sem aviso);
+    - honorário com `excluir_multas_da_base`: guarda a alíquota da sentença em
+      `aliquota_sentenca_pct` (a `aliquota_pct` é a que vai ao PJE-Calc e é
+      reduzida depois da liquidação — modules/honorarios_sem_multa.py);
+      desmarcado, a alíquota da sentença volta.
+    """
+    import logging
+    log = logging.getLogger(__name__)
+    for m in data.get("multas_indenizacoes") or []:
+        if not isinstance(m, dict):
+            continue
+        for campo, limite in (("descricao", LIMITE_DESCRICAO_MULTA), ("terceiro_nome", LIMITE_TERCEIRO_MULTA)):
+            txt = m.get(campo)
+            if isinstance(txt, str) and len(" ".join(txt.split())) > limite:
+                m[campo] = limitar_comentario(txt, limite)
+                log.warning("Normalizer: %s da multa tinha %d caracteres — ajustado ao limite de %d: %r",
+                            campo, len(txt), limite, m[campo])
+            elif isinstance(txt, str):
+                m[campo] = " ".join(txt.split())
+    for h in data.get("honorarios") or []:
+        if not isinstance(h, dict):
+            continue
+        ch_aliq = "aliquota_pct" if "aliquota_pct" in h or "percentual" not in h else "percentual"
+        if h.get("excluir_multas_da_base"):
+            if h.get("aliquota_sentenca_pct") in (None, "") and h.get(ch_aliq) is not None:
+                h["aliquota_sentenca_pct"] = h[ch_aliq]
+        elif h.get("aliquota_sentenca_pct") not in (None, ""):
+            h[ch_aliq] = h["aliquota_sentenca_pct"]
+            h["aliquota_sentenca_pct"] = None
+    return data
+
+
 def _norm_fgts(fgts: dict[str, Any], *, parametros: dict | None = None) -> dict[str, Any]:
     # compor_principal: projeto externo gera bool; Pydantic espera "SIM"/"NAO"
     cp = fgts.get("compor_principal")
@@ -4900,6 +4940,7 @@ def normalize_v2_json(
     # Por último: nenhuma etapa acima deve voltar a alongar o comentário.
     _norm_ferias_terco_exato(data)
     _norm_competencias_ativas(data)
+    _norm_multas_indenizacoes(data)
     data = _norm_limite_comentarios(data)
 
     return data

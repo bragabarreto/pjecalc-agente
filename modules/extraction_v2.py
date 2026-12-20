@@ -2345,6 +2345,13 @@ Para `tipo_honorario = "SUCUMBENCIAIS"`, o credor é **sempre o advogado da part
 `credor.doc_fiscal_numero`: deixar `""` quando não informado na sentença.
 
 ### Tipos válidos de honorário
+**Honorários e multas da página Multas e Indenizações (20/12/2026):** as bases
+"Bruto" do PJE-Calc somam as multas devidas ao reclamante (ex.: litigância de
+má-fé do reclamado). Se a sentença manda calcular os honorários SEM essa multa
+(ou só sobre as verbas da condenação), emita `"excluir_multas_da_base": true` no
+honorário CALCULADO e mantenha em `aliquota_pct` a alíquota da sentença. Não
+converta o honorário em INFORMADO por esse motivo.
+
 `tipo_honorario` ∈ {`SUCUMBENCIAIS`, `ADVOCATICIOS`, `ASSISTENCIAIS`, `CONTRATUAIS`,
 `PERICIAIS_MEDICO`, `PERICIAIS_CONTADOR`, `PERICIAIS_ENGENHEIRO`, `PERICIAIS_OUTROS`}
 
@@ -2495,30 +2502,51 @@ Preencher quando houver decisão judicial determinando incidência:
 ```
 
 ## 8.5 Multas e Indenizações — `multas_indenizacoes`
-Lista de multas/indenizações que NÃO são verbas trabalhistas típicas
-(astreintes, multa CCT específica, indenização por extravio de bem, etc.).
+Página própria do PJE-Calc (Multas e Indenizações > Novo) para multas e
+indenizações que NÃO são verbas trabalhistas: **multa por litigância de má-fé**
+(art. 793-C da CLT), multa por embargos protelatórios, multa por ato atentatório,
+astreintes, multa de CCT de valor fixo, indenização por extravio de bem etc.
 Multa 477/CLT NÃO entra aqui — vai em `verbas_principais`. Multa 467/CLT TAMBÉM NÃO entra aqui — ela NUNCA é verba autônoma (ver regra crítica na seção 4.1: reflexos + checkbox do FGTS).
+Indenização por dano moral/material é VERBA (`verbas_principais`), não entra aqui.
 
 ```json
 "multas_indenizacoes": [
   {
-    "descricao": "Multa CCT 2024 cláusula 15",
-    "credor_devedor": "RECLAMANTE_RECLAMADO",  // ou RECLAMADO_RECLAMANTE | TERCEIRO_*
-    "terceiro_nome": null,                     // só quando credor=TERCEIRO
+    "descricao": "MULTA POR LITIGÂNCIA DE MÁ-FÉ (ART. 793-C CLT)",  // NO MÁXIMO 60 caracteres
+    "credor_devedor": "RECLAMANTE_RECLAMADO",  // credor_devedor: RECLAMANTE_RECLAMADO (reclamante recebe do reclamado) | RECLAMADO_RECLAMANTE (reclamado recebe do reclamante) | TERCEIRO_RECLAMANTE | TERCEIRO_RECLAMADO
+    "terceiro_nome": null,                     // obrigatório quando o credor é TERCEIRO (ex.: "UNIÃO")
     "tipo_valor": "CALCULADO",                 // ou INFORMADO
-    "aliquota_pct": 50.0,                      // só CALCULADO
-    "tipo_base": "PRINCIPAL",                  // só CALCULADO: PRINCIPAL | PRINCIPAL_MENOS_CS | PRINCIPAL_MENOS_CS_MENOS_PP
+    "aliquota_pct": 2.0,                       // só CALCULADO
+    "tipo_base": "VALOR_CAUSA",                // só CALCULADO — ver tabela abaixo
     "valor_brl": null,                         // só INFORMADO
-    "data_vencimento": null,                   // só INFORMADO
-    "correcao_monetaria": "INDICE_TRABALHISTA",
+    "data_vencimento": null,                   // só INFORMADO — OBRIGATÓRIO (DD/MM/AAAA)
+    "correcao_monetaria": "UTILIZAR_INDICE_TRABALHISTA",  // só INFORMADO; ou UTILIZAR_OUTRO_INDICE
     "outro_indice_correcao": null,
-    "aplicar_juros": true,
+    "aplicar_juros": false,                    // só INFORMADO
     "data_juros_a_partir_de": null,
-    "tipo_cobranca_reclamante": null,          // COBRAR | DESCONTAR (só se reclamante=devedor)
-    "identificacao": null
+    "tipo_cobranca_reclamante": null           // COBRAR | DESCONTAR_CREDITO (só TERCEIRO_RECLAMANTE)
   }
 ]
 ```
+
+**BASE DA MULTA — REGRA DO USUÁRIO (20/12/2026) — NÃO REVERTER.** O PJE-Calc só
+calcula a multa sobre estas quatro bases. Use a que a SENTENÇA manda; se o
+critério da sentença não for nenhuma delas, APURE o valor e lance como INFORMADO.
+
+| Comando da sentença | `tipo_valor` | `tipo_base` |
+|---|---|---|
+| % sobre o valor (corrigido) da causa — é o critério legal da litigância de má-fé (art. 793-C: "valor corrigido da causa") | CALCULADO | `VALOR_CAUSA` |
+| % sobre o valor da condenação / do crédito / do principal | CALCULADO | `PRINCIPAL` |
+| % sobre a condenação líquida da contribuição social | CALCULADO | `PRINCIPAL_MENOS_CONTRIBUICAO_SOCIAL` |
+| idem, líquida também da previdência privada | CALCULADO | `PRINCIPAL_MENOS_CONTRIBUICAO_SOCIAL_MENOS_PREVIDENCIA_PRIVADA` |
+| valor fixo em reais; % sobre outra grandeza (uma verba específica, o salário, o valor do acordo, o valor da causa SEM correção…); multa diária | INFORMADO | — (apure `valor_brl`; `data_vencimento` = data fixada na sentença ou, na falta, a do ajuizamento) |
+
+- `VALOR_CAUSA` = valor da causa (`processo.valor_da_causa_brl`, OBRIGATÓRIO neste caso) × índice trabalhista do ajuizamento até a liquidação × alíquota. Não leva juros.
+- `PRINCIPAL` = verbas corrigidas + juros + FGTS (o "valor da condenação").
+- Multa INFORMADA: `aplicar_juros: false` quando a sentença manda só corrigir (é o caso comum das multas processuais); `true` só com comando de juros.
+- A multa devida AO RECLAMANTE entra no "Bruto Devido ao Reclamante", que é a base das custas e dos honorários "Bruto". Se a sentença EXCLUI a multa da base dos honorários (ou fixa os honorários só sobre as verbas), marque `"excluir_multas_da_base": true` em cada honorário CALCULADO — o aplicativo ajusta a alíquota depois da liquidação.
+
+**CUSTAS — base (20/12/2026).** "2% sobre o valor da condenação" = `custas_judiciais.base_para_calculadas: "BRUTO_DEVIDO_AO_RECLAMANTE"` (padrão): já inclui as verbas e as multas devidas ao reclamante. NUNCA use `BRUTO_DEVIDO_AO_RECLAMANTE_MAIS_DEBITOS_RECLAMADO` para isso — essa opção soma também os honorários devidos pelo reclamado, o INSS patronal e as multas devidas a terceiros.
 
 ## 8.6 Correção, Juros e Multa — `correcao_juros_multa`
 Expandido para espelhar o XHTML inteiro. Defaults pós-ADC 58:

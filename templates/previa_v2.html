@@ -1066,9 +1066,6 @@ details.fieldgroup[open] { border-color: #adb5bd; }
         <span class="badge ok" id="badge-multas">0 itens</span>
       </header>
       <div class="corpo">
-        <p style="color:#6c757d; font-size:0.83rem; margin-bottom:8px;">
-          Multas CLT (art. 477, art. 467), multas convencionais, indenizações não lançadas como verbas.
-        </p>
         <div id="lista-multas-indenizacoes"></div>
         <button type="button" onclick="adicionarMulta()" style="margin-top:8px;">+ Adicionar Multa/Indenização</button>
       </div>
@@ -3390,79 +3387,127 @@ function adicionarPeriodoPP() {
 }
 
 // ─── Multas e Indenizações ──────────────────────────────────────────
+// Multas e Indenizações — espelho de multas-indenizacoes.xhtml (PJE-Calc 2.14.0).
+// Os nomes dos campos e os values são os do schema, que o bot lê; até
+// 20/12/2026 a tela gravava nomes que a automação ignorava.
+const MI_BASES = [
+  ['PRINCIPAL', 'Principal'],
+  ['PRINCIPAL_MENOS_CONTRIBUICAO_SOCIAL', 'Principal (-) Contribuição Social'],
+  ['PRINCIPAL_MENOS_CONTRIBUICAO_SOCIAL_MENOS_PREVIDENCIA_PRIVADA', 'Principal (-) Contribuição Social (-) Previdência Privada'],
+  ['VALOR_CAUSA', 'Valor Corrigido da Causa'],
+];
+const MI_CREDOR = [
+  ['RECLAMANTE_RECLAMADO', 'Reclamante e Reclamado'],
+  ['RECLAMADO_RECLAMANTE', 'Reclamado e Reclamante'],
+  ['TERCEIRO_RECLAMANTE', 'Terceiro e Reclamante'],
+  ['TERCEIRO_RECLAMADO', 'Terceiro e Reclamado'],
+];
+function miCanonizar(m) {
+  // prévias antigas: nomes/values que a tela gravava antes
+  const troca = {vencimento:'data_vencimento', indice_correcao:'correcao_monetaria', juros:'aplicar_juros', base:'tipo_base'};
+  Object.keys(troca).forEach(k => { if (k in m) { if (m[troca[k]] == null || m[troca[k]] === '') m[troca[k]] = m[k]; delete m[k]; } });
+  delete m.credor; delete m.devedor;
+  m.credor_devedor = String(m.credor_devedor || 'RECLAMANTE_RECLAMADO').replace('_E_', '_');
+  const tb = {PRINCIPAL_MENOS_CS:'PRINCIPAL_MENOS_CONTRIBUICAO_SOCIAL', PRINCIPAL_MENOS_CS_MENOS_PP:'PRINCIPAL_MENOS_CONTRIBUICAO_SOCIAL_MENOS_PREVIDENCIA_PRIVADA', VALOR_CORRIGIDO_DA_CAUSA:'VALOR_CAUSA'};
+  if (m.tipo_base && tb[m.tipo_base]) m.tipo_base = tb[m.tipo_base];
+  const cm = {INDICE_TRABALHISTA:'UTILIZAR_INDICE_TRABALHISTA', OUTRO_INDICE:'UTILIZAR_OUTRO_INDICE'};
+  m.correcao_monetaria = cm[m.correcao_monetaria] || m.correcao_monetaria || 'UTILIZAR_INDICE_TRABALHISTA';
+  if (m.tipo_cobranca_reclamante === 'DESCONTAR') m.tipo_cobranca_reclamante = 'DESCONTAR_CREDITO';
+  if (m.aplicar_juros == null) m.aplicar_juros = false;
+  return m;
+}
+function miEsc(t) { return String(t == null ? '' : t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
+
 function renderMultas() {
   const list = document.getElementById('lista-multas-indenizacoes');
   if (!list) return;
   const arr = previaData.multas_indenizacoes || [];
   list.innerHTML = '';
   arr.forEach((m, idx) => {
-    const tv = m.tipo_valor || 'CALCULADO';
+    miCanonizar(m);
+    const tv = m.tipo_valor || 'INFORMADO';
+    const P = `previaData.multas_indenizacoes[${idx}]`;
     const div = document.createElement('div');
     div.className = 'fieldgroup';
     div.innerHTML = `
-      <div class="fieldgroup-title">Item ${idx+1}: ${m.descricao||'(sem descrição)'}
+      <div class="fieldgroup-title">Item ${idx+1}: ${miEsc(m.descricao)||'(sem descrição)'}
         <button onclick="previaData.multas_indenizacoes.splice(${idx},1);renderMultas();validarPrevia()" style="float:right;color:#e74c3c;background:none;border:none;cursor:pointer;">✕</button>
       </div>
       <div class="grid-3">
         <div class="campo col-span-full">
-          <label>Descrição</label>
-          <input type="text" value="${m.descricao||''}" onchange="previaData.multas_indenizacoes[${idx}].descricao=this.value;renderMultas();validarPrevia()">
+          <label>Descrição <span class="obrigatorio">*</span> <small id="mi-desc-cont-${idx}" style="color:#888">${(m.descricao||'').length}/60</small></label>
+          <input type="text" maxlength="60" value="${miEsc(m.descricao)}"
+            oninput="document.getElementById('mi-desc-cont-${idx}').textContent=this.value.length+'/60'"
+            onchange="${P}.descricao=this.value;renderMultas();validarPrevia()">
         </div>
         <div class="campo">
-          <label>Credor / Devedor</label>
-          <select onchange="var v=this.value;previaData.multas_indenizacoes[${idx}].credor_devedor=v;var hasTer=v.startsWith('TERCEIRO');document.getElementById('mi-terceiro-nome-${idx}').style.display=(hasTer?'block':'none');validarPrevia()">
-            <option value="RECLAMANTE_E_RECLAMADO"${(m.credor_devedor||'RECLAMANTE_E_RECLAMADO')==='RECLAMANTE_E_RECLAMADO'?' selected':''}>Reclamante e Reclamado</option>
-            <option value="RECLAMADO_E_RECLAMANTE"${m.credor_devedor==='RECLAMADO_E_RECLAMANTE'?' selected':''}>Reclamado e Reclamante</option>
-            <option value="TERCEIRO_E_RECLAMANTE"${m.credor_devedor==='TERCEIRO_E_RECLAMANTE'?' selected':''}>Terceiro e Reclamante</option>
-            <option value="TERCEIRO_E_RECLAMADO"${m.credor_devedor==='TERCEIRO_E_RECLAMADO'?' selected':''}>Terceiro e Reclamado</option>
+          <label>Credor/Devedor</label>
+          <select onchange="${P}.credor_devedor=this.value;renderMultas();validarPrevia()">
+            ${MI_CREDOR.map(o => `<option value="${o[0]}"${m.credor_devedor===o[0]?' selected':''}>${o[1]}</option>`).join('')}
           </select>
         </div>
-        <div class="campo" id="mi-terceiro-nome-${idx}" style="display:${(m.credor_devedor||'').startsWith('TERCEIRO')?'block':'none'}">
-          <label>Nome do Terceiro</label>
-          <input type="text" value="${m.terceiro_nome||''}" onchange="previaData.multas_indenizacoes[${idx}].terceiro_nome=this.value;validarPrevia()">
-        </div>
+        ${m.credor_devedor.startsWith('TERCEIRO') ? `
         <div class="campo">
-          <label>Tipo de Valor</label>
-          <select onchange="previaData.multas_indenizacoes[${idx}].tipo_valor=this.value;renderMultas();validarPrevia()">
-            <option value="CALCULADO"${tv==='CALCULADO'?' selected':''}>Calculado (%)</option>
-            <option value="INFORMADO"${tv==='INFORMADO'?' selected':''}>Informado (R$)</option>
+          <label>Terceiro <span class="obrigatorio">*</span></label>
+          <input type="text" maxlength="100" value="${miEsc(m.terceiro_nome)}" onchange="${P}.terceiro_nome=this.value;validarPrevia()">
+        </div>` : ''}
+        ${m.credor_devedor==='TERCEIRO_RECLAMANTE' ? `
+        <div class="campo">
+          <label>Cobrança do Reclamante</label>
+          <select onchange="${P}.tipo_cobranca_reclamante=this.value||null;validarPrevia()">
+            <option value="DESCONTAR_CREDITO"${(m.tipo_cobranca_reclamante||'DESCONTAR_CREDITO')==='DESCONTAR_CREDITO'?' selected':''}>Descontar dos créditos do reclamante</option>
+            <option value="COBRAR"${m.tipo_cobranca_reclamante==='COBRAR'?' selected':''}>Cobrar do reclamante</option>
+          </select>
+        </div>` : ''}
+        <div class="campo">
+          <label>Valor <span class="obrigatorio">*</span></label>
+          <select onchange="${P}.tipo_valor=this.value;renderMultas();validarPrevia()">
+            <option value="INFORMADO"${tv==='INFORMADO'?' selected':''}>Informado</option>
+            <option value="CALCULADO"${tv==='CALCULADO'?' selected':''}>Calculado</option>
           </select>
         </div>
         ${tv==='CALCULADO' ? `
           <div class="campo">
-            <label>Alíquota (%)</label>
-            <input type="number" step="0.01" value="${m.aliquota_pct||''}" onchange="previaData.multas_indenizacoes[${idx}].aliquota_pct=parseFloat(this.value);validarPrevia()">
+            <label>Base</label>
+            <select onchange="${P}.tipo_base=this.value;validarPrevia()">
+              ${MI_BASES.map(o => `<option value="${o[0]}"${(m.tipo_base||'PRINCIPAL')===o[0]?' selected':''}>${o[1]}</option>`).join('')}
+            </select>
           </div>
           <div class="campo">
-            <label>Base de Cálculo</label>
-            <select onchange="previaData.multas_indenizacoes[${idx}].base=this.value;validarPrevia()">
-              <option value="PRINCIPAL"${(m.base||'PRINCIPAL')==='PRINCIPAL'?' selected':''}>Principal</option>
-              <option value="PRINCIPAL_MENOS_CS"${m.base==='PRINCIPAL_MENOS_CS'?' selected':''}>Principal (-CS)</option>
-              <option value="PRINCIPAL_MENOS_CS_MENOS_PP"${m.base==='PRINCIPAL_MENOS_CS_MENOS_PP'?' selected':''}>Principal (-CS-PP)</option>
-              <option value="VALOR_CORRIGIDO_DA_CAUSA"${m.base==='VALOR_CORRIGIDO_DA_CAUSA'?' selected':''}>Valor Corrigido da Causa</option>
-            </select>
+            <label>Alíquota (%) <span class="obrigatorio">*</span></label>
+            <input type="number" step="0.01" value="${m.aliquota_pct==null?'':m.aliquota_pct}" onchange="${P}.aliquota_pct=parseFloat(this.value);validarPrevia()">
           </div>
         ` : `
           <div class="campo">
-            <label>Valor (R$)</label>
-            <input type="number" step="0.01" value="${m.valor_brl||''}" onchange="previaData.multas_indenizacoes[${idx}].valor_brl=parseFloat(this.value);validarPrevia()">
+            <label>Vencimento <span class="obrigatorio">*</span></label>
+            <input type="text" placeholder="DD/MM/AAAA" value="${miEsc(m.data_vencimento)}" onchange="${P}.data_vencimento=this.value||null;validarPrevia()">
           </div>
           <div class="campo">
-            <label>Vencimento</label>
-            <input type="text" placeholder="DD/MM/YYYY" value="${m.vencimento||''}" onchange="previaData.multas_indenizacoes[${idx}].vencimento=this.value;validarPrevia()">
+            <label>Valor <span class="obrigatorio">*</span></label>
+            <input type="number" step="0.01" value="${m.valor_brl==null?'':m.valor_brl}" onchange="${P}.valor_brl=parseFloat(this.value);validarPrevia()">
           </div>
+          <div class="campo">
+            <label>Correção Monetária</label>
+            <select onchange="${P}.correcao_monetaria=this.value;renderMultas();validarPrevia()">
+              <option value="UTILIZAR_INDICE_TRABALHISTA"${m.correcao_monetaria==='UTILIZAR_INDICE_TRABALHISTA'?' selected':''}>Utilizar índice trabalhista</option>
+              <option value="UTILIZAR_OUTRO_INDICE"${m.correcao_monetaria==='UTILIZAR_OUTRO_INDICE'?' selected':''}>Utilizar outro índice</option>
+            </select>
+          </div>
+          ${m.correcao_monetaria==='UTILIZAR_OUTRO_INDICE' ? `
+          <div class="campo">
+            <label>Outro Índice</label>
+            <input type="text" value="${miEsc(m.outro_indice_correcao)}" onchange="${P}.outro_indice_correcao=this.value||null;validarPrevia()">
+          </div>` : ''}
+          <div class="checkbox-row" style="align-self:flex-end; padding-bottom:6px;">
+            <input type="checkbox"${m.aplicar_juros?' checked':''} onchange="${P}.aplicar_juros=this.checked;renderMultas();validarPrevia()">
+            <label>Aplicar Juros</label>
+          </div>
+          ${m.aplicar_juros ? `
+          <div class="campo">
+            <label>A partir de</label>
+            <input type="text" placeholder="DD/MM/AAAA" value="${miEsc(m.data_juros_a_partir_de)}" onchange="${P}.data_juros_a_partir_de=this.value||null;validarPrevia()">
+          </div>` : ''}
         `}
-        <div class="campo">
-          <label>Índice de Correção</label>
-          <select onchange="previaData.multas_indenizacoes[${idx}].indice_correcao=this.value">
-            <option value="INDICE_TRABALHISTA"${(m.indice_correcao||'INDICE_TRABALHISTA')==='INDICE_TRABALHISTA'?' selected':''}>Índice Trabalhista</option>
-            <option value="OUTRO_INDICE"${m.indice_correcao==='OUTRO_INDICE'?' selected':''}>Outro Índice</option>
-          </select>
-        </div>
-        <div class="checkbox-row" style="align-self:flex-end; padding-bottom:6px;">
-          <input type="checkbox"${m.juros?' checked':''} onchange="previaData.multas_indenizacoes[${idx}].juros=this.checked;validarPrevia()">
-          <label>Juros de Mora</label>
-        </div>
       </div>`;
     list.appendChild(div);
   });
@@ -3473,9 +3518,9 @@ function renderMultas() {
 function adicionarMulta() {
   if (!previaData.multas_indenizacoes) previaData.multas_indenizacoes = [];
   previaData.multas_indenizacoes.push({
-    descricao:'', credor:'RECLAMANTE', devedor:'RECLAMADO',
-    tipo_valor:'CALCULADO', aliquota_pct:0, base:'PRINCIPAL',
-    indice_correcao:'INDICE_TRABALHISTA', juros:true
+    descricao:'', credor_devedor:'RECLAMANTE_RECLAMADO', terceiro_nome:null,
+    tipo_valor:'INFORMADO', valor_brl:null, data_vencimento:null,
+    correcao_monetaria:'UTILIZAR_INDICE_TRABALHISTA', aplicar_juros:false
   });
   renderMultas(); validarPrevia();
 }

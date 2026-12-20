@@ -177,7 +177,7 @@ def sinais_automacao(sessao_id: str) -> list[str]:
             vistos = set()
             for l in ultima.splitlines():
                 l = l.strip()
-                if _RE_SINAL.search(l) and "LIMITAÇÃO À INICIAL" not in l and l not in vistos:
+                if _RE_SINAL.search(l) and "LIMITAÇÃO À INICIAL" not in l and "HONORÁRIOS SEM AS MULTAS" not in l and l not in vistos:
                     vistos.add(l)
                     out.append(l[:300])
         fid = _STORE_DIR / f"{sessao_id}.fidelidade.json"

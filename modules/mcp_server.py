@@ -2106,7 +2106,7 @@ def _texto_conferencia_valores(cv: dict) -> str:
     else:
         linhas.append("CONFERÊNCIA DE VALORES prévia × PJC: sem divergência nos pontos conferidos "
                       "(devido e pago por competência, incidências de FGTS/CS/IR, base do FGTS, "
-                      "honorários e custas).")
+                      "honorários, multas e indenizações e custas).")
     linhas.append("Números conferidos:\n" + json.dumps(cv.get("numeros") or {}, ensure_ascii=False, indent=1))
     linhas.append("Esta conferência compara a PRÉVIA com o .PJC; não diz se a prévia está conforme a "
                   "sentença — isso é a sua leitura (pjecalc_ler_pjc × sentença e documentos).")

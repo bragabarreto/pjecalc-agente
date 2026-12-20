@@ -465,7 +465,7 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
                     _cv_html = (
                         '<div style="background:#d4edda;padding:10px 14px;border-radius:6px;margin:0.8rem 0;'
                         'font-size:0.88rem;">✅ <b>Conferência de valores prévia × PJC</b> — sem divergência '
-                        '(devido e pago por competência, incidências, base do FGTS, honorários e custas)'
+                        '(devido e pago por competência, incidências, base do FGTS, honorários, multas e custas)'
                         + (f" · base do FGTS R$ {_bt:,.2f}" if isinstance(_bt, (int, float)) else "") + "</div>")
             _lim = _fid.get("limitacao_inicial") or {}
             if _lim.get("linhas"):
@@ -487,6 +487,31 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
                     '<th style="text-align:right">Inicial</th><th style="text-align:right">Apurado (nominal)</th>'
                     f'<th style="text-align:right">Fator</th></tr>{_lin}</table>'
                     + (f"<ul>{_av}</ul>" if _av else "") + "</div>")
+            _hsm = _fid.get("honorarios_sem_multa") or {}
+            if _hsm.get("linhas") or _hsm.get("avisos"):
+                _lh = "".join(
+                    f"<tr><td>{_l['devedor'].capitalize()}</td><td style='text-align:right'>{_l['aliquota_sentenca_pct']:g}%</td>"
+                    f"<td style='text-align:right'>R$ {_l['base_bruto']:,.2f}</td>"
+                    f"<td style='text-align:right'>R$ {_l['multas_na_base']:,.2f}</td>"
+                    f"<td style='text-align:right'>{_l['aliquota_a_lancar_pct']:.2f}%</td>"
+                    f"<td style='text-align:right'>R$ {_l['valor_exato']:,.2f}</td>"
+                    f"<td style='text-align:right'>R$ {_l['diferenca']:,.2f}</td></tr>" for _l in _hsm.get("linhas", []))
+                _ah = "".join(f"<li>{_a}</li>" for _a in _hsm.get("avisos", []))
+                _cabh = ("🛑 <b>Honorários sem as multas na base</b> — a alíquota foi ajustada na prévia; "
+                         "<b>reexecute</b> para lançá-la." if _hsm.get("ajustes") else
+                         "✅ <b>Honorários sem as multas na base</b> — alíquota lançada confere.")
+                _lim_html += (
+                    f'<div style="background:{"#fff3cd" if _hsm.get("ajustes") or _ah else "#d4edda"};padding:10px 14px;'
+                    'border-radius:6px;margin:0.8rem 0;font-size:0.88rem;">' + _cabh +
+                    '<table style="margin-top:6px;border-collapse:collapse;width:100%"><tr><th style="text-align:left">Devedor</th>'
+                    '<th style="text-align:right">Alíquota da sentença</th><th style="text-align:right">Bruto (base do PJE-Calc)</th>'
+                    '<th style="text-align:right">Multas na base</th><th style="text-align:right">Alíquota a lançar</th>'
+                    '<th style="text-align:right">Valor exato</th><th style="text-align:right">Diferença (2 casas)</th>'
+                    f'</tr>{_lh}</table>' + (f"<ul>{_ah}</ul>" if _ah else "") + "</div>")
+            _tx = _fid.get("indices") or {}
+            if _tx.get("desatualizado"):
+                _lim_html += ('<div style="background:#fff3cd;padding:10px 14px;border-radius:6px;margin:0.8rem 0;'
+                              f'font-size:0.88rem;">⚠ <b>Índices</b> — {_tx.get("aviso", "")}</div>')
             # #80-CG: bloco do ESCOPO DEFERIDO (13º/férias proporcionais).
             # Renderizado À PARTE porque um PJC pode ter fidelidade 100% (todas
             # as verbas presentes) e AINDA ASSIM pagar competências não
@@ -1290,6 +1315,48 @@ def executar_v2_como_generator(sessao_id: str):
                                 _fid_out["limitacao_inicial"] = _res
                         except Exception as _e_lim:
                             log_q.put(f"  ⚠ Limitação à inicial não conferida: {_e_lim}")
+                        # Honorários sem as multas na base (20/12/2026): o
+                        # PJE-Calc soma as multas devidas ao reclamante na base
+                        # "Bruto"; a alíquota que as neutraliza só existe
+                        # depois da liquidação — vai para a PRÉVIA e a
+                        # reexecução a lança.
+                        try:
+                            from modules import honorarios_sem_multa as _hsm
+                            from modules import pjc_leitura as _pl2
+                            _pv = _load_previa(sessao_id) or {}
+                            _rh = _hsm.calcular(_pv, _pl2.resumo(Path(pjc).read_bytes())) if pjc else None
+                            if _rh:
+                                _fh = _hsm.aplicar_na_previa(_pv, _rh)
+                                if _fh:
+                                    _save_previa(sessao_id, _pv)
+                                    log_q.put("  🛑 HONORÁRIOS SEM AS MULTAS NA BASE: " + "; ".join(_fh)
+                                              + " — a prévia foi ajustada; REEXECUTE para lançar a alíquota")
+                                else:
+                                    for _l in _rh.get("linhas", []):
+                                        log_q.put(f"  ✓ Honorário do {_l['devedor'].lower()} sem as multas na base: "
+                                                  f"alíquota {_l['aliquota_no_pjc_pct']}% = R$ {_l['valor_com_aliquota_arredondada']:.2f} "
+                                                  f"(exato R$ {_l['valor_exato']:.2f}; diferença R$ {_l['diferenca']:.2f}, "
+                                                  f"a alíquota do PJE-Calc tem 2 casas)")
+                                for _av in _rh.get("avisos", []):
+                                    log_q.put(f"  ⚠ Honorários sem as multas na base: {_av}")
+                                _rh["ajustes"] = _fh
+                                _fid_out["honorarios_sem_multa"] = _rh
+                        except Exception as _e_hsm:
+                            log_q.put(f"  ⚠ Honorários sem as multas na base não conferidos: {_e_hsm}")
+                        # Tabelas de índices paradas (20/12/2026): o relatório
+                        # diz a última taxa de cada índice; se ficou para trás
+                        # da liquidação, a correção e os juros saem a menor.
+                        try:
+                            _pdf = Path(pjc).with_suffix(".pdf") if pjc else None
+                            if _pdf is not None and _pdf.exists():
+                                from modules import pjc_leitura as _pl3
+                                _tx = _pl3.taxas_do_relatorio(_pl3.texto_do_pdf(_pdf))
+                                if _tx:
+                                    _fid_out["indices"] = _tx
+                                    if _tx.get("desatualizado"):
+                                        log_q.put("  ⚠ ÍNDICES: " + _tx["aviso"])
+                        except Exception as _e_tx:
+                            log_q.put(f"  ⚠ Conferência das tabelas de índices não realizada: {_e_tx}")
                         _fid_out["pjc"] = str(pjc) if pjc else None
                         _fid_out["quando"] = _dt_fid.now().isoformat(timespec="seconds")
                         (_STORE_DIR / f"{sessao_id}.fidelidade.json").write_text(
