@@ -1724,6 +1724,25 @@ class LimitacaoInicial(BaseModel):
     pedidos: list[PedidoInicial] = Field(default_factory=list)
 
 
+_FGTS_VERBA_RE = _re.compile(
+    r"\bFGTS\b|FUNDO DE GARANTIA|\b(MULTA|INDENIZACAO)( COMPENSATORIA)?( DE| DOS)? 40 ?%")
+
+
+def eh_verba_de_fgts(*nomes: Optional[str]) -> bool:
+    """A verba é, pelo nome, FGTS ou multa/indenização de 40% do FGTS?
+    (não casa "ADICIONAL DE INSALUBRIDADE 40%" nem a multa do art. 467)."""
+    import unicodedata as _ud
+    for nome in nomes:
+        t = "".join(c for c in _ud.normalize("NFD", str(nome or "").upper())
+                    if _ud.category(c) != "Mn")
+        t = _re.sub(r"\s+", " ", t)
+        if "467" in t:
+            continue
+        if _FGTS_VERBA_RE.search(t):
+            return True
+    return False
+
+
 # ─── Modelo Top-Level ─────────────────────────────────────────────────────
 
 
@@ -1998,6 +2017,47 @@ class PreviaCalculoV2(BaseModel):
                     f"posterior a periodo_fim={p.periodo_fim}."
                 )
 
+        if self.meta.validacao.campos_faltantes:
+            self.meta.validacao.completude = "INCOMPLETO"
+        return self
+
+    @model_validator(mode="after")
+    def _verifica_fgts_fora_das_verbas(self) -> "PreviaCalculoV2":
+        """FGTS e multa de 40% do contrato NUNCA são verba principal: vão na
+        seção `fgts` (página FGTS do PJE-Calc). Só a verba PÓS-CONTRATUAL
+        (período iniciado depois da dispensa — estabilidade etc.) pode levar
+        FGTS + 40% como parcela própria, porque a página FGTS não alcança
+        competências posteriores ao desligamento.
+
+        Regra do usuário (20/12/2026, 0001723-20 e 0001713-73): a multa de 40%
+        sobre depósitos já feitos foi lançada como verba autônoma informada.
+        """
+        from datetime import datetime as _dt
+
+        def _parse_br(s: Optional[str]) -> Optional[_dt]:
+            try:
+                return _dt.strptime(s or "", "%d/%m/%Y")
+            except (ValueError, TypeError):
+                return None
+
+        d_dem = _parse_br(self.parametros_calculo.data_demissao)
+        for v in self.verbas_principais:
+            if not eh_verba_de_fgts(v.nome_pjecalc, v.expresso_alvo):
+                continue
+            d_pi = _parse_br(v.parametros.periodo_inicio)
+            d_pf = _parse_br(v.parametros.periodo_fim)
+            # pós-contratual: começa na dispensa (ou depois) e vai além dela
+            if d_dem and d_pi and d_pf and d_pi >= d_dem and d_pf > d_dem:
+                continue
+            self.meta.validacao.campos_faltantes.append(
+                f"Verba '{v.nome_pjecalc}': FGTS e multa de 40% do período do contrato não são "
+                f"lançados como verba — retire a verba e use a seção FGTS (página FGTS do PJE-Calc): "
+                f"multa em `fgts.multa`; depósitos já existentes na conta vinculada em "
+                f"`fgts.saldos_a_deduzir` (Saldo e/ou Saque) — com `deduzir_do_fgts=true` para abatê-los "
+                f"do FGTS devido, ou com `fgts.incidencia=SOBRE_TOTAL_DEVIDO_MAIS_SAQUE_E_OU_SALDO` e "
+                f"`deduzir_do_fgts=false` quando só a multa de 40% incide sobre eles. Verba própria de "
+                f"FGTS só para período posterior à dispensa (estabilidade)."
+            )
         if self.meta.validacao.campos_faltantes:
             self.meta.validacao.completude = "INCOMPLETO"
         return self

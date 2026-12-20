@@ -1016,10 +1016,51 @@ playwright_pjecalc.py (Automação)
 >    quando a base da multa não usa o saldo (senão o saldo seria inócuo —
 >    comportamento anterior preservado, `test_inv95`).
 >
-> ⚠️ Ainda **não validado no PJE-Calc** (nenhuma execução com essa combinação).
-> Por isso o prompt NÃO ensina este caso. Protegido por
+> Validado no PJE-Calc em 20/12/2026 (0001723-20) e ensinado no prompt desde
+> então — ver "FGTS e multa de 40% do contrato: só pela página FGTS". Protegido por
 > `tests/test_webapp_mcp.py::test_saldo_fgts_sem_deducao_so_quando_a_base_da_multa_usa_o_saldo`.
 > Extrato fictício usado no teste: `docs/exemplos/extrato_fgts_simulado_0001484-16.csv`.
+
+---
+
+## Regra obrigatória — FGTS e multa de 40% do contrato: só pela página FGTS, nunca como verba (20/12/2026) — NÃO REVERTER
+
+> **Regra do usuário:** *"salvo nas verbas pós-contrato, o FGTS e a multa de 40%
+> devem ser sempre apurados via página do FGTS."*
+>
+> **0001723-20 e 0001713-73 (16 e 19/12/2026):** a extração saiu certa; a
+> verba autônoma (`MULTA DE 40% SOBRE DEPÓSITOS DO FGTS`, Manual, informada)
+> nasceu numa alteração da prévia feita pelo assistente no conector
+> (`pjecalc_alterar_previa`), para cobrar os 40% sobre depósitos já feitos sem
+> abatê-los do FGTS devido. O caminho correto existia no bot (seção "Saldo do
+> FGTS na base da multa, sem dedução", acima) mas não era ensinado, e nada
+> recusava a verba. Varredura das 389 prévias: também 0000632-89 (verba `FGTS`
+> do contrato inteiro, com PJC), 0001355-11 e 0000439-74.
+>
+> **Camadas:**
+> - **Schema** (`PreviaCalculoV2._verifica_fgts_fora_das_verbas`,
+>   `eh_verba_de_fgts`): verba principal cujo nome/alvo é FGTS ou
+>   multa/indenização de 40% vira pendência em `campos_faltantes` (prévia
+>   INCOMPLETA — não confirma nem executa; aparece em `pjecalc_validar`), com a
+>   orientação do caminho. Permitida só a pós-contratual: `periodo_inicio ≥`
+>   dispensa e `periodo_fim >` dispensa. Não casa "ADICIONAL DE INSALUBRIDADE
+>   40%" nem a multa do art. 467.
+> - **Prompt** (`FGTS e multa de 40% SEMPRE na seção FGTS`, que o guia do
+>   conector também entrega): 40% sobre depósitos já feitos sem abatê-los →
+>   `fgts.saldos_a_deduzir` + `incidencia=SOBRE_TOTAL_DEVIDO_MAIS_SAQUE_E_OU_SALDO`
+>   + `deduzir_do_fgts=false`.
+> - Bot inalterado.
+>
+> **Validado em 20/12/2026** no PJE-Calc 2.16.0 fora do servidor, com a prévia
+> do 0001723-20 corrigida (verba retirada, saldo R$ 363,46 em 04/11/2026, base
+> "Devido (+) Saldo", sem dedução): FGTS 8% R$ 428,26 (não abatido), linha
+> "SAQUE E/OU SALDO DE FGTS" R$ 363,46 e "MULTA DE 40% SOBRE FGTS (DEVIDO +
+> SALDO E/OU SAQUE)" = 791,72 × 40% = R$ 316,69; liquidação sem erro,
+> fidelidade 100%. ⚠️ Ainda sem execução no servidor. Sem caminho definido:
+> multa de 40% JÁ DEPOSITADA a abater (0001713-73, R$ 673,50).
+> O bot não lê `recolhimentos_existentes` (só o saldo) — não há dedução em
+> dobro, ao contrário do que o registro do 0001723-20 afirma.
+> Testes: `tests/test_fgts_fora_das_verbas.py`.
 
 ---
 

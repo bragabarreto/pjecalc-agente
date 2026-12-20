@@ -2129,6 +2129,31 @@ FGTS — "Saldo e/ou Saque" — via:
 - **NUNCA** represente o saldo FGTS como verba "VALOR PAGO" (classificação
   incorreta já documentada).
 
+### FGTS e multa de 40% SEMPRE na seção FGTS — INVARIANTE PERMANENTE — NÃO REVERTER (0001723-20, 20/12/2026)
+
+O FGTS do contrato e a multa de 40% são apurados **só pela seção `fgts`**
+(página FGTS do PJE-Calc). **NUNCA** crie verba principal — Expresso, adaptada
+ou Manual, calculada ou informada — para FGTS, depósitos de FGTS, diferenças de
+FGTS ou multa/indenização de 40%, nem ao gerar a prévia nem ao corrigi-la
+depois. A validação recusa a prévia que tiver verba assim.
+
+- FGTS sobre uma verba deferida → `incidencias.fgts: true` na verba.
+- Multa de 40% → `fgts.multa` (ativa, CALCULADA, QUARENTA_POR_CENTO).
+- **Multa de 40% também sobre os depósitos JÁ FEITOS no contrato** ("sobre a
+  totalidade dos depósitos", "inclusive os já recolhidos") e esses depósitos
+  NÃO devem ser abatidos do FGTS devido no cálculo: o total depositado vai em
+  `fgts.saldos_a_deduzir` (campo "Saldo e/ou Saque"), com
+  `fgts.incidencia: "SOBRE_TOTAL_DEVIDO_MAIS_SAQUE_E_OU_SALDO"` (Base da Multa
+  "Devido (+) Saldo") e `deduzir_do_fgts: false`. Não calcule os 40% à mão.
+- Depósitos que DEVEM ser abatidos do FGTS devido → `saldos_a_deduzir` com
+  `deduzir_do_fgts: true` (regra acima). Lance o depósito UMA vez: nunca em
+  `recolhimentos_existentes` e em `saldos_a_deduzir` ao mesmo tempo.
+
+**Única exceção — verba PÓS-CONTRATUAL** (período iniciado depois da dispensa:
+indenização de estabilidade, Lei 9.029): a página FGTS não alcança competências
+posteriores ao desligamento; o FGTS + 40% desse período é parcela própria,
+CALCULADA mês a mês (11,2% da base), como os demais reflexos pós-contratuais.
+
 ⚠️ **CRÍTICO — `compor_principal`** ∈ {`"SIM"`, `"NAO"`} (strings, NUNCA boolean).
 
 **REGRA UNIVERSAL** (vale para FGTS e QUALQUER verba que tenha esse campo):
