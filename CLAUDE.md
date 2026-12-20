@@ -405,6 +405,38 @@ playwright_pjecalc.py (Automação)
 > máx. 370) e são cortadas pelo PJE-Calc; por determinação do usuário não são
 > encurtadas. Testes: `tests/test_limite_comentarios.py`.
 
+## Dano moral atualizado desde o ajuizamento e periciais da União lidos da sentença (20/12/2026)
+
+> **0001097-98:** a prévia saiu com o dano moral no DESLIGAMENTO (o comentário
+> da própria extração dizia "desde o ajuizamento") e sem os honorários
+> periciais a cargo da União, que só apareciam na última linha do dispositivo.
+> As duas correções foram feitas à mão na prévia e levadas à extração a pedido
+> do usuário.
+>
+> **Dano moral.** O PJE-Calc corrige a verba a partir da data da ocorrência.
+> Quando a sentença manda atualizar só a partir do ajuizamento (ADC 58 +
+> E-RR-202-65.2011.5.04.0030 da SDI-1, afastado o critério cindido da Súmula
+> 439) e o ajuizamento é posterior à dispensa: `ocorrencia_pagamento=MENSAL`,
+> `periodo_inicio = periodo_fim = data do ajuizamento` (um dia → uma ocorrência
+> com o valor informado; data posterior à dispensa só é aceita com MENSAL).
+> Validado nas execuções 5 e 6 do caso (índice 1,010003694; no desligamento o
+> bruto saía R$ 14,41 maior). Prompt (`DANO MORAL ATUALIZADO DESDE O
+> AJUIZAMENTO`) + normalizer `_norm_dano_moral_no_ajuizamento`, que só age com
+> sinal: o texto da sentença cita o precedente, ou a extração pôs o início do
+> período no mês do ajuizamento. Sentença silente ou que aplica a Súmula 439
+> fica no DESLIGAMENTO; a preferência `dano_moral_sumula_439=sim` também.
+> ⚠️ Ajuizamento mais de 100 dias depois da dispensa não foi executado no
+> PJE-Calc (o término do cálculo passa a ser o ajuizamento).
+>
+> **Periciais da União.** `_norm_periciais_uniao_pelo_texto` (antes de
+> `_norm_comentarios_calculo`): se o texto da sentença traz "honorários
+> periciais … pela/a cargo da União" (até 350 caracteres adiante; vale a última
+> passagem) e a prévia não tem o honorário nem a frase, o honorário é reposto
+> com devedor União — ou o pericial lançado contra o reclamante é corrigido — e
+> vira a frase do comentário. Pericial devido pela reclamada não é tocado.
+>
+> Testes: `tests/test_dano_moral_ajuizamento_periciais_texto.py`.
+
 ## Regra obrigatória — Evolução salarial = OCORRÊNCIAS de 1 histórico, não N históricos (#80-L)
 
 > **Quando um histórico salarial INFORMADO tem evolução de valores ao longo do

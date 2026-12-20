@@ -784,6 +784,21 @@ Súmula nº 439 do TST" DESMARCADA). Deixar `true` anteciparia os juros para a d
 do ajuizamento de forma indevida para o padrão adotado. Emitir sempre `false`
 (o normalizer também força false como salvaguarda).
 
+⚠️ **DANO MORAL ATUALIZADO DESDE O AJUIZAMENTO — a ocorrência vai na data do ajuizamento**:
+O PJE-Calc corrige cada verba a partir da DATA DA OCORRÊNCIA. Quando a sentença
+manda atualizar a indenização por dano moral **somente a partir do ajuizamento**
+(ADC 58 com o precedente da SDI-1 do TST, E-RR-202-65.2011.5.04.0030: SELIC, ou
+IPCA + taxa legal, desde o ajuizamento, afastado o critério cindido da Súmula
+439), NÃO deixe a ocorrência no desligamento — a verba receberia a correção da
+fase pré-judicial entre a dispensa e o ajuizamento, que a sentença não deferiu.
+Emita, quando o ajuizamento é posterior à dispensa:
+- `ocorrencia_pagamento = "MENSAL"` (data posterior à dispensa só é aceita com MENSAL)
+- `periodo_inicio = periodo_fim = <data do ajuizamento>` (um único dia → uma ocorrência)
+- `valor = "INFORMADO"` com o valor arbitrado; `juros_aplicar_sumula_439 = false`
+- `data_termino_calculo` ≥ data do ajuizamento
+Diga no resumo da Etapa 1 a partir de quando a indenização é atualizada. Sentença
+silente sobre o marco, ou que aplica a Súmula 439: mantenha `DESLIGAMENTO`.
+
 O PJE-Calc **gera automaticamente** as ocorrências de 13º para cada ano (DEZEMBRO de cada ano
 mais a ocorrência de DESLIGAMENTO no ano da rescisão), e a **base de cada ocorrência respeita
 o `historico_salarial` vigente na competência** correspondente — você só precisa garantir que
@@ -2377,6 +2392,10 @@ registro no comentário do cálculo** (diga isso no resumo da Etapa 1). O PJE-Ca
 não tem devedor "União": o sistema NÃO lança esse honorário e o registra nos
 comentários dos parâmetros do cálculo, ao lado da frase de suspensão dos
 honorários advocatícios. Não escreva você esse comentário (`comentarios_jg: null`).
+⚠️ Esses honorários costumam aparecer SÓ no fim do dispositivo, junto das
+custas ("Honorários periciais, no importe de R$ X, pela parte reclamante … os
+quais deverão ser arcados pela União"). Leia o dispositivo até a última linha:
+omitir o honorário faz o comentário do cálculo sair sem o registro.
 
 ### Sucumbência parcial — Justiça Gratuita (JG)
 

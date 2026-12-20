@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import calendar
 import copy
+import re
 from typing import Any
 
 
@@ -2211,6 +2212,87 @@ def _frases_periciais_uniao(hons: list[dict[str, Any]]) -> list[str]:
     return list(dict.fromkeys(frases))
 
 
+_RE_PERICIAIS = re.compile(r"honor[aá]rios\s+periciais", re.I)
+_RE_PELA_UNIAO = re.compile(
+    r"(?:pel[ao]|(?:[aà]\s+cargo|[aà]\s+conta|[aà]s\s+expensas|responsabilidade|encargo)\s+d[ao])"
+    r"\s+(?:pr[oó]pria\s+)?Uni[aã]o", re.I)
+_RE_VALOR_BRL = re.compile(r"R\$\s*([\d.]+,\d{2})")
+
+
+def _periciais_uniao_no_texto(sentenca_texto: Any) -> tuple[bool, float | None]:
+    """A sentença põe os honorários periciais a cargo da União? → (sim, valor).
+
+    Vale a ÚLTIMA passagem "honorários periciais … pela/a cargo da União" (o
+    dispositivo vem no fim); a União tem de aparecer até 350 caracteres depois.
+    """
+    texto = str(sentenca_texto or "")
+    achado: tuple[bool, float | None] = (False, None)
+    for m in _RE_PERICIAIS.finditer(texto):
+        trecho = texto[m.end():m.end() + 350]
+        u = _RE_PELA_UNIAO.search(trecho)
+        if not u:
+            continue
+        v = _RE_VALOR_BRL.search(trecho[:u.start()])
+        valor = None
+        if v:
+            try:
+                valor = float(v.group(1).replace(".", "").replace(",", "."))
+            except ValueError:
+                valor = None
+        achado = (True, valor)
+    return achado
+
+
+def _norm_periciais_uniao_pelo_texto(data: dict[str, Any], sentenca_texto: str | None = None) -> None:
+    """Honorários periciais a cargo da União que a extração não registrou.
+
+    0001097-98 (20/12/2026): a sentença fixou R$ 1.000,00 de honorários
+    periciais "arcados pela União Federal"; a prévia saiu sem o honorário e o
+    comentário do cálculo sem a frase. Aqui o honorário é reposto com devedor
+    União (ou o pericial lançado contra o reclamante é corrigido) e
+    `_norm_comentarios_calculo`, logo depois, o converte na frase do comentário.
+    Só age com o texto da sentença e sem frase da União já gravada.
+    """
+    if not isinstance(data, dict) or not sentenca_texto or not str(sentenca_texto).strip():
+        return
+    sim, valor = _periciais_uniao_no_texto(sentenca_texto)
+    if not sim:
+        return
+    pc = data.get("parametros_calculo") if isinstance(data.get("parametros_calculo"), dict) else {}
+    txt = str(pc.get("comentarios_jg") or "")
+    i = txt.find(_MARCA_PERICIAIS_UNIAO)
+    if i >= 0 and "União" in txt[i:]:
+        return
+    hons = data.get("honorarios")
+    if not isinstance(hons, list):
+        hons = []
+        data["honorarios"] = hons
+    periciais = [h for h in hons if isinstance(h, dict)
+                 and str(h.get("tipo_honorario") or "").upper().startswith("PERICIAIS")]
+    if any(str(h.get("tipo_devedor") or "").upper() == _DEVEDOR_UNIAO for h in periciais):
+        return
+    import logging
+    _log = logging.getLogger(__name__)
+    do_reclamante = [h for h in periciais if str(h.get("tipo_devedor") or "").upper() == "RECLAMANTE"]
+    if do_reclamante:
+        for h in do_reclamante:
+            h["tipo_devedor"] = _DEVEDOR_UNIAO
+        _log.warning("Normalizer: honorários periciais lançados contra o reclamante — a sentença os "
+                     "põe a cargo da União; devedor corrigido")
+        return
+    if periciais:
+        return  # pericial devido pela reclamada: outra perícia; não mexer
+    hons.append({
+        "tipo_honorario": "PERICIAIS_OUTROS",
+        "tipo_devedor": _DEVEDOR_UNIAO,
+        "tipo_valor": "INFORMADO",
+        "valor_informado_brl": valor,
+        "credor": {"nome": ""},
+    })
+    _log.warning("Normalizer: sentença fixa honorários periciais a cargo da União (R$ %s) e a "
+                 "extração não os registrou — anotados no comentário do cálculo", valor)
+
+
 def _norm_comentarios_calculo(data: dict[str, Any]) -> dict[str, Any]:
     """Monta `parametros_calculo.comentarios_jg` (campo Comentários de Dados do Cálculo).
 
@@ -2333,6 +2415,64 @@ def _norm_aviso_previo_divisor_30(data: dict[str, Any]) -> None:
             "— base diária Lei 12.506/2011",
             v.get("nome_pjecalc"), old_div, q_val, q["valor"],
         )
+
+
+_RE_PRECEDENTE_DANO_MORAL_AJUIZAMENTO = re.compile(r"202-65\.2011\.5\.04\.0030")
+
+
+def _norm_dano_moral_no_ajuizamento(data: dict[str, Any], sentenca_texto: str | None = None) -> None:
+    """Dano moral atualizado DESDE O AJUIZAMENTO ⇒ ocorrência na data do ajuizamento.
+
+    O PJE-Calc corrige a verba a partir da data da ocorrência. Com ocorrência no
+    DESLIGAMENTO, a indenização recebe a correção da fase pré-judicial entre a
+    dispensa e o ajuizamento, que a sentença não manda (0001097-98, 20/12/2026:
+    R$ 14,41 a mais no bruto). A data posterior à dispensa só é aceita com
+    ocorrência MENSAL: período de um dia = o ajuizamento, uma ocorrência com o
+    valor informado.
+
+    Só quando a sentença manda. Sinais: (1) o texto cita o precedente da SDI-1
+    do TST (E-RR-202-65.2011.5.04.0030 — SELIC desde o ajuizamento, afastado o
+    critério cindido da Súmula 439); (2) a própria extração pôs o início do
+    período no mês do ajuizamento, sem conseguir modelar a ocorrência.
+    Idempotente. Ajuizamento anterior à dispensa não é alterado.
+    """
+    if not isinstance(data, dict):
+        return
+    pc = data.get("parametros_calculo")
+    if not isinstance(pc, dict):
+        return
+    _meta = data.get("meta")
+    if isinstance(_meta, dict) and (_meta.get("preferencias") or {}).get("dano_moral_sumula_439") == "sim":
+        return  # o usuário optou pelo critério da Súmula 439
+    aj, dem = pc.get("data_ajuizamento"), pc.get("data_demissao")
+    d_aj, d_dem = _fer_parse(aj), _fer_parse(dem)
+    if not d_aj or not d_dem or d_aj <= d_dem:
+        return
+    pelo_texto = bool(sentenca_texto) and bool(
+        _RE_PRECEDENTE_DANO_MORAL_AJUIZAMENTO.search(str(sentenca_texto)))
+    import logging
+    _log = logging.getLogger(__name__)
+    for v in data.get("verbas_principais") or []:
+        if not isinstance(v, dict):
+            continue
+        nome = (str(v.get("nome_pjecalc") or "") + " " + str(v.get("expresso_alvo") or "")).upper()
+        if "DANO MORAL" not in nome:
+            continue
+        p = v.get("parametros")
+        if not isinstance(p, dict) or str(p.get("valor") or "").upper() != "INFORMADO":
+            continue
+        if str(p.get("ocorrencia_pagamento") or "").upper() != "DESLIGAMENTO":
+            continue
+        d_pi = _fer_parse(p.get("periodo_inicio"))
+        pela_extracao = bool(d_pi and (d_pi.year, d_pi.month) == (d_aj.year, d_aj.month)
+                             and (d_aj.year, d_aj.month) != (d_dem.year, d_dem.month))
+        if not (pelo_texto or pela_extracao):
+            continue
+        p["ocorrencia_pagamento"] = "MENSAL"
+        p["periodo_inicio"] = aj
+        p["periodo_fim"] = aj
+        _log.warning("Normalizer: DANO MORAL '%s' com atualização desde o ajuizamento — ocorrência "
+                     "MENSAL em %s (era DESLIGAMENTO)", v.get("nome_pjecalc"), aj)
 
 
 def _norm_dano_moral_sumula_439_false(data: dict[str, Any]) -> None:
@@ -4117,6 +4257,7 @@ def normalize_v2_json(
         data["parametros_calculo"] = _norm_parametros(data["parametros_calculo"])
 
     # 1b. Comentários JG — concordância "parte reclamante/reclamada — NOME, beneficiária"
+    _norm_periciais_uniao_pelo_texto(data, sentenca_texto=sentenca_texto)
     data = _norm_comentarios_calculo(data)
 
     # 2. FGTS — multa + recolhimentos + saldo a deduzir
@@ -4344,6 +4485,7 @@ def normalize_v2_json(
     # (multa normativa etc.) tem o período restrito ao mês — o PJE-Calc gera
     # 1 ocorrência, sem depender da Fase 5 (grade de ocorrências).
     _norm_informado_ocorrencia_unica_periodo_mes(data)
+    _norm_dano_moral_no_ajuizamento(data, sentenca_texto=sentenca_texto)
     _norm_ocorrencias_calculada_devido_zero(data)
 
     # 4b. Cartão de Ponto — sanitização + migração + defaults
