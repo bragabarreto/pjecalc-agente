@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="ocorrencias-pago-empresaRat1986" language="groovy" pageWidth="842" pageHeight="595" orientation="Landscape" columnWidth="802" leftMargin="20" rightMargin="20" topMargin="0" bottomMargin="0">
+	<property name="ireport.zoom" value="1.3310000000000004"/>
+	<property name="ireport.x" value="0"/>
+	<property name="ireport.y" value="192"/>
 	<style name="default" isDefault="true" pattern="" fontName="SansSerif" fontSize="10" isBold="false" isItalic="false" isUnderline="false" isStrikeThrough="false" isPdfEmbedded="false"/>
-	<style name="default-bold" isDefault="false" style="default" fontSize="10" isBold="true" isItalic="false" isUnderline="false" isStrikeThrough="false" pdfFontName="Helvetica" isPdfEmbedded="false"/>
-	<style name="titulo" isDefault="false" style="default" fontName="SansSerif" fontSize="12" isBold="true" isItalic="false" isUnderline="false" isStrikeThrough="false" pdfFontName="Helvetica" isPdfEmbedded="false"/>
-	<style name="header" isDefault="false" style="default" forecolor="#000000" backcolor="#CCCCCC" fill="Solid" fontName="SansSerif" fontSize="8" isBold="true" isItalic="false" isUnderline="false" isStrikeThrough="false" pdfFontName="Helvetica" isPdfEmbedded="false">
+	<style name="default-bold" style="default" fontSize="10" isBold="true" isItalic="false" isUnderline="false" isStrikeThrough="false" pdfFontName="Helvetica" isPdfEmbedded="false"/>
+	<style name="titulo" style="default" fontName="SansSerif" fontSize="12" isBold="true" isItalic="false" isUnderline="false" isStrikeThrough="false" pdfFontName="Helvetica" isPdfEmbedded="false"/>
+	<style name="header" style="default" forecolor="#000000" backcolor="#CCCCCC" fill="Solid" fontName="SansSerif" fontSize="8" isBold="true" isItalic="false" isUnderline="false" isStrikeThrough="false" pdfFontName="Helvetica" isPdfEmbedded="false">
 		<box leftPadding="2" rightPadding="2">
 			<pen lineWidth="1.0" lineStyle="Solid"/>
 			<topPen lineWidth="1.0" lineStyle="Solid"/>
@@ -12,7 +15,7 @@
 			<rightPen lineWidth="1.0" lineStyle="Solid"/>
 		</box>
 	</style>
-	<style name="cell" isDefault="false" style="default" forecolor="#000000" fill="Solid" fontName="SansSerif" fontSize="8" isBold="false" isItalic="false" isUnderline="false" isStrikeThrough="false" isPdfEmbedded="false">
+	<style name="cell" style="default" forecolor="#000000" fill="Solid" fontName="SansSerif" fontSize="8" isBold="false" isItalic="false" isUnderline="false" isStrikeThrough="false" isPdfEmbedded="false">
 		<box leftPadding="2" rightPadding="2">
 			<pen lineWidth="1.0" lineStyle="Solid"/>
 			<topPen lineWidth="1.0" lineStyle="Solid"/>
@@ -21,7 +24,7 @@
 			<rightPen lineWidth="1.0" lineStyle="Solid"/>
 		</box>
 	</style>
-	<style name="subtitle" isDefault="false" style="default" forecolor="#000000" backcolor="#CCCCCC" fill="Solid" fontName="SansSerif" fontSize="8" isBold="true" isItalic="false" isUnderline="false" isStrikeThrough="false" pdfFontName="Helvetica" isPdfEmbedded="false">
+	<style name="subtitle" style="default" forecolor="#000000" backcolor="#CCCCCC" fill="Solid" fontName="SansSerif" fontSize="8" isBold="true" isItalic="false" isUnderline="false" isStrikeThrough="false" pdfFontName="Helvetica" isPdfEmbedded="false">
 		<box topPadding="2" leftPadding="2" bottomPadding="2" rightPadding="2">
 			<pen lineWidth="0.0" lineStyle="Solid"/>
 			<topPen lineWidth="0.0" lineStyle="Solid"/>
@@ -30,7 +33,7 @@
 			<rightPen lineWidth="0.0" lineStyle="Solid"/>
 		</box>
 	</style>
-	<style name="subtitlevalue" isDefault="false" style="default" forecolor="#000000" backcolor="#CCCCCC" fill="Solid" fontName="SansSerif" fontSize="8" isBold="false" isItalic="false" isUnderline="false" isStrikeThrough="false" pdfFontName="Helvetica" isPdfEmbedded="false">
+	<style name="subtitlevalue" style="default" forecolor="#000000" backcolor="#CCCCCC" fill="Solid" fontName="SansSerif" fontSize="8" isBold="false" isItalic="false" isUnderline="false" isStrikeThrough="false" pdfFontName="Helvetica" isPdfEmbedded="false">
 		<box topPadding="2" leftPadding="45" bottomPadding="2" rightPadding="2">
 			<pen lineWidth="1.0" lineStyle="Solid"/>
 			<topPen lineWidth="1.0" lineStyle="Solid"/>
@@ -74,7 +77,7 @@
 				<textFieldExpression class="java.lang.String"><![CDATA["Rendimentos Recebidos Acumuladamente Relativos a Anos-Calendário Anteriores ao do Recebimento - " + $P{irpf}.periodoAnterior]]></textFieldExpression>
 			</textField>
 		</band>
-		<band height="28" splitType="Stretch">
+		<band height="43" splitType="Stretch">
 			<printWhenExpression><![CDATA[$P{irpf}.acumuladoAnterior]]></printWhenExpression>
 			<staticText>
 				<reportElement style="default-bold" mode="Opaque" x="0" y="0" width="802" height="14" backcolor="#FFFFFF"/>
@@ -84,22 +87,29 @@
 				<text><![CDATA[ Nome: TRIBUTAÇÃO EXCLUSIVA]]></text>
 			</staticText>
 			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="subtitlevalue" positionType="Float" mode="Opaque" x="0" y="14" width="802" height="14" />
+				<reportElement style="subtitlevalue" positionType="Float" mode="Opaque" x="0" y="29" width="802" height="14"/>
 				<textElement verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[$P{irpf}.formulaAnosAnteriores]]></textFieldExpression>
 			</textField>
 			<staticText>
-				<reportElement style="subtitle" positionType="Float" x="0" y="14" width="152" height="14"/>
+				<reportElement style="subtitle" positionType="Float" x="0" y="29" width="152" height="14"/>
 				<textElement>
 					<font isBold="true"/>
 				</textElement>
 				<text><![CDATA[Base(s): ]]></text>
 			</staticText>
+			<textField>
+				<reportElement style="default-bold" mode="Opaque" x="0" y="14" width="802" height="14" backcolor="#FFFFFF"/>
+				<textElement verticalAlignment="Middle" markup="none">
+					<font size="10"/>
+				</textElement>
+				<textFieldExpression class="java.lang.String"><![CDATA[" Quant. de Meses: "+$P{irpf}.ocorrenciaAcumuladoAnterior.meses]]></textFieldExpression>
+			</textField>
 		</band>
-		<band height="61" splitType="Stretch">
+		<band height="74" splitType="Stretch">
 			<printWhenExpression><![CDATA[$P{irpf}.acumuladoAnterior]]></printWhenExpression>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="57" y="0" width="57" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="57" y="0" width="52" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Juros]]></text>
 			</staticText>
@@ -109,117 +119,117 @@
 				<text><![CDATA[Verbas]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="162" y="0" width="57" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="109" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Contribuição Social]]></text>
+				<text><![CDATA[Contrib. Social]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="219" y="0" width="57" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="163" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Previdência Privada]]></text>
+				<text><![CDATA[Previd. Privada]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="276" y="0" width="57" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="217" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Pensão Alimentícia]]></text>
+				<text><![CDATA[Pensão Aliment.]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="333" y="0" width="57" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="271" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Honorários]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="390" y="0" width="57" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="325" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Dependentes]]></text>
+				<text><![CDATA[Depend.]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="447" y="0" width="57" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="379" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Aposentado > 65 anos]]></text>
+				<text><![CDATA[Aposent. > 65 anos]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="504" y="0" width="57" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="487" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Base]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="561" y="0" width="57" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="544" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Faixa]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="618" y="0" width="57" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="601" y="0" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Alíquota]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="675" y="0" width="57" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="649" y="0" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Dedução]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="732" y="0" width="70" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="745" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Devido]]></text>
 			</staticText>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="57" y="28" width="57" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="57" y="28" width="52" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaAcumuladoAnterior.juros)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="162" y="28" width="57" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="109" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaAcumuladoAnterior.contribuicaoSocial)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="219" y="28" width="57" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="163" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaAcumuladoAnterior.previdenciaPrivada)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="276" y="28" width="57" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="217" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaAcumuladoAnterior.pensaoAlimenticia)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="333" y="28" width="57" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="271" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaAcumuladoAnterior.honorarios)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="390" y="28" width="57" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="325" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaAcumuladoAnterior.dependentes)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="447" y="28" width="57" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="379" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaAcumuladoAnterior.aposentadoMaior60Anos)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="504" y="28" width="57" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="487" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaAcumuladoAnterior.base)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="561" y="28" width="57" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="544" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[$P{irpf}.ocorrenciaAcumuladoAnterior.faixa]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,##0.00 %" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="618" y="28" width="57" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="601" y="28" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaAcumuladoAnterior.aliquota]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="675" y="28" width="57" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="649" y="28" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaAcumuladoAnterior.deducao]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="732" y="28" width="70" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="745" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaAcumuladoAnterior.devido]]></textFieldExpression>
 			</textField>
@@ -228,15 +238,32 @@
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaAcumuladoAnterior.verbas)]]></textFieldExpression>
 			</textField>
+			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="433" y="28" width="54" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaAcumuladoAnterior.descontoSimplificado)]]></textFieldExpression>
+			</textField>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="114" y="0" width="48" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="433" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Quant. de Meses]]></text>
+				<text><![CDATA[Desc. Simplificado]]></text>
 			</staticText>
-			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="114" y="28" width="48" height="28"/>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="697" y="0" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<textFieldExpression class="java.lang.String"><![CDATA[$P{irpf}.ocorrenciaAcumuladoAnterior.meses]]></textFieldExpression>
+				<text><![CDATA[Redução]]></text>
+			</staticText>
+			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="697" y="28" width="48" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaAcumuladoAnterior.reducao]]></textFieldExpression>
+			</textField>
+			<textField>
+				<reportElement x="0" y="57" width="802" height="17" isRemoveLineWhenBlank="true">
+					<printWhenExpression><![CDATA[$P{irpf}.ocorrenciaAcumuladoAnterior.faixaIsencao != null || $P{irpf}.ocorrenciaAcumuladoAnterior.faixaReducao != null]]></printWhenExpression>
+				</reportElement>
+				<textElement/>
+				<textFieldExpression class="java.lang.String"><![CDATA[" Faixa de isenção até " + br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaAcumuladoAnterior.faixaIsencao) + " / Faixa de redução até " + br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaAcumuladoAnterior.faixaReducao)]]></textFieldExpression>
 			</textField>
 		</band>
 		<band height="30" splitType="Stretch">
@@ -259,7 +286,7 @@
 				<text><![CDATA[ Nome: TRIBUTAÇÃO NORMAL]]></text>
 			</staticText>
 			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="subtitlevalue" positionType="Float" mode="Opaque" x="0" y="14" width="802" height="14" />
+				<reportElement style="subtitlevalue" positionType="Float" mode="Opaque" x="0" y="14" width="802" height="14"/>
 				<textElement verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[$P{irpf}.formulaNormal]]></textFieldExpression>
 			</textField>
@@ -271,137 +298,164 @@
 				<text><![CDATA[Base(s): ]]></text>
 			</staticText>
 		</band>
-		<band height="61">
+		<band height="74">
 			<printWhenExpression><![CDATA[$P{irpf}.tributacaoNormal]]></printWhenExpression>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="61" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="57" y="0" width="52" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Juros]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="0" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="0" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Verbas]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="122" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="109" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Contribuição Social]]></text>
+				<text><![CDATA[Contrib. Social]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="183" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="163" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Previdência Privada]]></text>
+				<text><![CDATA[Previd. Privada]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="244" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="217" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Pensão Alimentícia]]></text>
+				<text><![CDATA[Pensão Aliment.]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="305" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="271" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Honorários]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="366" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="325" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Dependentes]]></text>
+				<text><![CDATA[Depend.]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="427" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="379" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Aposentado > 65 anos]]></text>
+				<text><![CDATA[Aposent. > 65 anos]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="488" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="487" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Base]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="549" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="544" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Faixa]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="610" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="601" y="0" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Alíquota]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="671" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="649" y="0" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Dedução]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="732" y="0" width="70" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="745" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Devido]]></text>
 			</staticText>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="61" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="57" y="28" width="52" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoNormal.juros)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="122" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="109" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoNormal.contribuicaoSocial)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="183" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="163" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoNormal.previdenciaPrivada)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="244" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="217" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoNormal.pensaoAlimenticia)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="305" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="271" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoNormal.honorarios)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="366" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="325" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoNormal.dependentes)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="427" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="379" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoNormal.aposentadoMaior60Anos)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="488" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="487" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoNormal.base)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="549" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="544" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[$P{irpf}.ocorrenciaTributacaoNormal.faixa]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,##0.00 %" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="610" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="601" y="28" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaTributacaoNormal.aliquota]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="671" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="649" y="28" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaTributacaoNormal.deducao]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="732" y="28" width="70" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="745" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaTributacaoNormal.devido]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="0" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="0" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoNormal.verbas)]]></textFieldExpression>
+			</textField>
+			<textField>
+				<reportElement x="0" y="57" width="802" height="17" isRemoveLineWhenBlank="true">
+					<printWhenExpression><![CDATA[$P{irpf}.ocorrenciaAcumuladoAnterior.faixaIsencao != null || $P{irpf}.ocorrenciaAcumuladoAnterior.faixaReducao != null]]></printWhenExpression>
+				</reportElement>
+				<textElement/>
+				<textFieldExpression class="java.lang.String"><![CDATA[" Faixa de isenção até " + br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoNormal.faixaIsencao) + " / Faixa de redução até " + br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoNormal.faixaReducao)]]></textFieldExpression>
+			</textField>
+			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="433" y="28" width="54" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoNormal.descontoSimplificado)]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="433" y="0" width="54" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Desc. Simplificado]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="697" y="0" width="48" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Redução]]></text>
+			</staticText>
+			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="697" y="28" width="48" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaTributacaoNormal.reducao]]></textFieldExpression>
 			</textField>
 		</band>
 		<band height="28" splitType="Stretch">
@@ -414,7 +468,7 @@
 				<text><![CDATA[ Nome: TRIBUTAÇÃO EXCLUSIVA]]></text>
 			</staticText>
 			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="subtitlevalue" positionType="Float" mode="Opaque" x="0" y="14" width="802" height="14" />
+				<reportElement style="subtitlevalue" positionType="Float" mode="Opaque" x="0" y="14" width="802" height="14"/>
 				<textElement verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[$P{irpf}.formulaExclusiva]]></textFieldExpression>
 			</textField>
@@ -426,138 +480,165 @@
 				<text><![CDATA[Base(s): ]]></text>
 			</staticText>
 		</band>
-		<band height="61">
+		<band height="74">
 			<printWhenExpression><![CDATA[$P{irpf}.tributacaoExclusiva]]></printWhenExpression>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="61" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="57" y="0" width="52" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Juros]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="0" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="0" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Verbas]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="122" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="109" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Contribuição Social]]></text>
+				<text><![CDATA[Contrib. Social]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="183" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="163" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Previdência Privada]]></text>
+				<text><![CDATA[Previd. Privada]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="244" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="217" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Pensão Alimentícia]]></text>
+				<text><![CDATA[Pensão Aliment.]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="305" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="271" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Honorários]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="366" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="325" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Dependentes]]></text>
+				<text><![CDATA[Depend.]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="427" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="379" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Aposentado > 65 anos]]></text>
+				<text><![CDATA[Aposent. > 65 anos]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="488" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="487" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Base]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="549" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="544" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Faixa]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="610" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="601" y="0" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Alíquota]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="671" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="649" y="0" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Dedução]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="732" y="0" width="70" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="745" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Devido]]></text>
 			</staticText>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="61" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="57" y="28" width="52" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoExclusiva.juros)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="122" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="109" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoExclusiva.contribuicaoSocial)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="183" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="163" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoExclusiva.previdenciaPrivada)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="244" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="217" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoExclusiva.pensaoAlimenticia)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="305" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="271" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoExclusiva.honorarios)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="366" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="325" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoExclusiva.dependentes)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="427" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="379" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoExclusiva.aposentadoMaior60Anos)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="488" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="487" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoExclusiva.base)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="549" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="544" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[$P{irpf}.ocorrenciaTributacaoExclusiva.faixa]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,##0.00 %" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="610" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="601" y="28" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaTributacaoExclusiva.aliquota]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="671" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="649" y="28" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaTributacaoExclusiva.deducao]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="732" y="28" width="70" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="745" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaTributacaoExclusiva.devido]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="0" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="0" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoExclusiva.verbas)]]></textFieldExpression>
 			</textField>
+			<textField>
+				<reportElement x="0" y="57" width="802" height="17" isRemoveLineWhenBlank="true">
+					<printWhenExpression><![CDATA[$P{irpf}.ocorrenciaAcumuladoAnterior.faixaIsencao != null || $P{irpf}.ocorrenciaAcumuladoAnterior.faixaReducao != null]]></printWhenExpression>
+				</reportElement>
+				<textElement/>
+				<textFieldExpression class="java.lang.String"><![CDATA[" Faixa de isenção até " + br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoExclusiva.faixaIsencao) + " / Faixa de redução até " + br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoExclusiva.faixaReducao)]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="433" y="0" width="54" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Desc. Simplificado]]></text>
+			</staticText>
+			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="433" y="28" width="54" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoExclusiva.descontoSimplificado)]]></textFieldExpression>
+			</textField>
+			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="697" y="28" width="48" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaTributacaoExclusiva.reducao]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="697" y="0" width="48" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Redução]]></text>
+			</staticText>
 		</band>
 		<band height="28" splitType="Stretch">
 			<printWhenExpression><![CDATA[$P{irpf}.tributacaoEmSeparado]]></printWhenExpression>
@@ -569,7 +650,7 @@
 				<text><![CDATA[ Nome: TRIBUTAÇÃO EM SEPARADO]]></text>
 			</staticText>
 			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="subtitlevalue" positionType="Float" mode="Opaque" x="0" y="14" width="802" height="14" />
+				<reportElement style="subtitlevalue" positionType="Float" mode="Opaque" x="0" y="14" width="802" height="14"/>
 				<textElement verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[$P{irpf}.formulaSeparado]]></textFieldExpression>
 			</textField>
@@ -581,154 +662,181 @@
 				<text><![CDATA[Base(s): ]]></text>
 			</staticText>
 		</band>
-		<band height="61">
+		<band height="74">
 			<printWhenExpression><![CDATA[$P{irpf}.tributacaoEmSeparado]]></printWhenExpression>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="61" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="57" y="0" width="52" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Juros]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="0" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="0" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Verbas]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="122" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="109" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Contribuição Social]]></text>
+				<text><![CDATA[Contrib. Social]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="183" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="163" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Previdência Privada]]></text>
+				<text><![CDATA[Previd. Privada]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="244" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="217" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Pensão Alimentícia]]></text>
+				<text><![CDATA[Pensão Aliment.]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="305" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="271" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Honorários]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="366" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="325" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Dependentes]]></text>
+				<text><![CDATA[Depend.]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="427" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="379" y="0" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Aposentado > 65 anos]]></text>
+				<text><![CDATA[Aposent. > 65 anos]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="488" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="487" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Base]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="549" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="544" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Faixa]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="610" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="601" y="0" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Alíquota]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="671" y="0" width="61" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="649" y="0" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Dedução]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="732" y="0" width="70" height="28"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="745" y="0" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Devido]]></text>
 			</staticText>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="61" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="57" y="28" width="52" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoEmSeparado.juros)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="122" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="109" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoEmSeparado.contribuicaoSocial)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="183" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="163" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoEmSeparado.previdenciaPrivada)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="244" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="217" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoEmSeparado.pensaoAlimenticia)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="305" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="271" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoEmSeparado.honorarios)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="366" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="325" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoEmSeparado.dependentes)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="427" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="379" y="28" width="54" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoEmSeparado.aposentadoMaior60Anos)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="488" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="487" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoEmSeparado.base)]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="549" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="544" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[$P{irpf}.ocorrenciaTributacaoEmSeparado.faixa]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,##0.00 %" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="610" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="601" y="28" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaTributacaoEmSeparado.aliquota]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="671" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="649" y="28" width="48" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaTributacaoEmSeparado.deducao]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="732" y="28" width="70" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="745" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaTributacaoEmSeparado.devido]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="0" y="28" width="61" height="28"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="0" y="28" width="57" height="28"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoEmSeparado.verbas)]]></textFieldExpression>
 			</textField>
+			<textField>
+				<reportElement x="0" y="57" width="802" height="17" isRemoveLineWhenBlank="true">
+					<printWhenExpression><![CDATA[$P{irpf}.ocorrenciaAcumuladoAnterior.faixaIsencao != null || $P{irpf}.ocorrenciaAcumuladoAnterior.faixaReducao != null]]></printWhenExpression>
+				</reportElement>
+				<textElement/>
+				<textFieldExpression class="java.lang.String"><![CDATA[" Faixa de isenção até " + br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoEmSeparado.faixaIsencao) + " / Faixa de redução até " + br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoEmSeparado.faixaReducao)]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="433" y="0" width="54" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Desc. Simplificado]]></text>
+			</staticText>
+			<textField isStretchWithOverflow="true" pattern="###0.00;-###0.00" isBlankWhenNull="true">
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="433" y="28" width="54" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($P{irpf}.ocorrenciaTributacaoEmSeparado.descontoSimplificado)]]></textFieldExpression>
+			</textField>
+			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToTallestObject" x="697" y="28" width="48" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.ocorrenciaTributacaoEmSeparado.reducao]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="697" y="0" width="48" height="28"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Redução]]></text>
+			</staticText>
 		</band>
 	</detail>
 	<pageFooter>
 		<band splitType="Stretch"/>
 	</pageFooter>
 	<summary>
-		<band height="14" splitType="Stretch">
+		<band height="21" splitType="Stretch">
 			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
-				<reportElement style="cell" positionType="Float" stretchType="RelativeToBandHeight" mode="Opaque" x="732" y="-5" width="70" height="14" isPrintWhenDetailOverflows="true" backcolor="#CCCCCC"/>
+				<reportElement style="cell" positionType="Float" stretchType="RelativeToBandHeight" mode="Opaque" x="745" y="7" width="57" height="14" isPrintWhenDetailOverflows="true" backcolor="#CCCCCC"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle">
 					<font size="8" isBold="true"/>
 				</textElement>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$P{irpf}.totalDevido]]></textFieldExpression>
 			</textField>
 			<staticText>
-				<reportElement style="header" stretchType="RelativeToBandHeight" mode="Opaque" x="0" y="-5" width="732" height="14" isPrintWhenDetailOverflows="true" backcolor="#CCCCCC"/>
+				<reportElement style="header" stretchType="RelativeToBandHeight" mode="Opaque" x="0" y="7" width="745" height="14" isPrintWhenDetailOverflows="true" backcolor="#CCCCCC"/>
 				<textElement textAlignment="Right" verticalAlignment="Middle">
 					<font size="8"/>
 				</textElement>

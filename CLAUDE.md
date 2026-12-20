@@ -267,29 +267,81 @@ playwright_pjecalc.py (Automação)
 > inicial). ⚠ A alíquota tem 2 casas (`RVLALIQUOTA NUMERIC(5,2)`): fica a até
 > 0,005% da base do valor exato; o quadro mostra a diferença.
 >
-> ⚠ **Não validado em execução real** até a reexecução do 0001097-98; a
-> estrutura de `<Multa>` no PJC vem dos campos da classe `Multa` (não havia
-> PJC com multa no acervo). Testes: `tests/test_multas_indenizacoes.py`.
+> **Validado em 20/12/2026** com a prévia do 0001097-98 contra o PJE-Calc
+> 2.16.0 rodando fora do servidor (duas execuções): multa CALCULADA 2% sobre
+> o Valor Corrigido da Causa = R$ 973,40 (48.669,94 × 2%), sem juros, salva na
+> 1ª tentativa e lida do `<Multa>` do PJC; custas R$ 146,94 sobre 7.347,21
+> (dano moral corrigido + multa); honorários 10% → 8,68% = R$ 637,74 (exato
+> 637,38) e 5% → 4,34% = R$ 318,87 (exato 318,69) na reexecução. ⚠ Ainda sem
+> execução no servidor. Testes: `tests/test_multas_indenizacoes.py`.
 
-## Tabelas de índices do PJE-Calc do servidor: paradas em 02/2026 (20/12/2026)
+## PJE-Calc do servidor: versão 2.16.0 e tabelas atualizadas por rotina (20/12/2026)
 
-> `iniciarPjeCalc.sh` restaura o banco de `.dados/pjecalc.h2.db.template` a cada
-> início do container; o modelo no volume é de 01/04/2026 (IPCA e IPCA-E até
-> 02/2026, taxa legal até 03/2026, SELIC até 02/2026). Liquidação em 12/2026 sai
-> com correção 1,0 e juros 0 nas parcelas vencidas depois.
+> **Antes:** `pjecalc-dist` 2.14.0 com o banco restaurado, a cada início, de um
+> modelo de 01/04/2026 no volume (IPCA e IPCA-E até 02/2026). "Atualizar Online"
+> falhava: o Regional envia `RVLPARCELAFAIXAREDUCAO` (tabela do IR da Lei
+> 15.191/2025), coluna que só existe a partir da 2.16.0. Liquidação em 12/2026
+> saía com correção 1,0 nas parcelas vencidas depois de 02/2026.
 >
-> "Atualizar Online" (Tabelas > Atualização de Tabelas e Índices,
-> `li_tabelas_sincronizar`, select `regional`, botão `atualizarOnline`) **falha
-> no 2.14.0**: o Regional (2.15.x) envia `RVLPARCELAFAIXAREDUCAO` em
-> `TBTABELAIMPOSTORENDA`, coluna que o banco 2.14.0 não tem; a transação é
-> desfeita. As tabelas publicadas pelos TRTs são para a versão 2.15.1 e saem
-> duas vezes por mês desde 12/2025. **Pendente:** atualizar o `pjecalc-dist`
-> para a versão corrente e, depois, rotina que atualiza e regrava o modelo
-> (`scripts/atualizar_tabelas_pjecalc.py` faz só a atualização).
+> **Agora:** 2.16.0 (instalador do TRT-8, publicado em 25/06/2026, MD5
+> `A3795D4074563CE36B39B209C2C6F207`) — a mesma versão dos cálculos definitivos
+> do calculista.
 >
-> Enquanto isso, `pjc_leitura.taxas_do_relatorio` lê no relatório PDF a "Última
-> taxa … relativa a MM/AAAA" e avisa (⚠ no registro, na página do cálculo e em
-> `pjecalc_resultado`) quando ela fica mais de dois meses atrás da liquidação.
+> **O que muda entre 2.14.0 e 2.16.0** (comparação de páginas, classes e banco):
+> - páginas: só `tabela-irpf.xhtml` e duas de Pagamento/Atualização — nenhuma
+>   do fluxo da automação; `verba-calculo.xhtml` difere apenas pelo ajuste do
+>   projeto. Catálogo do Expresso (170 linhas) idêntico depois de atualizado;
+> - cálculo: IR pela Lei 15.191/2025 (isenção e redução) com desconto
+>   simplificado automático, também nos honorários; juros de 2% a.a. e
+>   precatórios (EC 136/2025); cartão de ponto (separação diurna × noturna);
+>   o PJE-Calc passa a recusar a mesma tabela de correção combinada em
+>   sequência; honorários/custas/multa mudam só para Cálculo Externo. A multa
+>   devida ao reclamante continua somada no bruto (base de honorários e custas);
+> - banco: colunas novas de IR (6 tabelas) e duas VIEWS da EC 136/2025 sobre
+>   IPCA e SELIC.
+>
+> **Por que a tentativa de 05/2026 (2.15.1) falhou:** trocou só os JARs sobre o
+> banco antigo; o `hbm2ddl=update` criou as "tabelas" da EC 136 vazias (no
+> banco da versão elas são views) → NPE ao salvar Correção e Juros. **O banco
+> base tem de ser o da versão.**
+>
+> **Peças que andam juntas** (`tests/test_versao_pjecalc.py`):
+> - 3 JARs `pjecalc-{base,integracao,negocio}`, classes/relatórios da webapp e
+>   `bin/pjecalc.jar` da mesma versão;
+> - `persistence.xml` = o `persistence.xml.tmp` do instalador com
+>   `hbm2ddl.auto=update` (lista as entidades novas);
+> - ajustes do projeto preservados: `components.xml` (flush AUTO, timeouts),
+>   `META-INF/context.xml` (H2 em modo servidor), `verba-calculo.xhtml`
+>   (`conversationPropagation join`), `server.xml` (`deployXML`);
+> - `pjecalc-dist/.dados/pjecalc.h2.db` = banco do instalador + "Atualizar
+>   Online" (sem cálculo algum). A imagem o copia para `h2-base/` (fora do
+>   volume `.dados`, que esconde o que a imagem traz) e `iniciarPjeCalc.sh`
+>   restaura a partir dele.
+>
+> **Receita para a próxima versão:** extrair o instalador com `7zz x` (não
+> executar), copiar `tomcat/webapps/pjecalc` por cima preservando os quatro
+> ajustes, subir localmente (H2 `-tcp` + `org.apache.catalina.startup.Bootstrap`,
+> Java 8, com as propriedades `-Dseguranca.pjecalc.tokenServicos` e
+> `-Dseguranca.pjekz.servico.contexto` do `iniciarPjeCalc.bat`), rodar
+> "Atualizar Online", comparar `TBVERBA` com a anterior e rodar a automação
+> inteira contra essa cópia antes do deploy.
+>
+> **Rotina das tabelas** (`modules/tabelas_pjecalc.py`): "Atualizar Online"
+> (`li_tabelas_sincronizar`, select `regional`, botão `atualizarOnline`; ~20 s)
+> depois que o PJE-Calc sobe e uma vez por semana — os TRTs publicam duas vezes
+> por mês. Entra na fila única dos cálculos (`__tabelas_pjecalc__`); falha
+> repete em 6 h e fica em `data/calculations/.tabelas_pjecalc.json`. Regional
+> por `PJECALC_TABELAS_REGIONAL` (padrão TRT7); `PJECALC_TABELAS_AUTO=0` desliga.
+> `pjc_leitura.taxas_do_relatorio` segue avisando quando a última taxa do
+> relatório fica mais de dois meses atrás da liquidação.
+>
+> ⚠ As tabelas atualizadas mudam o padrão do Expresso de INTERVALO
+> INTRAJORNADA para sem FGTS/INSS/IR (o banco de 04/2026 trazia com). A
+> automação aplica as incidências da prévia nos dois sentidos.
+>
+> Validado em 20/12/2026 com a 2.16.0 rodando fora do servidor e a prévia do
+> 0001097-98: duas execuções completas, multa 2% sobre o valor corrigido da
+> causa sem juros, custas sobre dano moral + multa, IPCA até 11/2026.
 
 ## Regra obrigatória — Comentários da verba: no máximo 255 caracteres (19/12/2026) — NÃO REVERTER
 

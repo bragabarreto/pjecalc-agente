@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="pagamento-consolidado" language="groovy" pageWidth="842" pageHeight="595" orientation="Landscape" columnWidth="802" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20">
-	<property name="ireport.zoom" value="1.2100000000000004"/>
+	<property name="ireport.zoom" value="1.4641000000000015"/>
 	<property name="ireport.x" value="0"/>
-	<property name="ireport.y" value="83"/>
+	<property name="ireport.y" value="1023"/>
 	<style name="default" fontName="SansSerif" fontSize="10" isBold="false" isItalic="false" isUnderline="false" isStrikeThrough="false" isPdfEmbedded="false"/>
 	<style name="default-bold" style="default" fontSize="10" isBold="true" isItalic="false" isUnderline="false" isStrikeThrough="false" pdfFontName="Helvetica" isPdfEmbedded="false"/>
 	<style name="titulo" style="default" fontName="SansSerif" fontSize="12" isBold="true" isItalic="false" isUnderline="false" isStrikeThrough="false" pdfFontName="Helvetica" isPdfEmbedded="false"/>
@@ -75,6 +75,13 @@
 	<parameter name="jr_resumo_precatorio_3" class="java.lang.Object" isForPrompting="false">
 		<defaultValueExpression><![CDATA[]]></defaultValueExpression>
 	</parameter>
+	<parameter name="jr_imposto_de_renda_pagamento_precatorio_1" class="java.lang.Object" isForPrompting="false"/>
+	<parameter name="jr_imposto_de_renda_pagamento_precatorio_2" class="java.lang.Object" isForPrompting="false"/>
+	<parameter name="jr_imposto_de_renda_pagamento_precatorio_3" class="java.lang.Object" isForPrompting="false"/>
+	<parameter name="jr_imposto_de_renda_pagamento_precatorio_4" class="java.lang.Object" isForPrompting="false"/>
+	<parameter name="jr_imposto_de_renda_honorarios_pagamento_precatorio_1" class="java.lang.Object" isForPrompting="false"/>
+	<parameter name="jr_imposto_de_renda_honorarios_pagamento_precatorio_2" class="java.lang.Object" isForPrompting="false"/>
+	<parameter name="jr_imposto_de_renda_honorarios_pagamento_precatorio_3" class="java.lang.Object" isForPrompting="false"/>
 	<queryString>
 		<![CDATA[]]>
 	</queryString>
@@ -436,17 +443,17 @@
 		<band height="63">
 			<printWhenExpression><![CDATA[$P{pagamento-consolidado}.mostrarIrpfHonorarios && $P{pagamento-consolidado}.irpfHonorarios.getIrpfHonorariosDoSaldo().getRecordCount() > 0]]></printWhenExpression>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="733" y="36" width="69" height="14"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="745" y="36" width="57" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Valor (G)]]></text>
+				<text><![CDATA[Valor (I)]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="469" y="36" width="124" height="14"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="504" y="36" width="70" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Faixa (D)]]></text>
+				<text><![CDATA[Faixa (E)]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="329" y="36" width="70" height="14"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="333" y="36" width="57" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Juros (B)]]></text>
 			</staticText>
@@ -456,7 +463,7 @@
 				<subreportExpression class="net.sf.jasperreports.engine.JasperReport"><![CDATA[$P{jr_imposto_de_renda_honorarios_pagamento_3}]]></subreportExpression>
 			</subreport>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="259" y="36" width="70" height="14"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="270" y="36" width="63" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Honorários (A)]]></text>
 			</staticText>
@@ -468,27 +475,27 @@
 			<staticText>
 				<reportElement style="default-bold" mode="Opaque" x="593" y="20" width="208" height="14" backcolor="#FFFFFF"/>
 				<textElement textAlignment="Right" verticalAlignment="Middle"/>
-				<text><![CDATA[C = A + B		        G = [(C x E) – F]]]></text>
+				<text><![CDATA[D = A + B – C	        I = [(D x F) – G – H]]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="593" y="36" width="70" height="14"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="574" y="36" width="57" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Alíquota (E)]]></text>
+				<text><![CDATA[Alíquota (F)]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="663" y="36" width="70" height="14"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="631" y="36" width="57" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Dedução (F)]]></text>
+				<text><![CDATA[Dedução (G)]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="0" y="36" width="259" height="14"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="0" y="36" width="270" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<text><![CDATA[Credor]]></text>
 			</staticText>
 			<staticText>
-				<reportElement style="header" positionType="Float" mode="Opaque" x="399" y="36" width="70" height="14"/>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="447" y="36" width="57" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<text><![CDATA[Base (C)]]></text>
+				<text><![CDATA[Base (D)]]></text>
 			</staticText>
 			<textField>
 				<reportElement x="0" y="0" width="802" height="16"/>
@@ -497,6 +504,16 @@
 				</textElement>
 				<textFieldExpression class="java.lang.String"><![CDATA["Imposto de Renda de Honorários sobre o Saldo em: "+new SimpleDateFormat("dd/MM/yyyy").format($P{pagamento-consolidado}.irpfHonorarios.getDataLiquidacaoAtualizacao())]]></textFieldExpression>
 			</textField>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="688" y="36" width="57" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Redução (H)]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="390" y="36" width="57" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Desc. (C)]]></text>
+			</staticText>
 		</band>
 		<band height="84" splitType="Stretch">
 			<printWhenExpression><![CDATA[$P{pagamento-consolidado}.mostrarCustas]]></printWhenExpression>
@@ -534,18 +551,130 @@
 				<subreportExpression class="net.sf.jasperreports.engine.JasperReport"><![CDATA[$P{jr_custas_inclusao_1}]]></subreportExpression>
 			</subreport>
 		</band>
+		<band height="50">
+			<printWhenExpression><![CDATA[$P{pagamento-consolidado}.mostrarIrpfPrecatorio]]></printWhenExpression>
+			<subreport>
+				<reportElement x="-20" y="0" width="842" height="50" isPrintWhenDetailOverflows="true"/>
+				<subreportParameter name="SUBREPORT_DIR">
+					<subreportParameterExpression><![CDATA[$P{SUBREPORT_DIR}]]></subreportParameterExpression>
+				</subreportParameter>
+				<subreportParameter name="jr_imposto_de_renda_pagamento_precatorio_2">
+					<subreportParameterExpression><![CDATA[$P{jr_imposto_de_renda_pagamento_precatorio_2}]]></subreportParameterExpression>
+				</subreportParameter>
+				<subreportParameter name="irpfPrecatorio">
+					<subreportParameterExpression><![CDATA[$P{pagamento-consolidado}.irpfPrecatorio]]></subreportParameterExpression>
+				</subreportParameter>
+				<subreportParameter name="jr_imposto_de_renda_pagamento_precatorio_3">
+					<subreportParameterExpression><![CDATA[$P{jr_imposto_de_renda_pagamento_precatorio_3}]]></subreportParameterExpression>
+				</subreportParameter>
+				<subreportParameter name="jr_imposto_de_renda_pagamento_precatorio_4">
+					<subreportParameterExpression><![CDATA[$P{jr_imposto_de_renda_pagamento_precatorio_4}]]></subreportParameterExpression>
+				</subreportParameter>
+				<dataSourceExpression><![CDATA[$P{pagamento-consolidado}.emptyDS]]></dataSourceExpression>
+				<subreportExpression class="net.sf.jasperreports.engine.JasperReport"><![CDATA[$P{jr_imposto_de_renda_pagamento_precatorio_1}]]></subreportExpression>
+			</subreport>
+		</band>
+		<band height="50">
+			<printWhenExpression><![CDATA[$P{pagamento-consolidado}.mostrarIrpfHonorariosPrecatorio]]></printWhenExpression>
+			<subreport>
+				<reportElement x="-20" y="0" width="842" height="50" isPrintWhenDetailOverflows="true"/>
+				<subreportParameter name="SUBREPORT_DIR">
+					<subreportParameterExpression><![CDATA[$P{SUBREPORT_DIR}]]></subreportParameterExpression>
+				</subreportParameter>
+				<subreportParameter name="jr_imposto_de_renda_honorarios_pagamento_precatorio_2">
+					<subreportParameterExpression><![CDATA[$P{jr_imposto_de_renda_honorarios_pagamento_precatorio_2}]]></subreportParameterExpression>
+				</subreportParameter>
+				<dataSourceExpression><![CDATA[$P{pagamento-consolidado}.irpfHonorariosPrecatorio.getIrpfHonorariosPorEventos()]]></dataSourceExpression>
+				<subreportExpression class="net.sf.jasperreports.engine.JasperReport"><![CDATA[$P{jr_imposto_de_renda_honorarios_pagamento_precatorio_1}]]></subreportExpression>
+			</subreport>
+		</band>
+		<band height="63">
+			<printWhenExpression><![CDATA[$P{pagamento-consolidado}.mostrarIrpfHonorariosPrecatorio && $P{pagamento-consolidado}.irpfHonorariosPrecatorio.getIrpfHonorariosDoSaldo().getRecordCount() > 0]]></printWhenExpression>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="745" y="36" width="57" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Valor (I)]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="504" y="36" width="70" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Faixa (E)]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="333" y="36" width="57" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Juros (B)]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="270" y="36" width="63" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Honorários (A)]]></text>
+			</staticText>
+			<subreport>
+				<reportElement x="-20" y="50" width="843" height="13"/>
+				<dataSourceExpression><![CDATA[$P{pagamento-consolidado}.irpfHonorariosPrecatorio.getIrpfHonorariosDoSaldo()]]></dataSourceExpression>
+				<subreportExpression class="net.sf.jasperreports.engine.JasperReport"><![CDATA[$P{jr_imposto_de_renda_honorarios_pagamento_precatorio_3}]]></subreportExpression>
+			</subreport>
+			<staticText>
+				<reportElement style="default-bold" mode="Opaque" x="0" y="20" width="397" height="14" backcolor="#FFFFFF"/>
+				<textElement verticalAlignment="Middle"/>
+				<text><![CDATA[ Nome: IMPOSTO DE RENDA DE HONORÁRIOS SOBRE SALDO DEVEDOR]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="default-bold" mode="Opaque" x="593" y="20" width="208" height="14" backcolor="#FFFFFF"/>
+				<textElement textAlignment="Right" verticalAlignment="Middle"/>
+				<text><![CDATA[D = A + B – C	        I = [(D x F) – G – H]]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="574" y="36" width="57" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Alíquota (F)]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="631" y="36" width="57" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Dedução (G)]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="0" y="36" width="270" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Credor]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="447" y="36" width="57" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Base (D)]]></text>
+			</staticText>
+			<textField>
+				<reportElement x="0" y="0" width="802" height="16"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle">
+					<font isBold="true"/>
+				</textElement>
+				<textFieldExpression class="java.lang.String"><![CDATA["Imposto de Renda de Honorários sobre o Saldo em: "+new SimpleDateFormat("dd/MM/yyyy").format($P{pagamento-consolidado}.irpfHonorariosPrecatorio.getDataLiquidacaoAtualizacao())]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="688" y="36" width="57" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Redução (H)]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="header" positionType="Float" mode="Opaque" x="390" y="36" width="57" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<text><![CDATA[Desc. (C)]]></text>
+			</staticText>
+		</band>
 	</detail>
 	<columnFooter>
 		<band height="15" splitType="Stretch">
 			<textField>
-				<reportElement x="681" y="0" width="80" height="15"/>
+				<reportElement x="683" y="0" width="80" height="15"/>
 				<textElement textAlignment="Right">
 					<font fontName="SansSerif" size="8"/>
 				</textElement>
 				<textFieldExpression class="java.lang.String"><![CDATA["Pág. "+$V{PAGE_NUMBER}+" de"]]></textFieldExpression>
 			</textField>
 			<textField evaluationTime="Report">
-				<reportElement x="761" y="0" width="40" height="15"/>
+				<reportElement x="763" y="0" width="40" height="15"/>
 				<textElement>
 					<font fontName="SansSerif" size="8"/>
 				</textElement>

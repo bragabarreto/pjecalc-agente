@@ -29,54 +29,79 @@
 	</queryString>
 	<field name="honorario" class="java.lang.Object"/>
 	<field name="faixaDoSaldo" class="java.lang.String"/>
-	<field name="baseDeImpostoDoSaldo" class="java.math.BigDecimal"/>
+	<field name="baseDeImpostoDoSaldoComDescontos" class="java.math.BigDecimal"/>
 	<field name="valorJurosParaCalculoDeImpostoDoSaldo" class="java.math.BigDecimal"/>
 	<field name="valorHonorarioParaCalculoDeImpostoDoSaldo" class="java.math.BigDecimal"/>
 	<field name="valorAliquotaIrpfSaldo" class="java.math.BigDecimal"/>
 	<field name="valorDeducaoIrpfSaldo" class="java.math.BigDecimal"/>
 	<field name="valorImpostoRendaSaldo" class="java.math.BigDecimal"/>
+	<field name="valorDescontoSimplificadoIrpf" class="java.math.BigDecimal"/>
+	<field name="valorReducaoIrpf" class="java.math.BigDecimal"/>
+	<field name="valorTetoFaixaIsencaoIrpf" class="java.math.BigDecimal"/>
+	<field name="valorTetoFaixaReducaoIrpf" class="java.math.BigDecimal"/>
 	<detail>
 		<band height="14" splitType="Stretch">
 			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="cell" stretchType="RelativeToTallestObject" x="663" y="0" width="70" height="14"/>
+				<reportElement style="cell" stretchType="RelativeToTallestObject" x="631" y="0" width="57" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($F{valorDeducaoIrpfSaldo})]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
-				<reportElement style="cell" stretchType="RelativeToTallestObject" x="259" y="0" width="70" height="14"/>
+				<reportElement style="cell" stretchType="RelativeToTallestObject" x="270" y="0" width="63" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$F{valorHonorarioParaCalculoDeImpostoDoSaldo}]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="cell" stretchType="RelativeToTallestObject" x="593" y="0" width="70" height="14"/>
+				<reportElement style="cell" stretchType="RelativeToTallestObject" x="574" y="0" width="57" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValorPercentual($F{valorAliquotaIrpfSaldo})]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="cell" stretchType="RelativeToTallestObject" x="0" y="0" width="259" height="14"/>
+				<reportElement style="cell" stretchType="RelativeToTallestObject" x="0" y="0" width="270" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[$F{honorario}.nomeCredor]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="cell" stretchType="RelativeToTallestObject" x="469" y="0" width="124" height="14"/>
+				<reportElement style="cell" stretchType="RelativeToTallestObject" x="504" y="0" width="70" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[$F{faixaDoSaldo}]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
-				<reportElement style="cell" stretchType="RelativeToTallestObject" x="399" y="0" width="70" height="14"/>
+				<reportElement style="cell" stretchType="RelativeToTallestObject" x="447" y="0" width="57" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
-				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$F{baseDeImpostoDoSaldo}]]></textFieldExpression>
+				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$F{baseDeImpostoDoSaldoComDescontos}]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
-				<reportElement style="cell" stretchType="RelativeToTallestObject" x="733" y="0" width="69" height="14"/>
+				<reportElement style="cell" stretchType="RelativeToTallestObject" x="745" y="0" width="57" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$F{valorImpostoRendaSaldo}]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true" pattern="" isBlankWhenNull="true">
-				<reportElement style="cell" stretchType="RelativeToTallestObject" x="329" y="0" width="70" height="14"/>
+				<reportElement style="cell" stretchType="RelativeToTallestObject" x="333" y="0" width="57" height="14"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"/>
 				<textFieldExpression class="java.lang.String"><![CDATA[br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($F{valorJurosParaCalculoDeImpostoDoSaldo})]]></textFieldExpression>
 			</textField>
+			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
+				<reportElement style="cell" stretchType="RelativeToTallestObject" x="390" y="0" width="57" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$F{valorDescontoSimplificadoIrpf}]]></textFieldExpression>
+			</textField>
+			<textField isStretchWithOverflow="true" pattern="#,###,##0.00;(#,###,##0.00)" isBlankWhenNull="true">
+				<reportElement style="cell" stretchType="RelativeToTallestObject" x="688" y="0" width="57" height="14"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle"/>
+				<textFieldExpression class="java.math.BigDecimal"><![CDATA[$F{valorReducaoIrpf}]]></textFieldExpression>
+			</textField>
 		</band>
 	</detail>
+	<summary>
+		<band height="17">
+			<textField>
+				<reportElement x="0" y="0" width="802" height="17" isRemoveLineWhenBlank="true">
+					<printWhenExpression><![CDATA[$F{valorTetoFaixaIsencaoIrpf} != null || $F{valorTetoFaixaReducaoIrpf} != null]]></printWhenExpression>
+				</reportElement>
+				<textElement/>
+				<textFieldExpression class="java.lang.String"><![CDATA[" Faixa de isenção até " + br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($F{valorTetoFaixaIsencaoIrpf}) + " / Faixa de redução até " + br.jus.trt8.pjecalc.base.comum.Utils.formatarValor($F{valorTetoFaixaReducaoIrpf})]]></textFieldExpression>
+			</textField>
+		</band>
+	</summary>
 </jasperReport>

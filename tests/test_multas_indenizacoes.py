@@ -61,6 +61,10 @@ def test_schema_exige_o_que_o_formulario_exige():
         M(descricao="X", tipo_valor="CALCULADO", aliquota_pct=2, tipo_base="SALARIO")
 
 
+# a versão do PJE-Calc muda com o pjecalc-dist: achar o jar pelo padrão do nome
+JAR_NEGOCIO = next((RAIZ / "pjecalc-dist/tomcat/webapps/pjecalc/WEB-INF/lib").glob("pjecalc-negocio-*.jar"))
+
+
 def test_values_do_schema_existem_no_jar_e_no_formulario():
     """Os values do schema são os nomes das constantes dos enums do PJE-Calc."""
     for campo in ('id="descricao"', 'maxlength="60"', 'id="credorDevedor"', 'id="valor"', 'id="tipoBaseMulta"',
@@ -68,7 +72,7 @@ def test_values_do_schema_existem_no_jar_e_no_formulario():
                   'id="aplicarJuros"', 'id="incluir"', 'id="salvar"', 'id="cancelar"'):
         assert campo in XHTML, campo
     assert 'id="identificacao"' not in XHTML  # não é campo desta versão
-    jar = RAIZ / "pjecalc-dist/tomcat/webapps/pjecalc/WEB-INF/lib/pjecalc-negocio-2.14.0.jar"
+    jar = JAR_NEGOCIO
     z = zipfile.ZipFile(jar)
     base = z.read("br/jus/trt8/pjecalc/negocio/constantes/BaseParaApuracaoDeMultaEnum.class")
     for v in (b"PRINCIPAL", b"PRINCIPAL_MENOS_CONTRIBUICAO_SOCIAL",
@@ -189,9 +193,9 @@ def test_conferencia_acusa_multa_ausente_e_campo_divergente():
 # ── honorários sem as multas na base ─────────────────────────────────────────
 
 def test_base_bruto_dos_honorarios_soma_as_multas_do_reclamante_no_pjecalc():
-    """Premissa lida no bytecode 2.14.0: `calcularBrutoDevidoAoReclamante` chama
+    """Premissa lida no bytecode (2.14.0 e 2.16.0): `calcularBrutoDevidoAoReclamante` chama
     `getValorTotalMultasDoTipoReclamanteReclamado`."""
-    z = zipfile.ZipFile(RAIZ / "pjecalc-dist/tomcat/webapps/pjecalc/WEB-INF/lib/pjecalc-negocio-2.14.0.jar")
+    z = zipfile.ZipFile(JAR_NEGOCIO)
     calc = z.read("br/jus/trt8/pjecalc/negocio/dominio/calculo/Calculo.class")
     assert b"calcularBrutoDevidoAoReclamante" in calc and b"getValorTotalMultasDoTipoReclamanteReclamado" in calc
     hon = z.read("br/jus/trt8/pjecalc/negocio/dominio/calculo/honorarios/MaquinaDeCalculoDeHonorarios.class")

@@ -395,7 +395,7 @@
 									
 									
 									<h:panelGroup id="panelValorPrevidenciaPrivada">
-										<h:selectBooleanCheckbox id="selecionarPrevidenciaPrivada" value="#{apresentador.registro.selecionarPrevidenciaPrivada}" disabled="#{apresentador.emModoSomenteVisualizacao || !apresentador.existePrevidenciaPrivada || apresentador.registro.pagarPrecatorio}">
+										<h:selectBooleanCheckbox id="selecionarPrevidenciaPrivada" value="#{apresentador.registro.selecionarPrevidenciaPrivada}" disabled="#{apresentador.emModoSomenteVisualizacao || !apresentador.existePrevidenciaPrivada}">
 											<a4j:support event="onclick" ajaxSingle="true" limitToList="true" reRender="gridValorPrevidenciaPrivada" actionListener="#{apresentador.mudarSelecaoPrevidenciaPrivada}"/>
 										</h:selectBooleanCheckbox>
 										<label for="selecionarPrevidenciaPrivada">Previdência Privada</label>						
@@ -427,7 +427,7 @@
 									</h:panelGrid>
 									
 									<h:panelGroup id="panelValorPensaoAlimenticia">
-										<h:selectBooleanCheckbox id="selecionarPensaoAlimenticia" value="#{apresentador.registro.selecionarPensaoAlimenticia}" disabled="#{apresentador.emModoSomenteVisualizacao || !apresentador.existePensaoAlimenticia || apresentador.registro.pagarPrecatorio}">
+										<h:selectBooleanCheckbox id="selecionarPensaoAlimenticia" value="#{apresentador.registro.selecionarPensaoAlimenticia}" disabled="#{apresentador.emModoSomenteVisualizacao || !apresentador.existePensaoAlimenticia}">
 											<a4j:support event="onclick" ajaxSingle="true" limitToList="true" reRender="gridValorPensaoAlimenticia" actionListener="#{apresentador.mudarSelecaoPensaoAlimenticia}"/>
 										</h:selectBooleanCheckbox>
 										<label for="pensaoAlimenticia">Pensão Alimentícia</label>						
@@ -507,7 +507,7 @@
 												<h:panelGrid columns="1" cellspacing="4" border="0">
 												
 													<h:panelGroup style="padding-left:5px">
-														<h:selectBooleanCheckbox id="multasDevidasATerceiros" value="#{apresentador.registro.pagarMultasDevidasTerceiros}" disabled="#{apresentador.emModoSomenteVisualizacao || !apresentador.existeMultaDevidaPeloReclamanteParaTerceiros || apresentador.registro.pagarPrecatorio}">
+														<h:selectBooleanCheckbox id="multasDevidasATerceiros" value="#{apresentador.registro.pagarMultasDevidasTerceiros}" disabled="#{apresentador.emModoSomenteVisualizacao || !apresentador.existeMultaDevidaPeloReclamanteParaTerceiros}">
 															<a4j:support event="onclick" ajaxSingle="true" limitToList="true" reRender="grupoMultas, painelListaMultas" actionListener="#{apresentador.mudarSelecaoMultasDevidasTerceiros}"/>
 														</h:selectBooleanCheckbox>
 														<label for="multasDevidasATerceiros">Pagar Multas/Indenizações Devidas a Terceiros</label>						
@@ -884,7 +884,7 @@
 									
 									<h:panelGroup id="pnlJurosDePrevidenciaPrivadaOutrosDebitos">
 										<h:selectBooleanCheckbox id="selecionarJurosDePrevidenciaPrivadaOutrosDebitos" value="#{apresentador.registro.selecionarJurosDePrevidenciaPrivadaOutrosDebitos}" 
-												disabled="#{apresentador.emModoSomenteVisualizacao || !apresentador.existeJurosDePrevidenciaPrivada || apresentador.registro.pagarPrecatorio}">
+												disabled="#{apresentador.emModoSomenteVisualizacao || !apresentador.existeJurosDePrevidenciaPrivada}">
 											<a4j:support event="onclick" ajaxSingle="true" limitToList="true" reRender="gridValorJurosDePrevidenciaPrivadaOutrosDebitos" actionListener="#{apresentador.mudarSelecaoJurosDePrevidenciaPrivadaOutrosDebitos}"/>
 										</h:selectBooleanCheckbox>
 										<label for="selecionarJurosDePrevidenciaPrivadaOutrosDebitos">Juros de Previdência Privada</label>
@@ -1035,7 +1035,7 @@
 													<h:panelGrid columns="1" cellspacing="4" border="0">
 													
 														<h:panelGroup style="padding-left:5px">
-															<h:selectBooleanCheckbox id="multasDevidasATerceirosOutrosDebitos" value="#{apresentador.registro.pagarMultasDevidasTerceirosOutrosDebitos}" disabled="#{apresentador.emModoSomenteVisualizacao || !apresentador.existeMultaDevidaPeloReclamadoParaTerceiros || apresentador.registro.pagarPrecatorio}">
+															<h:selectBooleanCheckbox id="multasDevidasATerceirosOutrosDebitos" value="#{apresentador.registro.pagarMultasDevidasTerceirosOutrosDebitos}" disabled="#{apresentador.emModoSomenteVisualizacao || !apresentador.existeMultaDevidaPeloReclamadoParaTerceiros}">
 																<a4j:support event="onclick" ajaxSingle="true" limitToList="true" reRender="grupoMultasReclamado, painelListaMultasOutrosDebitos" actionListener="#{apresentador.mudarSelecaoMultasDevidasTerceirosOutrosDebitos}"/>
 															</h:selectBooleanCheckbox>
 															<label for="multasDevidasATerceirosOutrosDebitos">Pagar Multas/Indenizações Devidas a Terceiros</label>
@@ -1368,7 +1368,7 @@
 														<h:panelGrid columns="1" cellspacing="4" border="0">
 														
 															<h:panelGroup style="padding-left:5px">
-																<h:selectBooleanCheckbox id="multasDevidasATerceirosDebitosReclamante" value="#{apresentador.registro.pagarMultasDevidasTerceirosDebitosCobrarDoReclamante}" disabled="#{apresentador.emModoSomenteVisualizacao || !apresentador.existeMultaACobrarDoReclamanteParaTerceiros || apresentador.registro.pagarPrecatorio}">
+																<h:selectBooleanCheckbox id="multasDevidasATerceirosDebitosReclamante" value="#{apresentador.registro.pagarMultasDevidasTerceirosDebitosCobrarDoReclamante}" disabled="#{apresentador.emModoSomenteVisualizacao || !apresentador.existeMultaACobrarDoReclamanteParaTerceiros}">
 																	<a4j:support event="onclick" ajaxSingle="true" limitToList="true" reRender="grupoMultasDebitosReclamante, painelListaMultasDebitosReclamante" actionListener="#{apresentador.mudarSelecaoMultasDevidasTerceirosDebitosCobrarDoReclamante}"/>
 																</h:selectBooleanCheckbox>
 																<label for="multasDevidasATerceirosDebitosReclamante">Pagar Multas/Indenizações Devidas a Terceiros</label>

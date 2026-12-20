@@ -167,6 +167,8 @@
 		<class>br.jus.trt8.pjecalc.negocio.dominio.cartaodeponto.OcorrenciaJornadaApuracaoCartao</class>
 		<class>br.jus.trt8.pjecalc.negocio.dominio.cartaodeponto.ApuracaoDiariaCartao</class>
 		<class>br.jus.trt8.pjecalc.negocio.dominio.cartaodeponto.ExcecaoDoFechamentoDeCartaoDePonto</class>
+		<class>br.jus.trt8.pjecalc.negocio.dominio.indices.precatorios.IndicePrecatorioEC1362025</class>
+		<class>br.jus.trt8.pjecalc.negocio.dominio.juros.precatorios.JurosPrecatorioEC1362025</class>
 		<exclude-unlisted-classes>true</exclude-unlisted-classes>
 
 		<properties>	

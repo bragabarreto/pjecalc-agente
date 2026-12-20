@@ -432,6 +432,54 @@ def _startup_criar_tabelas():
         logger.error(f"Falha ao atribuir donos às sessões anteriores: {e}")
 
 
+def _tabelas_ocupar_fila() -> None:
+    """A atualização das tabelas do PJE-Calc entra na MESMA fila dos cálculos:
+    espera a vez e segura a trava global enquanto roda."""
+    import time as _t
+    from modules.tabelas_pjecalc import SESSAO_FILA as _sid
+    with _fila_cond:
+        if _sid not in _fila_exec:
+            _fila_exec.append(_sid)
+    while True:
+        with _fila_cond:
+            if _fila_exec.index(_sid) == 0 and not _lock_de_outro(_sid):
+                _automacao_global_lock["ts"] = _t.time()
+                _automacao_global_lock["sessao"] = _sid
+                return
+            _fila_cond.wait(timeout=5)
+
+
+def _tabelas_liberar_fila() -> None:
+    from modules.tabelas_pjecalc import SESSAO_FILA as _sid
+    if _automacao_global_lock.get("sessao") in (_sid, None):
+        _automacao_global_lock.clear()
+    with _fila_cond:
+        if _sid in _fila_exec:
+            _fila_exec.remove(_sid)
+        _fila_cond.notify_all()
+
+
+def _pjecalc_no_ar() -> bool:
+    import httpx
+    try:
+        return httpx.get(PJECALC_LOCAL_URL, timeout=5.0).status_code in (200, 302)
+    except Exception:
+        return False
+
+
+@app.on_event("startup")
+def _startup_rotina_tabelas_pjecalc():
+    """Tabelas do PJE-Calc (índices, juros, INSS, IR): atualização online depois
+    que o PJE-Calc sobe e uma vez por semana (modules/tabelas_pjecalc.py). Só no
+    servidor (há /opt/pjecalc); PJECALC_TABELAS_AUTO=0 desliga."""
+    if os.environ.get("PJECALC_TABELAS_AUTO", "1") == "0" or not os.path.isdir("/opt/pjecalc"):
+        return
+    from modules import tabelas_pjecalc as _tab
+    _threading_mod.Thread(
+        target=_tab.rotina, args=(_pjecalc_no_ar, _tabelas_ocupar_fila, _tabelas_liberar_fila),
+        daemon=True, name="tabelas-pjecalc").start()
+
+
 def _processos_visiveis(processos: list) -> list:
     """Conta comum: o filtro global já esconde os cálculos alheios; aqui saem
     da lista os processos que ficaram sem nenhum cálculo visível."""

@@ -73,14 +73,14 @@
 		</band>
 		<band height="12">
 			<staticText>
-				<reportElement style="header" mode="Opaque" x="0" y="0" width="732" height="12" backcolor="#CCCCCC"/>
+				<reportElement style="header" mode="Opaque" x="0" y="0" width="745" height="12" backcolor="#CCCCCC"/>
 				<textElement textAlignment="Right" verticalAlignment="Middle">
 					<font isBold="true"/>
 				</textElement>
 				<text><![CDATA[Total Devido   ]]></text>
 			</staticText>
 			<textField pattern="#,##0.00">
-				<reportElement style="header" mode="Opaque" x="732" y="0" width="70" height="12" backcolor="#CCCCCC"/>
+				<reportElement style="header" mode="Opaque" x="745" y="0" width="57" height="12" backcolor="#CCCCCC"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle">
 					<font size="8" isBold="true"/>
 				</textElement>

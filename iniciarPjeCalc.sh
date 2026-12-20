@@ -189,6 +189,15 @@ _iniciar_java() {
 #     do Docker — dados de usuário ficam em /app/data/, não no H2 do PJE-Calc).
 H2_DB="$PJECALC_DIR/.dados/pjecalc.h2.db"
 H2_TEMPLATE="$PJECALC_DIR/.dados/pjecalc.h2.db.template"
+# Banco base que veio NA IMAGEM (h2-base/, fora do volume .dados). Tem a
+# estrutura da versão do PJE-Calc desta imagem e as tabelas atualizadas na
+# data em que a distribuição foi montada. Prevalece sobre o modelo do volume,
+# que fica de uma versão anterior quando o pjecalc-dist é atualizado
+# (20/12/2026: modelo 2.14.0 de 04/2026 no volume × PJE-Calc 2.16.0).
+H2_BASE_IMAGEM="$PJECALC_DIR/h2-base/pjecalc.h2.db"
+if [ -f "$H2_BASE_IMAGEM" ]; then
+    H2_TEMPLATE="$H2_BASE_IMAGEM"
+fi
 H2_JAR="$PJECALC_DIR/bin/lib/h2-1.3.154.jar"
 if [ -f "$H2_TEMPLATE" ]; then
     echo "[PJE-Calc] Restaurando H2 a partir do template (overwrite — fonte da verdade do catálogo)..."

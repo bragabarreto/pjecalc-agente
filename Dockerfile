@@ -87,7 +87,11 @@ COPY iniciarPjeCalc.sh .
 RUN chmod +x iniciarPjeCalc.sh \
     && mkdir -p tomcat/logs \
     && touch /opt/pjecalc/java.log \
-    && cp .dados/pjecalc.h2.db .dados/pjecalc.h2.db.template
+    && cp .dados/pjecalc.h2.db .dados/pjecalc.h2.db.template \
+    # cópia do banco base FORA de .dados: em produção .dados é um volume e
+    # esconde o que a imagem traz ali; o modelo tem de acompanhar a versão
+    # do PJE-Calc desta imagem (iniciarPjeCalc.sh restaura a partir daqui)
+    && mkdir -p h2-base && cp .dados/pjecalc.h2.db h2-base/pjecalc.h2.db
 
 ENV PJECALC_DIR=/opt/pjecalc
 

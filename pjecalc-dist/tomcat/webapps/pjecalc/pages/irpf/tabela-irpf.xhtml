@@ -362,6 +362,58 @@
 
 				</h:panelGrid>
 		
+				<h:panelGrid columns="3" cellspacing="4" cellpadding="2" border="0">
+					<h:panelGroup>
+						<fieldset>
+							<legend><b><h:outputLabel value="Faixa de Isenção" /></b></legend>
+
+							<h:panelGrid columns="1" cellspacing="3" cellpadding="0" border="0">
+								<h:panelGroup>
+									<h:outputLabel value="Teto" for="valorTetoFaixaIsencao"/><br />
+									<h:inputText id="valorTetoFaixaIsencao" value="#{apresentador.registro.valorTetoFaixaIsencao}"
+											label="Teto da Faixa de Isenção" size="29" maxlength="14" onfocus="$(this).decimalMask(2)" style="text-align:right;">
+										<f:converter converterId="bigDecimalConverter" />
+									</h:inputText>
+									<cobra:toolTip>
+										<rich:message for="valorTetoFaixaIsencao" />
+									</cobra:toolTip>
+								</h:panelGroup>
+							</h:panelGrid>
+						</fieldset>
+					</h:panelGroup>
+				</h:panelGrid>
+				
+				<h:panelGrid columns="3" cellspacing="4" cellpadding="2" border="0">
+					<h:panelGroup>
+						<fieldset>
+							<legend><b><h:outputLabel value="Faixa de Redução" /></b></legend>
+
+							<h:panelGrid columns="2" cellspacing="3" cellpadding="0" border="0">
+								<h:panelGroup>
+									<h:outputLabel value="Teto" for="valorTetoFaixaReducao"/><br />
+									<h:inputText id="valorTetoFaixaReducao" value="#{apresentador.registro.valorTetoFaixaReducao}"
+											label="Teto da Faixa de Redução" size="29" maxlength="14" onfocus="$(this).decimalMask(2)" style="text-align:right;">
+										<f:converter converterId="bigDecimalConverter" />
+									</h:inputText>
+									<cobra:toolTip>
+										<rich:message for="valorTetoFaixaReducao" />
+									</cobra:toolTip>
+								</h:panelGroup>
+								<h:panelGroup>
+									<h:outputLabel value="Parcela a Deduzir" for="valorParcelaFaixaReducao"/><br />
+									<h:inputText id="valorParcelaFaixaReducao" value="#{apresentador.registro.valorParcelaFaixaReducao}"
+											label="Valor da Parcela a Deduzir" size="29" maxlength="14" onfocus="$(this).decimalMask(2)" style="text-align:right;">
+										<f:converter converterId="bigDecimalConverter" />
+									</h:inputText>
+									<cobra:toolTip>
+										<rich:message for="valorParcelaFaixaReducao" />
+									</cobra:toolTip>
+								</h:panelGroup>
+							</h:panelGrid>
+						</fieldset>
+					</h:panelGroup>
+				</h:panelGrid>
+		
 				<h:panelGrid columns="3" cellspacing="4" cellpadding="3" border="0">
 
 					<h:panelGroup>
@@ -420,6 +472,15 @@
 								<h:outputText value="Dedução por Aposentado Maior que 65 Anos" />
 							</rich:column>
 							<rich:column>
+								<h:outputText value="Desconto Simplificado" />
+							</rich:column>
+							<rich:column>
+								<h:outputText value="Teto da Isenção" />
+							</rich:column>
+							<rich:column>
+								<h:outputText value="Teto da Redução (Parcela a deduzir)" />
+							</rich:column>
+							<rich:column>
 								<h:outputText value="Faixas" styleClass="linkTitulo linkDetalhe" />
 							</rich:column>
 						</rich:columnGroup>
@@ -452,6 +513,29 @@
 							<h:outputText value="#{tabela.valorDeducaoParaAposentadoMaiorQue65Anos}">
 								<f:converter converterId="bigDecimalConverter" />
 							</h:outputText>
+						</rich:column>
+						
+						<rich:column>						
+							<h:outputText value="#{tabela.obterValorDescontoSimplificado()}">
+								<f:converter converterId="bigDecimalConverter" />
+							</h:outputText>
+						</rich:column>
+						
+						<rich:column>						
+							<h:outputText value="#{tabela.valorTetoFaixaIsencao}" rendered="#{tabela.valorTetoFaixaIsencao != null}">
+								<f:converter converterId="bigDecimalConverter" />
+							</h:outputText>
+						</rich:column>
+						
+						<rich:column>						
+							<h:outputText value="#{tabela.valorTetoFaixaReducao}" rendered="#{tabela.valorTetoFaixaReducao != null}">
+								<f:converter converterId="bigDecimalConverter" />
+							</h:outputText>
+							<h:outputText value=" (" rendered="#{tabela.valorTetoFaixaReducao != null and tabela.valorParcelaFaixaReducao != null}" />
+							<h:outputText value="#{tabela.valorParcelaFaixaReducao}" rendered="#{tabela.valorParcelaFaixaReducao != null}">
+								<f:converter converterId="bigDecimalConverter" />
+							</h:outputText>
+							<h:outputText value=")" rendered="#{tabela.valorTetoFaixaReducao != null and tabela.valorParcelaFaixaReducao != null}" />
 						</rich:column>
 	
 						<rich:column>
