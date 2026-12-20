@@ -1092,9 +1092,14 @@ playwright_pjecalc.py (Automação)
 > dela e a integração ganha o reflexo `REPOUSO SEMANAL REMUNERADO SOBRE <verba>`
 > (checkbox). Sem verba de integração nada é tocado. Bot inalterado.
 >
-> ⚠️ Ainda **sem execução concluída no PJE-Calc**: não medido se o reflexo de
-> repouso da integração dá o mesmo valor da verba autônoma. Testes:
-> `tests/test_rsr_comissionista_reflexo.py`.
+> **Validado em 20/12/2026** no PJE-Calc 2.16.0 fora do servidor, com a prévia
+> do 0001534-42: o reflexo "REPOUSO SEMANAL REMUNERADO E FERIADO SOBRE COMISSÃO
+> - INTEGRAÇÃO" saiu R$ 7.949,47 em 59 ocorrências — idêntico ao da verba
+> autônoma —, os reflexos sobre o repouso não existem mais, 13º e férias sobre
+> a integração ficaram iguais (3.116,00 e 4.154,66); liquidação sem erro,
+> fidelidade 100%. ⚠️ Ainda sem execução no servidor. As regras aprendidas
+> 384–389 (PJC definitivo do mesmo caso) dizem o mesmo; a 384 foi reescrita com
+> as duas situações. Testes: `tests/test_rsr_comissionista_reflexo.py`.
 
 ---
 
