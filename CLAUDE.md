@@ -329,7 +329,10 @@ playwright_pjecalc.py (Automação)
 > **Rotina das tabelas** (`modules/tabelas_pjecalc.py`): "Atualizar Online"
 > (`li_tabelas_sincronizar`, select `regional`, botão `atualizarOnline`; ~20 s)
 > depois que o PJE-Calc sobe e uma vez por semana — os TRTs publicam duas vezes
-> por mês. Entra na fila única dos cálculos (`__tabelas_pjecalc__`); falha
+> por mês. A resposta é lida no painel `.rich-messages`: "Operação realizada com
+> sucesso" ou o alerta "Você já possui as tabelas … mais recentes" (nada a
+> importar — também é resultado bom; na 1ª rodada no servidor a rotina esperava
+> só "sucesso" e registrou falha depois de 10 min). Entra na fila única dos cálculos (`__tabelas_pjecalc__`); falha
 > repete em 6 h e fica em `data/calculations/.tabelas_pjecalc.json`. Regional
 > por `PJECALC_TABELAS_REGIONAL` (padrão TRT7); `PJECALC_TABELAS_AUTO=0` desliga.
 > `pjc_leitura.taxas_do_relatorio` segue avisando quando a última taxa do
@@ -342,6 +345,11 @@ playwright_pjecalc.py (Automação)
 > Validado em 20/12/2026 com a 2.16.0 rodando fora do servidor e a prévia do
 > 0001097-98: duas execuções completas, multa 2% sobre o valor corrigido da
 > causa sem juros, custas sobre dano moral + multa, IPCA até 11/2026.
+>
+> **No servidor (20/12/2026):** container reiniciado com a 2.16.0, início sem
+> erro, banco restaurado de `h2-base/` (IPCA e IPCA-E até 11/2026, nenhum
+> cálculo residual) e "Atualizar Online" respondendo em 7 s. ⚠ Nenhum cálculo
+> real executado ainda na versão nova.
 
 ## Regra obrigatória — Comentários da verba: no máximo 255 caracteres (19/12/2026) — NÃO REVERTER
 

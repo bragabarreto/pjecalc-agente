@@ -58,21 +58,33 @@ def atualizar_online(regional: str | None = None, url: str = URL_PJECALC,
                         "mensagem": f"Regional {regional} não está na lista do PJE-Calc"}
             pag.locator("select[id$='regional']").select_option(value=regional)
             pag.locator("input[id$='atualizarOnline']").click(no_wait_after=True)
+            # A resposta vem no painel de mensagens (rich-messages): sucesso,
+            # erro, ou o alerta de que não há tabela mais nova que a instalada.
+            painel = """() => {
+                const e = [...document.querySelectorAll('.rich-messages')].find(x => x.offsetParent !== null);
+                return e ? e.innerText.trim() : '';
+            }"""
             try:
-                pag.wait_for_function(
-                    """() => /realizada com sucesso|Erro|erro/.test(document.body.innerText)""",
-                    timeout=timeout_s * 1000)
+                pag.wait_for_function(painel, timeout=timeout_s * 1000)
             except Exception:
                 pass
-            corpo = pag.evaluate("() => document.body.innerText") or ""
-            ok = "realizada com sucesso" in corpo
-            msg = "Operação realizada com sucesso." if ok else next(
-                (ln.strip() for ln in corpo.splitlines() if "rro" in ln and ln.strip()),
-                "o PJE-Calc não confirmou a atualização")
-            return {"ok": ok, "regional": regional, "segundos": round(time.time() - t0),
-                    "mensagem": msg[:300]}
+            return dict(interpretar_resposta(pag.evaluate(painel) or ""),
+                        regional=regional, segundos=round(time.time() - t0))
         finally:
             nav.close()
+
+
+def interpretar_resposta(texto: str) -> dict:
+    """Lê a mensagem do PJE-Calc depois de "Atualizar Online"."""
+    t = " ".join((texto or "").split())
+    if "realizada com sucesso" in t:
+        return {"ok": True, "atualizou": True, "mensagem": "Operação realizada com sucesso."}
+    if "mais recentes" in t and "tabelas" in t.lower():
+        # "Você já possui as tabelas auxiliares nacionais e regionais mais
+        # recentes disponíveis" — nada a importar: é resultado bom
+        return {"ok": True, "atualizou": False, "mensagem": t[:300]}
+    return {"ok": False, "atualizou": False,
+            "mensagem": (t or "o PJE-Calc não respondeu à atualização")[:300]}
 
 
 def gravar_estado(resultado: dict, arquivo: Path = ARQUIVO_ESTADO) -> dict:

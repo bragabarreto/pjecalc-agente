@@ -130,3 +130,19 @@ def test_estado_da_atualizacao_e_gravado_e_lido(tmp_path):
     lido = tab.ler_estado(arq)
     assert lido["ok"] is True and lido["regional"] == "TRT7" and lido["quando"]
     assert tab.ler_estado(tmp_path / "nao_existe.json") is None
+
+
+def test_tabelas_ja_em_dia_nao_e_falha():
+    """20/12/2026, 1ª rodada no servidor: com o banco base já atualizado o
+    PJE-Calc responde com um Alerta, sem "sucesso" — a rotina esperou 10 min e
+    registrou falha."""
+    from modules.tabelas_pjecalc import interpretar_resposta as ler
+    r = ler("Alerta.  Você já possui as tabelas auxiliares nacionais e regionais mais recentes "
+            "disponíveis. Pode ser que as novas tabelas para o mês corrente ainda não tenham sido "
+            "disponibilizadas pelo Regional fornecedor.")
+    assert r["ok"] is True and r["atualizou"] is False and "mais recentes" in r["mensagem"]
+    assert ler("Sucesso. Operação realizada com sucesso.") == {
+        "ok": True, "atualizou": True, "mensagem": "Operação realizada com sucesso."}
+    r = ler("Erro. Tente novamente mais tarde. Se o problema persistir, entre em contato")
+    assert r["ok"] is False and "Tente novamente" in r["mensagem"]
+    assert ler("")["ok"] is False
