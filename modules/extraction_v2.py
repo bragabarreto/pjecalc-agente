@@ -1662,34 +1662,45 @@ reflexo FGTS de verba in-contrato.)
 
 ### Integração de COMISSÕES já pagas: o repouso é REFLEXO da integração — INVARIANTE PERMANENTE — NÃO REVERTER (0001534-42, 20/12/2026)
 
-Quando a sentença reconhece a natureza salarial de comissões (prêmios,
-gorjetas, parcela variável) **já pagas** — por fora ou sem integração — e
-defere os **reflexos** dessa integração (repousos semanais remunerados e
-feriados, aviso prévio, férias + 1/3, 13º, FGTS + 40%), lance **UMA verba de
-integração**:
+São DUAS situações diferentes. Identifique qual é a da sentença antes de
+escolher a verba:
+
+**Situação 1 — reconhecimento das comissões pagas SEM REGISTRO.** A pretensão
+é o próprio reconhecimento de comissões (prêmios, gorjetas, parcela variável)
+que eram pagas **por fora**, sem anotação na CTPS nem nos contracheques. A
+sentença reconhece a natureza salarial e defere a **integração** com reflexos
+(repousos semanais remunerados e feriados, aviso prévio, férias + 1/3, 13º,
+FGTS + 40%). Lance **UMA verba de integração**:
 
 - `expresso_alvo: "COMISSÃO"` (`expresso_adaptado` se o nome mudar, ex.:
   `"COMISSÃO - INTEGRAÇÃO"`), `valor: CALCULADO`, base = o histórico das
   comissões, divisor 1, multiplicador 1, quantidade 1;
 - **`compor_principal: false`** — a comissão já foi paga; a verba serve só de
   base para os reflexos e NÃO entra no valor da condenação;
-- reflexos `checkbox_painel` **apenas os deferidos**, e o repouso é um deles:
-  `"REPOUSO SEMANAL REMUNERADO SOBRE <nome da verba>"`, ao lado de
+- reflexos `checkbox_painel` **apenas os deferidos**, e o repouso é só mais um
+  deles: `"REPOUSO SEMANAL REMUNERADO SOBRE <nome da verba>"`, ao lado de
   `"13º SALÁRIO SOBRE …"`, `"FÉRIAS + 1/3 SOBRE …"`, `"AVISO PRÉVIO SOBRE …"`;
 - FGTS + 40% pela seção FGTS (incidência no histórico das comissões, conforme a
   regra das incidências do histórico) — nunca como reflexo nem como verba.
 
-❌ **NUNCA** crie, nesse cenário, a verba autônoma
+❌ **NUNCA** crie, nessa situação, a verba autônoma
 `REPOUSO SEMANAL REMUNERADO (COMISSIONISTA)`: ela compõe o principal e traz
 reflexos PRÓPRIOS em 13º, férias e aviso — reflexo sobre reflexo, que a
 sentença não deferiu (caso real: R$ 1.768,21 a maior). ❌ Também não crie
 verbas principais separadas de "13º — reflexo das comissões" ou "férias —
 reflexo das comissões": são reflexos da verba de integração.
 
-✅ A verba autônoma `REPOUSO SEMANAL REMUNERADO (COMISSIONISTA)` é a forma
-certa **só** quando a condenação é APENAS o repouso sobre as comissões
-(Súmula 27 do TST), sem integração com outros reflexos — e, nesse caso, sem
-reflexos próprios, salvo se a sentença os deferir expressamente.
+**Situação 2 — comissões pagas e REGISTRADAS, sem o repouso sobre elas.** O
+empregado já recebe as comissões em folha, mas a empresa não paga o repouso
+semanal remunerado sobre elas, e a condenação trata **especificamente desse
+ponto** (Súmula 27 do TST), com ou sem reflexos. Só aqui a verba autônoma
+`REPOUSO SEMANAL REMUNERADO (COMISSIONISTA)` é a forma certa: ela compõe o
+principal e leva os reflexos que a sentença deferir (nenhum, se não deferir).
+
+Na dúvida entre as duas, olhe o que a sentença condena: se reconhece o
+PAGAMENTO das comissões (por fora, sem registro) e manda integrá-las, é a
+situação 1; se as comissões são incontroversas/registradas e o pedido é só o
+repouso sobre elas, é a situação 2.
 
 ⚠️ **REGRA CRÍTICA — REFLEXO SEM CHECKBOX NO PAINEL = `manual` COM FÓRMULA (#80-EC — NÃO REVERTER)**:
 O painel "Exibir" só pré-cadastra reflexos dos tipos **13º SALÁRIO, FÉRIAS +

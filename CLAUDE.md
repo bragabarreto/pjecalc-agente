@@ -1069,9 +1069,15 @@ playwright_pjecalc.py (Automação)
 > **Regra do usuário:** quando a sentença defere a integração de comissões já
 > pagas com reflexos em repouso semanal remunerado, aviso, férias, 13º e FGTS +
 > 40%, lança-se UMA verba de integração (`COMISSÃO`, que **não compõe o
-> principal**) e o repouso é só mais um dos reflexos marcados nela. A verba
-> autônoma `REPOUSO SEMANAL REMUNERADO (COMISSIONISTA)` é a forma adequada
-> apenas quando o pedido é SÓ o reflexo no repouso.
+> principal**) e o repouso é só mais um dos reflexos marcados nela.
+>
+> **Duas situações, que não se confundem (usuário, 20/12/2026):**
+> 1. **Comissões pagas sem registro** (fora da CTPS e dos contracheques): a
+>    pretensão é o próprio reconhecimento do pagamento; a sentença manda
+>    integrar com reflexos → verba de integração + reflexos, repouso incluído.
+> 2. **Comissões pagas e registradas, sem o repouso sobre elas:** a condenação
+>    trata especificamente do repouso do comissionista (com ou sem reflexos) →
+>    aí, e só aí, a verba autônoma `REPOUSO SEMANAL REMUNERADO (COMISSIONISTA)`.
 >
 > **0001534-42 (10/12/2026):** a extração emitiu a verba autônoma de repouso
 > (R$ 7.949,47, compondo o principal) com reflexos próprios em 13º (674,63),

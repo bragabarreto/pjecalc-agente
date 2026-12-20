@@ -73,5 +73,6 @@ def test_roda_no_pipeline_e_o_prompt_ensina():
     assert "_norm_rsr_comissionista_como_reflexo(data)" in src.split("def normalize_v2_json(")[1]
     for trecho in ("o repouso é REFLEXO da integração — INVARIANTE PERMANENTE — NÃO REVERTER",
                    "REPOUSO SEMANAL REMUNERADO SOBRE <nome da verba>",
-                   "APENAS o repouso sobre as comissões"):
+                   "Situação 1 — reconhecimento das comissões pagas SEM REGISTRO",
+                   "Situação 2 — comissões pagas e REGISTRADAS, sem o repouso sobre elas"):
         assert trecho in SYSTEM_PROMPT_V2_EXTERNAL, trecho
