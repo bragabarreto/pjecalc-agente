@@ -503,6 +503,81 @@ def _norm_multa_467_como_reflexo(data: dict[str, Any]) -> None:
     )
 
 
+def _norm_rsr_comissionista_como_reflexo(data: dict[str, Any]) -> None:
+    """Integração de comissões: o repouso é REFLEXO da integração, não verba.
+
+    INVARIANTE PERMANENTE — NÃO REVERTER (regra do usuário, 20/12/2026).
+
+    0001534-42: a prévia trazia `COMISSÃO - INTEGRAÇÃO` (não compõe o
+    principal, reflexos em 13º e férias) E a verba autônoma `REPOUSO SEMANAL
+    REMUNERADO (COMISSIONISTA)` com reflexos próprios em 13º, férias e aviso —
+    reflexo sobre reflexo, R$ 1.768,21 a maior no PJC.
+
+    Quando há verba de integração de comissões (alvo Expresso COMISSÃO/GORJETA)
+    sobre o MESMO histórico da verba de repouso do comissionista, a verba de
+    repouso é retirada (com os reflexos dela) e o repouso passa a ser um
+    reflexo `checkbox_painel` da integração. Sem verba de integração nada é
+    tocado: a condenação pode ser só o repouso (Súmula 27 do TST), caso em que
+    a verba autônoma é a forma adequada.
+    """
+    import logging
+    import unicodedata as _ud
+
+    verbas = data.get("verbas_principais")
+    if not isinstance(verbas, list):
+        return
+
+    def _n(txt) -> str:
+        t = _ud.normalize("NFD", str(txt or "").upper())
+        return " ".join("".join(c for c in t if _ud.category(c) != "Mn").split())
+
+    def _hist(v: dict) -> str:
+        fc = (v.get("parametros") or {}).get("formula_calculado") or {}
+        return _n((fc.get("base_calculo") or {}).get("historico_nome"))
+
+    def _eh_rsr_comissionista(v: dict) -> bool:
+        return "REPOUSO SEMANAL REMUNERADO (COMISSIONISTA)" in (
+            _n(v.get("expresso_alvo")) + " | " + _n(v.get("nome_pjecalc")))
+
+    def _eh_integracao(v: dict) -> bool:
+        return _n(v.get("expresso_alvo")) in ("COMISSAO", "GORJETA") and not _eh_rsr_comissionista(v)
+
+    integracoes = [v for v in verbas if isinstance(v, dict) and _eh_integracao(v)]
+    if not integracoes:
+        return
+    retirar = []
+    for r in [v for v in verbas if isinstance(v, dict) and _eh_rsr_comissionista(v)]:
+        hr = _hist(r)
+        cands = [c for c in integracoes if _hist(c) and _hist(c) == hr]
+        if not cands and not hr and len(integracoes) == 1:
+            cands = integracoes
+        if len(cands) != 1:
+            continue  # sem integração do mesmo histórico (ou ambígua): não mexe
+        c = cands[0]
+        nome_c = str(c.get("nome_pjecalc") or c.get("expresso_alvo") or "").strip()
+        reflexos = c.get("reflexos")
+        if not isinstance(reflexos, list):
+            reflexos = c["reflexos"] = []
+        ja = any(isinstance(x, dict) and "REPOUSO" in _n(
+            str(x.get("expresso_reflex_alvo") or "") + " " + str(x.get("nome") or "")) for x in reflexos)
+        if not ja:
+            reflexos.insert(0, {
+                "id": f"r-{c.get('id') or 'com'}-rsr",
+                "nome": f"Repouso Semanal Remunerado sobre {nome_c}",
+                "estrategia_reflexa": "checkbox_painel",
+                "expresso_reflex_alvo": f"REPOUSO SEMANAL REMUNERADO SOBRE {nome_c}",
+                "parametros_override": None,
+                "ocorrencias_override": None,
+            })
+        retirar.append(r)
+        logging.getLogger(__name__).warning(
+            "Normalizer: verba autônoma '%s' (com %d reflexo(s)) retirada — o repouso passa a "
+            "reflexo de '%s' (integração de comissões; regra de 20/12/2026)",
+            r.get("nome_pjecalc"), len(r.get("reflexos") or []), nome_c)
+    if retirar:
+        data["verbas_principais"] = [v for v in verbas if not any(v is r for r in retirar)]
+
+
 def _norm_fgts_por_fora(data: dict[str, Any]) -> None:
     """Salário por fora (#69 — caso Ariane): a condenação de FGTS recai SÓ sobre
     a parcela extrafolha; o FGTS do salário registrado já foi depositado e está
@@ -4353,6 +4428,8 @@ def normalize_v2_json(
     # Salvaguarda: MULTA 467 emitida como verba principal autônoma →
     # converter em reflexos checkbox_painel + multa_artigo_467 no FGTS.
     _norm_multa_467_como_reflexo(data)
+    # Integração de comissões: repouso do comissionista vira reflexo (20/12/2026)
+    _norm_rsr_comissionista_como_reflexo(data)
 
     # Salvaguarda Súmula 171 (#68): na justa causa / pedido de demissão,
     # remover rescisórias INEQUIVOCAMENTE indevidas (aviso/40%FGTS/saque/seguro).

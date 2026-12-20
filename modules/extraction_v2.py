@@ -1660,6 +1660,37 @@ Duas armadilhas a EVITAR (bug RODRIGO ROCHA 0000905-05):
 (O normalizer também saneia isso como salvaguarda — remove o parêntese e o
 reflexo FGTS de verba in-contrato.)
 
+### Integração de COMISSÕES já pagas: o repouso é REFLEXO da integração — INVARIANTE PERMANENTE — NÃO REVERTER (0001534-42, 20/12/2026)
+
+Quando a sentença reconhece a natureza salarial de comissões (prêmios,
+gorjetas, parcela variável) **já pagas** — por fora ou sem integração — e
+defere os **reflexos** dessa integração (repousos semanais remunerados e
+feriados, aviso prévio, férias + 1/3, 13º, FGTS + 40%), lance **UMA verba de
+integração**:
+
+- `expresso_alvo: "COMISSÃO"` (`expresso_adaptado` se o nome mudar, ex.:
+  `"COMISSÃO - INTEGRAÇÃO"`), `valor: CALCULADO`, base = o histórico das
+  comissões, divisor 1, multiplicador 1, quantidade 1;
+- **`compor_principal: false`** — a comissão já foi paga; a verba serve só de
+  base para os reflexos e NÃO entra no valor da condenação;
+- reflexos `checkbox_painel` **apenas os deferidos**, e o repouso é um deles:
+  `"REPOUSO SEMANAL REMUNERADO SOBRE <nome da verba>"`, ao lado de
+  `"13º SALÁRIO SOBRE …"`, `"FÉRIAS + 1/3 SOBRE …"`, `"AVISO PRÉVIO SOBRE …"`;
+- FGTS + 40% pela seção FGTS (incidência no histórico das comissões, conforme a
+  regra das incidências do histórico) — nunca como reflexo nem como verba.
+
+❌ **NUNCA** crie, nesse cenário, a verba autônoma
+`REPOUSO SEMANAL REMUNERADO (COMISSIONISTA)`: ela compõe o principal e traz
+reflexos PRÓPRIOS em 13º, férias e aviso — reflexo sobre reflexo, que a
+sentença não deferiu (caso real: R$ 1.768,21 a maior). ❌ Também não crie
+verbas principais separadas de "13º — reflexo das comissões" ou "férias —
+reflexo das comissões": são reflexos da verba de integração.
+
+✅ A verba autônoma `REPOUSO SEMANAL REMUNERADO (COMISSIONISTA)` é a forma
+certa **só** quando a condenação é APENAS o repouso sobre as comissões
+(Súmula 27 do TST), sem integração com outros reflexos — e, nesse caso, sem
+reflexos próprios, salvo se a sentença os deferir expressamente.
+
 ⚠️ **REGRA CRÍTICA — REFLEXO SEM CHECKBOX NO PAINEL = `manual` COM FÓRMULA (#80-EC — NÃO REVERTER)**:
 O painel "Exibir" só pré-cadastra reflexos dos tipos **13º SALÁRIO, FÉRIAS +
 1/3, AVISO PRÉVIO, MULTA 477, MULTA 467 e RSR**. Qualquer outro tipo de reflexo

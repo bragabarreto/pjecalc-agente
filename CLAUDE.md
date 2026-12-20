@@ -1064,6 +1064,34 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Regra obrigatória — Integração de comissões: o repouso é REFLEXO da integração, não verba autônoma (20/12/2026) — NÃO REVERTER
+
+> **Regra do usuário:** quando a sentença defere a integração de comissões já
+> pagas com reflexos em repouso semanal remunerado, aviso, férias, 13º e FGTS +
+> 40%, lança-se UMA verba de integração (`COMISSÃO`, que **não compõe o
+> principal**) e o repouso é só mais um dos reflexos marcados nela. A verba
+> autônoma `REPOUSO SEMANAL REMUNERADO (COMISSIONISTA)` é a forma adequada
+> apenas quando o pedido é SÓ o reflexo no repouso.
+>
+> **0001534-42 (10/12/2026):** a extração emitiu a verba autônoma de repouso
+> (R$ 7.949,47, compondo o principal) com reflexos próprios em 13º (674,63),
+> férias (898,73) e aviso (194,85) — reflexo sobre reflexo, R$ 1.768,21 a maior
+> — ao lado de `COMISSÃO - INTEGRAÇÃO` sem o reflexo de repouso. Mesmo padrão
+> no 0000440-78. O prompt não tinha regra para integração de comissões pagas.
+>
+> **Camadas:** prompt (`Integração de COMISSÕES já pagas: o repouso é REFLEXO da
+> integração`); normalizer `_norm_rsr_comissionista_como_reflexo` (logo após a
+> multa 467): havendo verba de integração (alvo COMISSÃO/GORJETA) sobre o MESMO
+> histórico, a verba de repouso do comissionista é retirada com os reflexos
+> dela e a integração ganha o reflexo `REPOUSO SEMANAL REMUNERADO SOBRE <verba>`
+> (checkbox). Sem verba de integração nada é tocado. Bot inalterado.
+>
+> ⚠️ Ainda **sem execução concluída no PJE-Calc**: não medido se o reflexo de
+> repouso da integração dá o mesmo valor da verba autônoma. Testes:
+> `tests/test_rsr_comissionista_reflexo.py`.
+
+---
+
 ## Regra obrigatória — Condenação SÓ de FGTS: `verbas_principais` VAZIA é válida (#80-DV)
 
 > **A prévia NÃO pode exigir "ao menos 1 verba principal".** A condenação pode
