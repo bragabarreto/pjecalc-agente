@@ -663,6 +663,13 @@ playwright_pjecalc.py (Automação)
 >   chama em laço e escreve uma linha a cada dezena. Por causa dessa espera,
 >   `/mcp` roda as ferramentas em thread (`run_in_threadpool`).
 >
+> **Prévia confirmada depois da última execução (20/12/2026, 0001097-98):** a
+> barra e o conector respondiam "100% — Concluído" lendo o registro da execução
+> anterior, e a reexecução (que exige o clique, #80-DW) não tinha começado. A
+> confirmação grava `meta.confirmada_ts`; se for posterior ao fim do registro e
+> não houver execução em curso, o estado é `aguardando_reexecucao` (0%, "clique
+> em ▶ Re-executar"), na página, em `pjecalc_status` e em `pjecalc_acompanhar`.
+>
 > Se o bot mudar o texto de um marco, o percentual deixa de avançar naquele
 > trecho — os marcos estão em `tests/test_progresso_automacao.py`.
 

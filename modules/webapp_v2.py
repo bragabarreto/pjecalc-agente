@@ -57,6 +57,7 @@ _PREVIA_STORE: dict[str, dict] = {}
 # /app/data/calculations e mapeado para /opt/pjecalc-data/calculations no host
 # via docker-compose, sobrevivendo a restart de container (deploy).
 import os as _os_v2
+import time as _time_v2
 
 _CANDIDATOS = [
     _os_v2.environ.get("PREVIA_V2_DIR"),
@@ -760,7 +761,7 @@ ligarSSE(es);
 // Durante uma nova execução, a conferência e o arquivo da execução ANTERIOR
 // saem da tela (não são deste run); ao concluir, um link recarrega a página.
 let andamentoTimer = null, viuExecucao = false;
-const ROTULO_ESTADO = {{fila: '⏳ na fila', executando: '⏳ executando', concluido: '✓ concluído', erro: '❌ parou', interrompido: '⚠ interrompida'}};
+const ROTULO_ESTADO = {{aguardando_reexecucao: '▶ aguardando Re-executar', fila: '⏳ na fila', executando: '⏳ executando', concluido: '✓ concluído', erro: '❌ parou', interrompido: '⚠ interrompida'}};
 function atualizarAndamento() {{
   fetch('/api/progresso/v2/{sessao_id}').then(r => r.ok ? r.json() : null).then(d => {{
     if (!d) return;
@@ -1098,6 +1099,8 @@ def confirmar_previa_dados(sessao_id: str, payload: dict) -> dict:
     # Salvar como confirmada
     data = previa.model_dump()
     data["meta"]["confirmada"] = True
+    # hora da confirmação: o andamento compara com o fim da última execução
+    data["meta"]["confirmada_ts"] = _time_v2.time()
     _save_previa(sessao_id, data)
 
     # Criar/atualizar registro no DB para que marcar_exportado funcione ao final

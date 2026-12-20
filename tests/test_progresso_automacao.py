@@ -166,3 +166,49 @@ def test_parada_pelo_usuario_nao_e_dada_como_conclusao(amb_mcp, monkeypatch, tmp
     assert "Interrompida pelo usuário" in txt and "ANTERIOR" in txt and "Concluído" not in txt
     assert "interrompida pelo usuário" in _chamar(ia, t, "pjecalc_acompanhar", sessao=sid, ja_informado=0)[0]
     assert "ANTERIOR" in _chamar(ia, t, "pjecalc_resultado", sessao=sid)[0]
+
+
+def test_previa_confirmada_depois_da_execucao_nao_e_dada_como_concluida(amb_mcp, monkeypatch, tmp_path):
+    """0001097-98 (20/12/2026): a prévia foi confirmada de novo, a reexecução não
+    tinha começado (#80-DW exige o clique) e a barra e o conector respondiam
+    "100% — Concluído" lendo o registro da execução anterior."""
+    import os
+    A, M, app, ia, t = amb_mcp
+    import modules.progresso_automacao as P
+    import modules.webapp_v2 as W2
+    sid = str(uuid.uuid4())
+    A.registrar_dono(sid, 0)
+    (tmp_path / "logs").mkdir()
+    log = tmp_path / "logs" / f"{sid}_automation.log"
+    log.write_text("══ Automação v2 iniciada\nFase 1 — Dados do Processo\nPJC_GERADO:/x/a.pjc\n", encoding="utf-8")
+    os.utime(log, (1000, 1000))
+    monkeypatch.setattr(W2, "_STORE_DIR", tmp_path)
+    falso = types.SimpleNamespace(_automacao_runners={}, posicao_na_fila=lambda s: None)
+    monkeypatch.setitem(sys.modules, "webapp", falso)
+    meta = {"confirmada": True, "confirmada_ts": 900}
+    monkeypatch.setattr(W2, "_load_previa", lambda s: {"meta": meta})
+    assert P.progresso_da_sessao(sid)["estado"] == "concluido"       # confirmada antes de executar
+    meta["confirmada_ts"] = 2000                                      # confirmada de novo, depois
+    prog = P.progresso_da_sessao(sid)
+    assert prog == {"pct": 0, "estado": "aguardando_reexecucao", "etapa": prog["etapa"]}
+    assert "Re-executar" in prog["etapa"]
+    # runner da execução anterior ainda em memória: mesma leitura
+    falso._automacao_runners[sid] = types.SimpleNamespace(done=True, logs=["PJC_GERADO:/x/a.pjc"])
+    assert P.progresso_da_sessao(sid)["estado"] == "aguardando_reexecucao"
+    # execução nova em curso prevalece
+    falso._automacao_runners[sid] = types.SimpleNamespace(done=False, logs=["Fase 1 — Dados do Processo"])
+    falso.posicao_na_fila = lambda s: 0
+    assert P.progresso_da_sessao(sid)["estado"] == "executando"
+    falso._automacao_runners.clear()
+    # prévia reaberta (não confirmada) não pede reexecução
+    meta["confirmada"] = False
+    assert P.progresso_da_sessao(sid)["estado"] == "concluido"
+    meta["confirmada"] = True
+    monkeypatch.setattr(M, "_calculo", lambda s: {"pjc": "/x/a.pjc"})
+    txt = _chamar(ia, t, "pjecalc_status", sessao=sid)[0]
+    assert "NÃO começou" in txt and "ANTERIOR" in txt and "Concluído" not in txt and "100%" not in txt
+    txt = _chamar(ia, t, "pjecalc_acompanhar", sessao=sid, ja_informado=0)[0]
+    assert "NÃO começou" in txt and "100%" not in txt
+    # a confirmação grava a hora; a página conhece o estado
+    fonte = open(W2.__file__, encoding="utf-8").read()
+    assert 'data["meta"]["confirmada_ts"]' in fonte and "aguardando_reexecucao:" in fonte

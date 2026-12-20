@@ -1830,6 +1830,10 @@ def _t_status(args: dict, base: str) -> str:
         ult = [m for m in runner.logs if not m.startswith("PROGRESS:")][-8:]
         if ult:
             linhas.append("Últimas linhas do registro:\n" + "\n".join(ult))
+    elif prog["estado"] == "aguardando_reexecucao":
+        linhas.append("A prévia foi confirmada depois da última execução e a reexecução NÃO começou: "
+                      "ela exige o clique em ▶ Re-executar na página do cálculo, ou pjecalc_executar com "
+                      "reexecutar=true a pedido do usuário. O .PJC em pjecalc_resultado é o da execução ANTERIOR.")
     elif calc.get("pjc") and prog["estado"] in ("erro", "interrompido"):
         linhas.append("A última execução não chegou ao fim e não gerou .PJC. O arquivo disponível "
                       "em pjecalc_resultado é o de uma execução ANTERIOR. Reexecute só a pedido do usuário.")
@@ -1860,7 +1864,8 @@ def _t_acompanhar(args: dict, base: str) -> str:
     fim = time.monotonic() + _ACOMPANHAR_ESPERA_S
     while True:
         prog = progresso_da_sessao(sid)
-        if prog["estado"] in ("concluido", "erro", "interrompido", "sem_execucao"):
+        if prog["estado"] in ("concluido", "erro", "interrompido", "sem_execucao",
+                              "aguardando_reexecucao"):
             break
         if prog["pct"] >= alvo or time.monotonic() >= fim:
             break
@@ -1875,6 +1880,11 @@ def _t_acompanhar(args: dict, base: str) -> str:
     if estado in ("erro", "interrompido"):
         return (f"A automação PAROU em {pct}% ({etapa}) sem gerar o .PJC. Diga isso ao usuário "
                 "e chame pjecalc_resultado para ver o motivo.")
+    if estado == "aguardando_reexecucao":
+        return ("A reexecução NÃO começou: a prévia foi confirmada depois da última execução e "
+                "refazer o cálculo exige o clique em ▶ Re-executar na página do cálculo (ou "
+                "pjecalc_executar com reexecutar=true, a pedido do usuário). Diga isso ao usuário; "
+                "o .PJC disponível é o da execução anterior.")
     if estado == "sem_execucao":
         return "Nenhuma automação em andamento nesta sessão."
     if estado == "fila":

@@ -120,15 +120,39 @@ def _rotulo_parada(linhas: list, etapa: str, padrao: str) -> str:
     return f"{padrao}: {etapa}"
 
 
+def _aguardando_reexecucao(sessao_id: str, store: Path) -> dict | None:
+    """Prévia confirmada DEPOIS da última execução: o registro que existe é de
+    um cálculo que já não corresponde à prévia. Sem isto a barra e o conector
+    diziam "100% — Concluído" logo após a nova confirmação (0001097-98,
+    20/12/2026) — e a reexecução, que exige o clique (#80-DW), não tinha começado."""
+    log = store / "logs" / f"{sessao_id}_automation.log"
+    try:
+        fim_execucao = log.stat().st_mtime
+        from modules.webapp_v2 import _load_previa
+        meta = (_load_previa(sessao_id) or {}).get("meta") or {}
+        confirmada_ts = float(meta.get("confirmada_ts") or 0)
+    except (OSError, TypeError, ValueError):
+        return None
+    if not meta.get("confirmada") or confirmada_ts <= fim_execucao:
+        return None
+    return {"pct": 0, "estado": "aguardando_reexecucao",
+            "etapa": "Prévia confirmada depois da última execução — clique em ▶ Re-executar"}
+
+
 def progresso_da_sessao(sessao_id: str) -> dict:
     """Andamento de uma sessão: {"pct", "etapa", "estado"}.
 
-    estado: "fila" | "executando" | "concluido" | "erro" | "interrompido" | "sem_execucao".
+    estado: "fila" | "executando" | "concluido" | "erro" | "interrompido" | "sem_execucao" |
+    "aguardando_reexecucao".
     """
     import webapp
     from modules.webapp_v2 import _STORE_DIR
 
     runner = webapp._automacao_runners.get(sessao_id)
+    if runner is None or runner.done:
+        espera = _aguardando_reexecucao(sessao_id, Path(_STORE_DIR))
+        if espera:
+            return espera
     if runner is not None:
         prog = calcular_progresso(list(runner.logs))
         if not runner.done:
