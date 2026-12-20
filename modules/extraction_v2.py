@@ -636,8 +636,23 @@ VERBAS DE OCORRÊNCIA ÚNICA (multa normativa) — #80-EE (NÃO REVERTER)**:
   de vencimento** (`valor_devido` = o valor daquele mês, `valor_pago` = o que
   foi comprovadamente pago naquela competência). Os meses não listados saem
   ZERADOS. **NUNCA** `valor: "CALCULADO"` com `ocorrencia_pagamento: "MENSAL"`
-  para parcela semestral — o PJE-Calc gera o valor **todo mês** (PLR 40% do
-  salário × 60 meses = R$ 74 mil no 0000725-37, contra R$ 14 mil devidos).
+  para parcela semestral **sem `meses_de_pagamento`** — o PJE-Calc gera o valor
+  **todo mês** (PLR 40% do salário × 60 meses = R$ 74 mil no 0000725-37, contra
+  R$ 14 mil devidos).
+- **PERIODICIDADE REAL DA PARCELA (19/12/2026)** — antes de parametrizar,
+  identifique de quanto em quanto tempo a parcela é devida (mensal, trimestral,
+  semestral, anual em mês certo, um mês específico). O PJE-Calc só tem
+  ocorrência Mensal, Dezembro, Período Aquisitivo e Desligamento; para as
+  demais o manual manda lançar MENSAL e **desmarcar as ocorrências não
+  devidas**. Quando a sentença dá a FÓRMULA (percentual ou fração do salário,
+  do piso, de outra base) e não o valor em reais, e as parcelas são inteiras:
+  `valor: "CALCULADO"`, `ocorrencia_pagamento: "MENSAL"`, a fórmula da parcela
+  (ex.: multiplicador 0.4) e `parametros.meses_de_pagamento` com os meses do
+  ano em que ela vence — trimestral `[3, 6, 9, 12]`, semestral `[6, 12]`,
+  anual em março `[3]` (use os meses que a sentença ou a norma indicarem). A
+  automação desmarca os outros meses. Havendo parcela PROPORCIONAL ou valor
+  fixado em reais, use a forma INFORMADA acima. Parcela SEMANAL ou diária não
+  usa este campo: é mensal, com a quantidade do mês.
   Em verba INFORMADA, `valor_devido: 0` em `valores_mensais` significa ZERO
   naquele mês — não "manter o calculado".
 - PLR semestral de 40% do salário-base: `valor_devido` de cada semestre = 0,40

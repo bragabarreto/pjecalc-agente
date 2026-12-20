@@ -2174,6 +2174,25 @@ function ocSet(idx, mes, k, campo, raw, ref) {
   ocPodar(v);
   validarPrevia();
 }
+// Coluna "Ativa" da página de Ocorrências (parcela periódica: só os meses de
+// vencimento ficam ativos). Lista vazia = todas ativas.
+function ocAtiva(v, mes) {
+  const a = (v.parametros || {}).competencias_ativas || [];
+  return !a.length || a.includes(mes);
+}
+function ocSetAtiva(idx, mes, on) {
+  const v = previaData.verbas_principais[idx], p = v.parametros;
+  const todas = ocCompetencias(v).map(g => g.mes);
+  let a = (p.competencias_ativas && p.competencias_ativas.length) ? p.competencias_ativas.slice() : todas.slice();
+  a = a.filter(c => c !== mes);
+  if (on) a.push(mes);
+  a = todas.filter(c => a.includes(c));
+  if (a.length) {                      // ao menos uma ocorrência ativa
+    p.meses_de_pagamento = [];
+    p.competencias_ativas = (a.length === todas.length) ? [] : a;
+  }
+  ocRerender(idx);
+}
 function ocRerender(idx) {
   renderVerbas();
   const card = document.getElementById('lista-verbas').children[idx];
@@ -2218,13 +2237,15 @@ function htmlOcorrenciasVerba(v, idx) {
   let linhas = ocLinhas(v);
   const total = linhas.length, preenchidas = linhas.filter(l => l.item).length;
   const soPreenchidas = ui.soPreenchidas !== undefined ? ui.soPreenchidas : (informada && preenchidas > 0);
-  if (soPreenchidas) linhas = linhas.filter(l => l.item);
+  const mensal = (p.ocorrencia_pagamento || 'MENSAL') === 'MENSAL';
+  const nAtivas = (p.competencias_ativas || []).length;
+  if (soPreenchidas && !nAtivas) linhas = linhas.filter(l => l.item);
   const somaPago = _ocItens(v).reduce((s, it) => s + (it.valor_pago || 0), 0);
   const esc = s => String(s || '').replace(/'/g, "\\'");
   return `
   <details class="fieldgroup" id="oc-verba-${idx}" style="background:#fffaf0; border-left:3px solid #f0ad4e;">
     <summary class="fieldgroup-title" style="cursor:pointer;">Ocorrências da verba — devido e pago por competência
-      <span style="font-weight:400; color:#6c757d;">(${preenchidas} preenchida(s)${somaPago > 0 ? ', pago R$ ' + somaPago.toFixed(2) : ''})</span></summary>
+      <span style="font-weight:400; color:#6c757d;">(${preenchidas} preenchida(s)${somaPago > 0 ? ', pago R$ ' + somaPago.toFixed(2) : ''}${nAtivas ? ', ' + nAtivas + ' de ' + total + ' ativa(s)' : ''})</span></summary>
     <div style="display:flex; gap:18px; flex-wrap:wrap; margin:6px 0;">
       <strong style="font-size:0.85rem;">Dedução de valores pagos:</strong>
       <label style="font-size:0.85rem;"><input type="radio" name="oc-modo-${idx}"${modo === 'global' ? ' checked' : ''}
@@ -2241,13 +2262,15 @@ function htmlOcorrenciasVerba(v, idx) {
     ${linhas.length ? `
     <table style="width:100%; max-width:640px; font-size:0.85rem; border-collapse:collapse;">
       <thead><tr style="background:#fff3cd;">
+        ${mensal ? '<th style="padding:4px 6px; text-align:left;">Ativa</th>' : ''}
         <th style="padding:4px 6px; text-align:left;">Competência</th>
         <th style="padding:4px 6px; text-align:left;">Devido (R$)</th>
         <th style="padding:4px 6px; text-align:left;">Pago (R$)</th>
       </tr></thead>
       <tbody>
         ${linhas.map(l => `
-          <tr style="${l.fora ? 'background:#f8d7da;' : ''}">
+          <tr style="${l.fora ? 'background:#f8d7da;' : (mensal && !ocAtiva(v, l.mes) ? 'opacity:0.55;' : '')}">
+            ${mensal ? `<td style="padding:3px 6px;">${l.extra ? '' : `<input type="checkbox"${ocAtiva(v, l.mes) ? ' checked' : ''} onchange="ocSetAtiva(${idx}, '${esc(l.mes)}', this.checked)">`}</td>` : ''}
             <td style="padding:3px 6px;">${l.mes}${l.rotulo ? ` <span style="color:#6c757d;">— ${l.rotulo}</span>` : ''}${l.fora ? ' <strong style="color:#c0392b;">fora do período da verba</strong>' : ''}</td>
             <td style="padding:3px 6px;"><input type="number" step="0.01" style="width:130px;" value="${l.item?.valor_devido ?? ''}"
               placeholder="${informada ? '0,00' : 'calculado'}"

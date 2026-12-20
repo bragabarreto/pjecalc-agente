@@ -673,6 +673,14 @@ class ParametrosVerba(BaseModel):
     # ocorrências cuja data cai fora dela (anos já pagos). Vazio = todas ativas.
     janela_ocorrencias_inicio: Optional[str] = None
     janela_ocorrencias_fim: Optional[str] = None
+    # Parcela periódica que o PJE-Calc não tem como ocorrência própria
+    # (trimestral, semestral, anual em mês certo — manual §9.9: "Todas iniciam
+    # como Ativa. Usuário deve desmarcar as não devidas"). A verba fica
+    # CALCULADA e MENSAL; `meses_de_pagamento` (1–12) diz em que meses do ano a
+    # parcela vence e o normalizer deriva `competencias_ativas` (MM/AAAA) — as
+    # demais ocorrências são DESMARCADAS pela automação. Vazio = todas ativas.
+    meses_de_pagamento: list[int] = Field(default_factory=list)
+    competencias_ativas: list[str] = Field(default_factory=list)
     exclusoes: VerbaExclusoes = Field(default_factory=VerbaExclusoes)
     valor_devido: Optional[Union[ValorDevidoInformado, ValorDevidoCalculado]] = None
     formula_calculado: Optional[FormulaCalculado] = None
@@ -859,6 +867,48 @@ class VerbaPrincipal(BaseModel):
                 f"Verba '{nome}': competência(s) {', '.join(fora)} das ocorrências (devido/pago por "
                 f"competência) fora do período da verba ({self.parametros.periodo_inicio} a "
                 f"{self.parametros.periodo_fim}) — corrija a competência ou o período da verba")
+        return self
+
+    @model_validator(mode="after")
+    def _check_competencias_ativas(self) -> "VerbaPrincipal":
+        """`competencias_ativas` só vale em verba MENSAL e dentro do período."""
+        p = self.parametros
+        ativas = list(getattr(p, "competencias_ativas", None) or [])
+        meses = list(getattr(p, "meses_de_pagamento", None) or [])
+        if not ativas and not meses:
+            return self
+        import re as _re
+        nome = self.nome_pjecalc or self.nome_sentenca
+        op = getattr(p, "ocorrencia_pagamento", None)
+        if str(getattr(op, "value", op) or "MENSAL").upper() != "MENSAL":
+            raise ValueError(
+                f"Verba '{nome}': meses de pagamento só valem com ocorrência de pagamento MENSAL "
+                f"(a parcela periódica é lançada mês a mês, com os meses sem vencimento desmarcados)")
+        if any(not (1 <= int(m) <= 12) for m in meses):
+            raise ValueError(f"Verba '{nome}': meses de pagamento devem ser números de 1 a 12")
+
+        def _ym(txt, pat):
+            m = _re.fullmatch(pat, str(txt or "").strip())
+            return (int(m.group(2)) * 12 + int(m.group(1))) if m else None
+
+        ini = _ym(p.periodo_inicio, r"\d{2}/(\d{2})/(\d{4})")
+        fim = _ym(p.periodo_fim, r"\d{2}/(\d{2})/(\d{4})")
+        if meses and not ativas:
+            raise ValueError(
+                f"Verba '{nome}': nenhum dos meses de pagamento ({', '.join(str(m) for m in meses)}) "
+                f"cai dentro do período da verba ({p.periodo_inicio} a {p.periodo_fim}) — "
+                f"corrija o período ou os meses em que a parcela vence")
+        fora = []
+        for c in ativas:
+            ym = _ym(c, r"(\d{2})/(\d{4})")
+            if ym is None:
+                raise ValueError(f"Verba '{nome}': competência ativa '{c}' inválida — use MM/AAAA")
+            if (ini is not None and ym < ini) or (fim is not None and ym > fim):
+                fora.append(str(c))
+        if fora:
+            raise ValueError(
+                f"Verba '{nome}': competência(s) ativa(s) {', '.join(fora)} fora do período da verba "
+                f"({p.periodo_inicio} a {p.periodo_fim}) — corrija o período ou as competências")
         return self
 
 

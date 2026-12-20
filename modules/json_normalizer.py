@@ -3763,6 +3763,47 @@ def _comp_int_ei(comp: Any) -> int | None:
         return None
 
 
+def _norm_competencias_ativas(data: dict) -> None:
+    """Parcela periódica (trimestral, semestral, anual em mês certo): a verba é
+    CALCULADA e MENSAL e só os meses de vencimento ficam ativos (manual §9.9).
+    Deriva `competencias_ativas` de `meses_de_pagamento` × período quando a
+    prévia ainda não as traz; lista que cobre o período todo = sem restrição."""
+    import re as _re
+
+    def _ym(txt, pat):
+        m = _re.fullmatch(pat, str(txt or "").strip())
+        return (int(m.group(2)) * 12 + int(m.group(1)) - 1) if m else None
+
+    for v in data.get("verbas_principais") or []:
+        p = v.get("parametros") if isinstance(v, dict) else None
+        if not isinstance(p, dict):
+            continue
+        meses = sorted({int(m) for m in (p.get("meses_de_pagamento") or [])
+                        if str(m).strip().isdigit() and 1 <= int(m) <= 12})
+        ativas = []
+        for c in p.get("competencias_ativas") or []:
+            c = str(c).strip()
+            if _re.fullmatch(r"\d{2}/\d{4}", c) and c not in ativas:
+                ativas.append(c)
+        if not meses and not ativas:
+            p.pop("meses_de_pagamento", None)
+            p.pop("competencias_ativas", None)
+            continue
+        ini = _ym(p.get("periodo_inicio"), r"\d{2}/(\d{2})/(\d{4})")
+        fim = _ym(p.get("periodo_fim"), r"\d{2}/(\d{2})/(\d{4})")
+        if ini is not None and fim is not None and fim >= ini:
+            todas = [f"{n % 12 + 1:02d}/{n // 12}" for n in range(ini, fim + 1)]
+            if not ativas and meses:
+                ativas = [c for c in todas if int(c[:2]) in meses]
+            if len(meses) == 12 or (ativas and set(todas) <= set(ativas)):
+                p.pop("meses_de_pagamento", None)
+                p.pop("competencias_ativas", None)
+                continue
+        ativas.sort(key=lambda c: (int(c[3:]), int(c[:2])))
+        p["meses_de_pagamento"] = meses
+        p["competencias_ativas"] = ativas
+
+
 def _norm_ferias_terco_exato(data: dict) -> None:
     """FÉRIAS + 1/3: multiplicador = terço EXATO (regra do usuário, 19/12/2026).
 
@@ -4858,6 +4899,7 @@ def normalize_v2_json(
 
     # Por último: nenhuma etapa acima deve voltar a alongar o comentário.
     _norm_ferias_terco_exato(data)
+    _norm_competencias_ativas(data)
     data = _norm_limite_comentarios(data)
 
     return data

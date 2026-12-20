@@ -530,6 +530,17 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
                         f"<p><b>{_od['verba']}</b> — ocorrência de <b>{_od['competencia']}</b>: "
                         f"{_od['campo']} da prévia = {_od['previa']}, no PJC = {_od['pjc']}. "
                         f"Ajuste na página de Ocorrências da verba no PJE-Calc.</p>")
+                for _ca in _esc.get("competencias_ativas_divergentes", []):
+                    if _ca.get("indevidas"):
+                        _eb.append(
+                            f"<p><b>{_ca['verba']}</b> — parcela periódica: {len(_ca['indevidas'])} "
+                            f"ocorrência(s) fora dos meses de pagamento ficaram com valor no PJC "
+                            f"(R$ {_ca['valor_indevido']:.2f}): {', '.join(_ca['indevidas'][:12])}. "
+                            f"Desmarque-as na página de Ocorrências da verba no PJE-Calc.</p>")
+                    if _ca.get("faltantes"):
+                        _eb.append(
+                            f"<p><b>{_ca['verba']}</b> — parcela periódica: sem valor no PJC nas "
+                            f"competências devidas {', '.join(_ca['faltantes'][:12])}.</p>")
                 for _on in _esc.get("ocorrencias_nao_aplicadas", []):
                     _eb.append(
                         f"<p><b>{_on['verba']}</b> — ocorrência {_on['competencia']}: a automação "

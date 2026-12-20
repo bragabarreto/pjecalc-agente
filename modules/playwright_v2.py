@@ -4684,6 +4684,93 @@ class PlaywrightAutomatorV2:
         self._pendencias_ocorrencias.append(
             {"verba": nome, "competencia": competencia, "motivo": motivo})
 
+    def _ler_grade_com_competencia(self, v) -> list:
+        """Grade de ocorrências com a competência (`mes` = MM/AAAA) de cada linha."""
+        linhas = self._ler_ocorrencias_da_grade()
+        for r in linhas:
+            d = str(r.get("dataInicial") or "")
+            r["mes"] = d[3:10] if len(d) == 10 else ""
+        if linhas and all(not r["mes"] for r in linhas):
+            # grade sem data nas linhas: ordem cronológica mensal a partir
+            # do início do período (só vale para ocorrência MENSAL)
+            import re as _re
+            _m = _re.match(r"\d{2}/(\d{2})/(\d{4})", str(getattr(v.parametros, "periodo_inicio", "") or ""))
+            _op = getattr(v.parametros, "ocorrencia_pagamento", None)
+            if _m and str(getattr(_op, "value", _op) or "MENSAL").upper().endswith("MENSAL"):
+                base = int(_m.group(2)) * 12 + int(_m.group(1)) - 1
+                for i, r in enumerate(sorted(linhas, key=lambda x: x["idx"])):
+                    r["mes"] = f"{(base + i) % 12 + 1:02d}/{(base + i) // 12}"
+        return linhas
+
+    def _aplicar_competencias_ativas(self, v) -> bool:
+        """Parcela periódica (trimestral, semestral, anual em mês certo): a verba
+        é MENSAL e só as competências de `parametros.competencias_ativas` ficam
+        ativas — as demais são DESMARCADAS na grade de Ocorrências (manual §9.9:
+        "Todas iniciam como Ativa. Usuário deve desmarcar as não devidas").
+
+        Roda na 14.0b, depois de todo Regerar (global: recria a grade e reativa
+        tudo — #80-CM) e antes do devido/pago por competência. Linha achada pela
+        competência; confirmação pelo checkbox `:ativo` relido após o save
+        (#80-CK), até 3 gravações. Competência ativa sem linha, linha devida que
+        já está inativa ou linha que não desmarcou ⇒ pendência — nunca silencioso.
+        """
+        ativas = {str(c).strip() for c in (getattr(v.parametros, "competencias_ativas", None) or [])
+                  if str(c).strip()}
+        if not ativas:
+            return True
+        nome = v.nome_pjecalc or getattr(v, "expresso_alvo", None) or "?"
+        self.log(f"  → Competências ativas de '{nome}': {len(ativas)} na prévia — desmarcar as demais")
+        ultimo = "grade de ocorrências não abriu"
+        for tent in range(1, 5):  # até 3 gravações; a 4ª passada só relê
+            if not self._abrir_ocorrencias_da_verba(v):
+                self.log(f"    ⚠ grade de '{nome}' não abriu (tent {tent}/4)")
+                continue
+            linhas = self._ler_grade_com_competencia(v)
+            if not linhas:
+                ultimo = "grade de ocorrências vazia"
+                continue
+            if any(not r["mes"] for r in linhas):
+                ultimo = "linha(s) da grade sem data — competência não identificada"
+                break
+            desmarcar = [r for r in linhas if r["mes"] not in ativas and r.get("ativo") is not False]
+            if not desmarcar:
+                na_grade = {r["mes"] for r in linhas}
+                sem_linha = sorted(ativas - na_grade, key=lambda c: (c[3:], c[:2]))
+                inativas = [r["mes"] for r in linhas if r["mes"] in ativas and r.get("ativo") is False]
+                for c in sem_linha:
+                    self.log(f"    🛑 '{nome}': competência ativa {c} NÃO existe na grade do PJE-Calc")
+                    self._registrar_pendencia_ocorrencias(nome, c, "competência ativa sem ocorrência na grade")
+                for c in inativas:
+                    self.log(f"    🛑 '{nome}': a ocorrência de {c} é devida e está INATIVA na grade")
+                    self._registrar_pendencia_ocorrencias(nome, c, "ocorrência devida está inativa na grade")
+                ok = not sem_linha and not inativas
+                self.log(f"    {'✓' if ok else '⚠'} '{nome}': {len(linhas) - len(inativas) - sum(1 for r in linhas if r['mes'] not in ativas)} "
+                         f"ocorrência(s) ativa(s) e {sum(1 for r in linhas if r['mes'] not in ativas)} desmarcada(s), "
+                         f"conferidas na grade")
+                return ok
+            ultimo = (f"{len(desmarcar)} ocorrência(s) fora dos meses de pagamento seguem ativas: "
+                      + ", ".join(r["mes"] for r in desmarcar[:12]))
+            if tent == 4:
+                break
+            for r in desmarcar:
+                self._zerar_ocorrencia(r["idx"])
+            self.log(f"    → '{nome}': {len(desmarcar)} ocorrência(s) desmarcada(s) (gravação {tent}/3)")
+            try:
+                self._clicar_salvar_flex()
+                if not self._aguardar_operacao_sucesso(timeout_ms=20000, bloqueante=False):
+                    self.log(f"    ⚠ save da grade de '{nome}' sem confirmação — relendo")
+                self._filtros_escopo_salvaram = True
+                self._ocorrencias_editadas = True
+            except Exception as _e:
+                self.log(f"    ⚠ salvar grade de '{nome}': {str(_e)[:90]}")
+            try:
+                self._aguardar_servidor_ocioso(contexto=f"pós-save competências ativas '{nome}'")
+            except Exception:
+                pass
+        self.log(f"    🛑 COMPETÊNCIAS ATIVAS NÃO CONFIRMADAS em '{nome}': {ultimo}")
+        self._registrar_pendencia_ocorrencias(nome, "—", ultimo)
+        return False
+
     def _aplicar_valores_mensais_principal(self, v) -> bool:
         """Devido/Pago POR COMPETÊNCIA na grade de Ocorrências da verba
         (`ocorrencias_override.valores_mensais`) — verba CALCULADA ou INFORMADA,
@@ -4713,21 +4800,7 @@ class PlaywrightAutomatorV2:
         self.log(f"  → Ocorrências por competência de '{nome}': {len(itens)} item(ns) na prévia")
 
         def _ler():
-            linhas = self._ler_ocorrencias_da_grade()
-            for r in linhas:
-                d = str(r.get("dataInicial") or "")
-                r["mes"] = d[3:10] if len(d) == 10 else ""
-            if linhas and all(not r["mes"] for r in linhas):
-                # grade sem data nas linhas: ordem cronológica mensal a partir
-                # do início do período (só vale para ocorrência MENSAL)
-                import re as _re
-                _m = _re.match(r"\d{2}/(\d{2})/(\d{4})", str(getattr(v.parametros, "periodo_inicio", "") or ""))
-                _op = getattr(v.parametros, "ocorrencia_pagamento", None)
-                if _m and str(getattr(_op, "value", _op) or "MENSAL").upper().endswith("MENSAL"):
-                    base = int(_m.group(2)) * 12 + int(_m.group(1)) - 1
-                    for i, r in enumerate(sorted(linhas, key=lambda x: x["idx"])):
-                        r["mes"] = f"{(base + i) % 12 + 1:02d}/{(base + i) // 12}"
-            return linhas
+            return self._ler_grade_com_competencia(v)
 
         def _esperado(linhas):
             """→ ({idx: {'devido': x|None, 'pago': y|None, 'mes': m}}, faltantes)"""
@@ -16063,6 +16136,12 @@ class PlaywrightAutomatorV2:
         # ÚLTIMA edição da verba — depois de todo Regerar e dos filtros acima.
         for _v in (self.previa.verbas_principais or []):
             try:
+                self._aplicar_competencias_ativas(_v)
+            except Exception as _e:
+                self.log(f"  🛑 competências ativas de '{_v.nome_pjecalc}': {str(_e)[:150]}")
+                self._registrar_pendencia_ocorrencias(
+                    _v.nome_pjecalc or "?", "—", f"erro ao desmarcar: {str(_e)[:100]}")
+            try:
                 self._aplicar_valores_mensais_principal(_v)
             except Exception as _e:
                 self.log(f"  🛑 ocorrências por competência de '{_v.nome_pjecalc}': {str(_e)[:150]}")
@@ -17717,6 +17796,27 @@ class PlaywrightAutomatorV2:
             if _div:
                 res["ok"] = False
                 res.setdefault("ocorrencias_divergentes", []).extend(_div)
+        # ── PARCELA PERIÓDICA: ocorrência valorada fora das competências ativas ──
+        for v in (self.previa.verbas_principais or []):
+            _at = {str(c).strip() for c in (getattr(v.parametros, "competencias_ativas", None) or [])}
+            if not _at:
+                continue
+            pv = _casar(v.nome_pjecalc or getattr(v, "expresso_alvo", "") or "")
+            if not pv:
+                continue  # verba ausente do PJC: é o #80-AK que reporta
+            _ind = [o for o in pv["ocs"] if o.get("ativa", True) and abs(o["valor"]) > 0.004
+                    and o["data"].strftime("%m/%Y") not in _at]
+            _tem = {o["data"].strftime("%m/%Y") for o in pv["ocs"]
+                    if o.get("ativa", True) and abs(o["valor"]) > 0.004}
+            if _ind or (_at - _tem):
+                res["ok"] = False
+                res.setdefault("competencias_ativas_divergentes", []).append({
+                    "verba": v.nome_pjecalc,
+                    "indevidas": sorted({o["data"].strftime("%m/%Y") for o in _ind},
+                                        key=lambda c: (c[3:], c[:2])),
+                    "valor_indevido": round(sum(o["valor"] for o in _ind), 2),
+                    "faltantes": sorted(_at - _tem, key=lambda c: (c[3:], c[:2])),
+                })
         _poc = list(getattr(self, "_pendencias_ocorrencias", []) or [])
         if _poc:
             res["ok"] = False
@@ -17821,6 +17921,14 @@ class PlaywrightAutomatorV2:
             for _od in res.get("ocorrencias_divergentes", []):
                 self.log(f"      • {_od['verba']} — ocorrência {_od['competencia']}: {_od['campo']} "
                          f"da prévia = {_od['previa']} × PJC = {_od['pjc']}")
+            for _ca in res.get("competencias_ativas_divergentes", []):
+                if _ca["indevidas"]:
+                    self.log(f"      • {_ca['verba']} — parcela periódica: {len(_ca['indevidas'])} ocorrência(s) "
+                             f"fora dos meses de pagamento seguem valoradas no PJC "
+                             f"(R$ {_fmt_br(_ca['valor_indevido'])}): {', '.join(_ca['indevidas'][:12])}")
+                if _ca["faltantes"]:
+                    self.log(f"      • {_ca['verba']} — parcela periódica: sem valor no PJC nas competências "
+                             f"devidas {', '.join(_ca['faltantes'][:12])}")
             for _on in res.get("ocorrencias_nao_aplicadas", []):
                 self.log(f"      • {_on['verba']} — ocorrência {_on['competencia']} NÃO lançada "
                          f"pela automação: {_on['motivo']}")

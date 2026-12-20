@@ -752,6 +752,39 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Parcela periódica (trimestral, semestral, anual em mês certo): MENSAL com os meses sem vencimento desmarcados (19/12/2026)
+
+> **Regra do usuário:** para periodicidade que o PJE-Calc não tem como
+> ocorrência própria, seguir o manual — §9.9: "Todas iniciam como Ativa.
+> Usuário deve desmarcar as não devidas". A verba fica CALCULADA e MENSAL e só
+> os meses de vencimento permanecem ativos.
+>
+> **Campos (em `parametros`):** `meses_de_pagamento` (1–12, o que a IA emite:
+> semestral `[6, 12]`) e `competencias_ativas` (MM/AAAA, o que a automação
+> aplica). Lista vazia = todas ativas.
+>
+> **Camadas:** prompt (`PERIODICIDADE REAL DA PARCELA`: fórmula sobre uma base
+> e parcelas inteiras → CALCULADO + MENSAL + `meses_de_pagamento`; valor em
+> reais ou parcela proporcional → INFORMADO + `valores_mensais`, #80-EE, que
+> continua valendo); normalizer `_norm_competencias_ativas` (deriva as
+> competências do período × meses; o que o revisor marcou prevalece; lista que
+> cobre o período todo some); schema (só com ocorrência MENSAL, competência
+> dentro do período, mês sem competência no período é erro); prévia (coluna
+> **Ativa** na tabela de Ocorrências — campo real da página; marcar à mão
+> zera `meses_de_pagamento`); bot `_aplicar_competencias_ativas` (14.0b, depois
+> de todo Regerar e antes do devido/pago por competência: desmarca pela
+> competência, relê o `:ativo` após o save, até 3 gravações; competência ativa
+> sem linha, devida já inativa ou linha que não desmarcou → pendência); gate
+> pós-PJC `competencias_ativas_divergentes` (ocorrência valorada fora dos meses,
+> ou mês devido sem valor), no registro e na página do cálculo.
+>
+> ⚠️ **Não validado em execução real no PJE-Calc** (só com grade simulada).
+> Parcela semanal/diária não usa o campo (é mensal, com a quantidade do mês).
+> O conector não lista essa divergência em separado. Testes:
+> `tests/test_parcela_periodica.py`.
+
+---
+
 ## Regra obrigatória — Menus do reflexo são selecionados pelo RÓTULO (#80-ET) — NÃO REVERTER
 
 > **0001484-16 (06/12/2026):** no form de Parâmetros do reflexo, "Período da
