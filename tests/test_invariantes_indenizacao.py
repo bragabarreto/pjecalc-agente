@@ -4460,9 +4460,15 @@ def test_inv138_ferias_filtradas_por_indice_antes_do_liquidar():
     # roda ANTES do Liquidar, junto do filtro do 13º — e sem 2ª liquidação
     fase = src[src.find("def fase_liquidar_e_exportar"):]
     assert "_filtrar_ferias_por_periodo_aquisitivo(_v)" in fase
-    assert "return self.fase_liquidar_e_exportar()" not in fase, (
+    # Única reliquidação permitida (21/12/2026): a da mensagem "devem estar
+    # contidas no período", UMA vez, sem refazer o filtro de férias.
+    fase = fase.split("\n    def ")[0]
+    assert fase.count("return self.fase_liquidar_e_exportar()") == 1, (
         "REGRESSÃO #80-CX: voltou a re-liquidar — desnecessário, a sequência de "
         "PAs é derivável da prévia antes de liquidar")
+    antes = fase.split("return self.fase_liquidar_e_exportar()")[0]
+    assert "self._reparo_periodo_feito = True" in antes.split("_nomes_no_erro_de_periodo")[1]
+    assert "for _v in ([] if _reparo_c else" in antes
 
 
 def test_inv139_ferias_periodo_estreitado_ate_a_1a_ocorrencia_deferida():

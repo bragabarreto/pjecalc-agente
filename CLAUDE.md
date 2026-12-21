@@ -217,6 +217,58 @@ playwright_pjecalc.py (Automação)
 > → totalErros=0 → PJC. Protegido por `test_inv62`. Relacionado: #80-M (base
 > histórico da verba via click nativo + verificação da tabela, `test_inv61`).
 
+## Regra obrigatória — Nenhuma ocorrência ATIVA fora do período da verba (21/12/2026) — NÃO REVERTER
+
+> **Bloqueio em 93%** (0001534-42, 0001784-40, 0000343-59, 0001718-95): *"Todas
+> as ocorrências da verba X devem estar contidas no período estabelecido na
+> página parâmetro da verba"*. O período gravado estava certo; a grade era
+> ainda a do contrato inteiro, criada pelo Expresso. **Nunca alargar o período
+> da verba para contornar.**
+>
+> **Causa (medida no PJE-Calc 2.16.0 fora do servidor e no access log):**
+> 1. o Regerar pós-parâmetros não rodava e o registro dizia "✓". O bot marcava
+>    as verbas clicando em `selecionarTodos`, que dispara um POST próprio: com
+>    ele em voo a modal não abre (reproduzido com atraso ≥ 0,6 s); logo depois
+>    de um save A4J só o cabeçalho fica marcado e o servidor responde "É
+>    necessário selecionar pelo menos uma Verba" (58 respostas no servidor com
+>    o tamanho dessa recusa). O helper devolvia True nos dois casos;
+> 2. o Regerar do fim da Fase 4, na MESMA conversa em que os parâmetros foram
+>    salvos, responde "Operação realizada com sucesso" e a grade gravada pode
+>    continuar a antiga (4 de 5 vezes em que foi o único Regerar efetivo). Com
+>    o cálculo REABERTO, o mesmo Regerar a refaz — com Manter ou com
+>    Sobrescrever. O motivo interno (Seam/Hibernate) não foi isolado. Os casos que passavam tinham outro Regerar depois da reabertura
+>    (o das verbas INFORMADAS, na Fase 5.5).
+>
+> **Regra:** antes de liquidar, nenhuma ocorrência ativa de verba principal
+> mensal fora do período gravado, e todo mês do período com ocorrência.
+>
+> - **Helper `_regerar_com_modal_confirmacao`**: marca as linhas direto (sem
+>   clicar em `selecionarTodos`), confere a seleção, espera a RESPOSTA do POST e
+>   só devolve True com "Operação realizada com sucesso". Repete até 3 vezes;
+>   se o POST saiu e a resposta não veio, não navega (#80-H). `somente=[nomes]`
+>   regera só essas verbas e os reflexos delas.
+> - **Etapa A** `_conferir_grades_apos_parametros` (Fase 5.4: cálculo reaberto,
+>   antes das edições de ocorrência): relê a grade das verbas mensais de
+>   período menor que o cálculo; a que não confere é regerada — CALCULADA com
+>   Sobrescrever, INFORMADA com Manter (preserva o que foi digitado) — e relida
+>   após nova reabertura, no máximo 2 vezes. Nada é regerado se já confere.
+>   Não é o Sobrescrever GLOBAL revertido no #72 (inv41): 13º, férias e
+>   DESLIGAMENTO não entram.
+> - **Etapa B** `_barreira_periodo_ocorrencias` (14.0b, depois dos filtros e
+>   antes de competências ativas e valores mensais): ocorrência inteiramente
+>   fora → desativada, salva e relida pelo `:ativo` (#80-CK); parcialmente fora
+>   ou mês sem linha → pendência, sem desativar (perderia dias devidos). Não
+>   regera (#80-EG).
+> - **Etapa C**: se a liquidação ainda devolver a mensagem, a barreira roda só
+>   nas verbas citadas e liquida-se mais UMA vez (no lugar da 2ª tentativa
+>   cega). Reflexo, verba não mensal ou erro persistente → para sem .PJC e diz
+>   verba, período, meses a mais e meses faltando. É a única exceção a "uma
+>   liquidação só" (#80-CX), e não refaz o filtro de férias.
+> - **Conferência** (`pjc_leitura.conferir_valores`, `ocorrencia_periodo`):
+>   ocorrência ativa fora do período e mês sem ocorrência; inativa não é erro.
+>
+> Testes: `tests/test_ocorrencias_fora_do_periodo.py`; `test_inv138` ajustado.
+
 ## Regra obrigatória — Multas e Indenizações: formulário confirmado, save verificado, conferência no PJC (20/12/2026) — NÃO REVERTER
 
 > **0001097-98 (18–19/12/2026):** multa por litigância de má-fé na prévia e
@@ -1526,7 +1578,9 @@ SALÁRIO RETIDO (Expresso, CALCULADO+MENSAL, período 1 mês em contrato de 20
 meses): ocorrências do contrato inteiro ficavam fora do período após o ajuste
 ("descompasso"); Regerar Manter não as remove. Fix: no Regerar pós-parâmetros,
 `sobrescrever=True` SOMENTE quando `_verba_periodo_curto(v)` (subconjunto
-estrito do cálculo) E `_ocorrencias_editadas=False` (Regerar é global —
+estrito do cálculo) (⚠ corrigido em 21/12/2026: Manter também recria a grade
+pelo período; o que falhava era o Regerar não rodar ou não persistir na mesma
+conversa) E `_ocorrencias_editadas=False` (Regerar é global —
 apagaria valorDevido de INFORMADO já editado), com re-anchor da listagem
 pós-Sobrescrever (salvaguarda contra regressão `312839e` "listagem vazia
 mid-loop"). Log SSE agora persiste em `<store>/logs/<sessao>_automation.log`
@@ -2699,6 +2753,12 @@ remove a verba autônoma, injeta reflexos, exclui MULTA/INDENIZAÇÃO/DEDUÇÕES
 > porque é um modal HTML, não dialog nativo do browser. Bug histórico
 > documentado em commit `e9dd13f` (25/05/2026): bot anterior deixava o modal
 > aberto, bloqueando navegação subsequente (`linkOcorrencias` falhava).
+>
+> ⚠️ **21/12/2026:** sucesso do Regerar = resposta "Operação realizada com
+> sucesso" do servidor, e ainda assim a grade só é confiável depois de
+> REABRIR o cálculo e reler (ver "Nenhuma ocorrência ATIVA fora do período da
+> verba"). Os dois modos recriam a grade pelo período; Manter recopia os campos
+> editados das ocorrências de mesmas datas.
 >
 > **Sobrescrever vs Manter:**
 > - `sobrescrever=True` → descarta ocorrências antigas. Usar em PROATIVO antes
