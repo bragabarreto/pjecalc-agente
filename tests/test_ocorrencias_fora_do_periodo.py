@@ -72,9 +72,21 @@ def _bot(grades: dict, verbas: list, calculo=("01/01/2020", "31/12/2024")):
     bot._clicar_salvar_flex = lambda *a, **k: atual["g"].salvar()
     bot._aguardar_operacao_sucesso = lambda **k: True
     bot._aguardar_ajax = bot._aguardar_servidor_ocioso = lambda *a, **k: None
-    bot._navegar_menu = lambda *a, **k: None
+    bot._navegar_menu = bot._navegar_menu_via_click = lambda *a, **k: True
     bot._fechar_e_reabrir_calculo = lambda ctx="": bot.acoes.append("reabrir") or True
     return bot
+
+
+def _so_o_geral(bot):
+    """Regerar de todas as verbas, em Manter — nada de Sobrescrever global."""
+    chamadas = []
+
+    def regerar(sobrescrever=False, somente=None, **k):
+        assert sobrescrever is False and somente is None
+        chamadas.append(1)
+        return True
+    bot._regerar_com_modal_confirmacao = regerar
+    return chamadas
 
 
 def _pend(bot):
@@ -88,7 +100,9 @@ def test_grade_do_contrato_inteiro_fica_so_com_o_periodo():
     bot = _bot({v.nome_pjecalc: g}, [v])
     assert bot._barreira_periodo_ocorrencias(v) is True
     assert g.ativas() == [f"{m:02d}/2023" for m in range(3, 11)]
-    assert bot._filtros_escopo_salvaram is True and _pend(bot) == []
+    assert bot._filtros_escopo_salvaram is True
+    # a grade era a antiga: o revisor é avisado de conferir os meses que ficaram
+    assert _pend(bot) == [("INSALUBRIDADE", "—")] and "desativadas" in bot._pendencias_ocorrencias[0]["motivo"]
 
 
 # 2
@@ -96,8 +110,8 @@ def test_grade_correta_nao_grava_nada():
     v = _verba("INSALUBRIDADE", "01/03/2023", "31/10/2023")
     g = _Grade(_meses("01/03/2023", "31/10/2023"))
     bot = _bot({v.nome_pjecalc: g}, [v])
-    bot._regerar_com_modal_confirmacao = lambda **k: pytest.fail("não deve regerar")
-    assert bot._conferir_grades_apos_parametros() is True
+    chamadas = _so_o_geral(bot)
+    assert bot._conferir_grades_apos_parametros() is True and len(chamadas) == 1
     assert bot._barreira_periodo_ocorrencias(v) is True
     assert g.saves == 0 and bot.acoes == [] and not getattr(bot, "_filtros_escopo_salvaram", False)
 
@@ -113,7 +127,8 @@ def test_complementares_com_troca_no_meio_do_mes():
     assert bot._barreira_periodo_ocorrencias(b) is False
     assert "06/2023" in ga.ativas() and "06/2023" in gb.ativas()  # nunca desativada
     assert ga.ativas() == ["03/2023", "04/2023", "05/2023", "06/2023"]
-    assert _pend(bot) == [("INSALUBRIDADE 40%", "06/2023"), ("INSALUBRIDADE 20%", "06/2023")]
+    assert _pend(bot) == [("INSALUBRIDADE 40%", "06/2023"), ("INSALUBRIDADE 40%", "—"),
+                          ("INSALUBRIDADE 20%", "06/2023"), ("INSALUBRIDADE 20%", "—")]
     # grade refeita: 7 dias numa, 23 na outra, sem pendência
     ga, gb = _Grade(_meses("01/03/2023", "07/06/2023")), _Grade(_meses("08/06/2023", "31/12/2023"))
     bot = _bot({a.nome_pjecalc: ga, b.nome_pjecalc: gb}, [a, b])
@@ -239,8 +254,32 @@ def test_regerar_sem_efeito_nao_e_dado_por_resolvido():
     chamadas = []
     bot._regerar_com_modal_confirmacao = lambda **k: chamadas.append(k) or True
     assert bot._conferir_grades_apos_parametros() is False
-    assert len(chamadas) == 2 and bot.acoes == ["reabrir", "reabrir"]
+    assert [k.get("somente") for k in chamadas] == [None, None, ["PRÊMIO"], None, ["PRÊMIO"]]
+    assert bot.acoes == ["reabrir", "reabrir"]
     assert any("🛑" in l for l in bot.logs)
+
+
+def test_listagem_da_etapa_a_e_aberta_pela_url():
+    """Medido no PJE-Calc 2.16.0 (10 de 10): depois do CLIQUE em Verbas no menu
+    lateral o Regerar responde sucesso e a grade gravada não muda."""
+    corpo = PW_SRC.split("def _conferir_grades_apos_parametros")[1].split("\n    def ")[0]
+    assert "_navegar_menu_via_click" not in corpo
+    ajuda = PW_SRC.split("def _abrir_ocorrencias_da_verba")[1].split("\n    def ")[0]
+    assert "_navegar_menu_via_click" not in ajuda
+    v = _verba("NOTURNO", "01/11/2023", "31/12/2024")
+    bot = _bot({v.nome_pjecalc: _Grade(_meses("01/11/2023", "31/12/2024"))}, [v])
+    bot._navegar_menu_via_click = lambda *a, **k: pytest.fail("clique no menu anula o Regerar")
+    _so_o_geral(bot)
+    assert bot._conferir_grades_apos_parametros() is True
+
+
+def test_regerar_geral_nao_confirmado_vira_pendencia():
+    """Sem ele o valor pago do 13º/férias/aviso sai 0 sem erro na liquidação."""
+    v = _verba("AVISO PRÉVIO", "01/04/2024", "25/04/2024", ocorr="DESLIGAMENTO")
+    bot = _bot({v.nome_pjecalc: _Grade([])}, [v])
+    bot._regerar_com_modal_confirmacao = lambda **k: False
+    assert bot._conferir_grades_apos_parametros() is False
+    assert bot.acoes == ["reabrir", "reabrir"] and _pend(bot) == [("Todas as verbas", "—")]
 
 
 # 8
@@ -257,12 +296,13 @@ def test_informada_ja_editada_e_regerada_com_manter():
 
     def regerar(sobrescrever=False, somente=None, **k):
         chamadas.append((sobrescrever, somente))
-        for n in somente:
-            gs[n] = _Grade(certa)
+        if len(chamadas) > 1:
+            for n in somente or ["MULTA CCT"]:
+                gs[n] = _Grade(certa)
         return True
     bot._regerar_com_modal_confirmacao = regerar
     assert bot._conferir_grades_apos_parametros() is True
-    assert chamadas == [(True, ["PRÊMIO"]), (False, ["MULTA CCT"])]  # a grade certa não é tocada
+    assert chamadas == [(False, None), (False, None), (True, ["PRÊMIO"])]  # INFORMADA nunca vai com Sobrescrever  # a grade certa não é tocada
     assert gs["NOTURNO"].bean[0]["valor"] == "123,45"
 
 
@@ -276,7 +316,7 @@ def test_informada_ja_editada_e_regerada_com_manter():
 def test_verbas_com_tratamento_proprio_nao_mudam(v):
     g = _Grade([("20/12/2024", "20/12/2024")])
     bot = _bot({v.nome_pjecalc: g}, [v])
-    bot._regerar_com_modal_confirmacao = lambda **k: pytest.fail("não deve regerar")
+    _so_o_geral(bot)
     assert bot._verba_mensal_comum(v) is False
     assert bot._conferir_grades_apos_parametros() is True
     bot._registrar_fora_do_periodo(v)

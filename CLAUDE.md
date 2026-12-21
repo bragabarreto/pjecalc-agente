@@ -232,12 +232,15 @@ playwright_pjecalc.py (Automação)
 >    de um save A4J só o cabeçalho fica marcado e o servidor responde "É
 >    necessário selecionar pelo menos uma Verba" (58 respostas no servidor com
 >    o tamanho dessa recusa). O helper devolvia True nos dois casos;
-> 2. o Regerar do fim da Fase 4, na MESMA conversa em que os parâmetros foram
->    salvos, responde "Operação realizada com sucesso" e a grade gravada pode
->    continuar a antiga (4 de 5 vezes em que foi o único Regerar efetivo). Com
->    o cálculo REABERTO, o mesmo Regerar a refaz — com Manter ou com
->    Sobrescrever. O motivo interno (Seam/Hibernate) não foi isolado. Os casos que passavam tinham outro Regerar depois da reabertura
->    (o das verbas INFORMADAS, na Fase 5.5).
+> 2. depois do **clique em Verbas no menu lateral**, o Regerar responde
+>    "Operação realizada com sucesso" e a grade gravada não muda, mesmo que a
+>    listagem seja aberta pela URL em seguida; aberta **pela URL logo após
+>    reabrir** o cálculo, o mesmo Regerar refaz a grade, com Manter ou com
+>    Sobrescrever (banco lido após cada um: 10 de 10, em dois casos). O do fim
+>    da Fase 4 vem depois de muitos cliques e não tinha efeito; com os do meio
+>    recusados (item 1), sobrava só ele. Os casos que passavam tinham outros
+>    Regerar depois da reabertura (os das INFORMADAS, na Fase 5.5). O motivo
+>    interno (conversa Seam aberta pelo clique) é hipótese.
 >
 > **Regra:** antes de liquidar, nenhuma ocorrência ativa de verba principal
 > mensal fora do período gravado, e todo mês do período com ocorrência.
@@ -247,18 +250,25 @@ playwright_pjecalc.py (Automação)
 >   só devolve True com "Operação realizada com sucesso". Repete até 3 vezes;
 >   se o POST saiu e a resposta não veio, não navega (#80-H). `somente=[nomes]`
 >   regera só essas verbas e os reflexos delas.
-> - **Etapa A** `_conferir_grades_apos_parametros` (Fase 5.4: cálculo reaberto,
->   antes das edições de ocorrência): relê a grade das verbas mensais de
->   período menor que o cálculo; a que não confere é regerada — CALCULADA com
->   Sobrescrever, INFORMADA com Manter (preserva o que foi digitado) — e relida
->   após nova reabertura, no máximo 2 vezes. Nada é regerado se já confere.
->   Não é o Sobrescrever GLOBAL revertido no #72 (inv41): 13º, férias e
->   DESLIGAMENTO não entram.
+> - **Etapa A** `_conferir_grades_apos_parametros` (Fase 5.4: cálculo
+>   recém-reaberto, antes das edições de ocorrência): (1) abre a listagem pela
+>   **URL** (`_navegar_menu`, NUNCA `_navegar_menu_via_click`) e regera TODAS as
+>   verbas em Manter, que preserva o que já foi digitado nas INFORMADAS; (2)
+>   relê a grade das verbas mensais de período menor que o cálculo; se alguma
+>   não confere, reabre e repete, no máximo 2 vezes, com Sobrescrever só nas
+>   CALCULADAS que não bateram. O Sobrescrever GLOBAL revertido no #72 (inv41)
+>   continua proibido.
+>   **O passo 1 não é só pelo período:** com a grade antiga a liquidação passa
+>   e o valor pago do 13º, das férias e do aviso sai 0, e a média dos reflexos
+>   sai errada (medido: R$ 4,2 mil a maior num caso, férias sobre
+>   periculosidade 5.767,49 em vez de 4.165,82 noutro). Regerar com o cálculo
+>   reaberto devolveu os valores certos nos dois.
 > - **Etapa B** `_barreira_periodo_ocorrencias` (14.0b, depois dos filtros e
 >   antes de competências ativas e valores mensais): ocorrência inteiramente
->   fora → desativada, salva e relida pelo `:ativo` (#80-CK); parcialmente fora
->   ou mês sem linha → pendência, sem desativar (perderia dias devidos). Não
->   regera (#80-EG).
+>   fora → desativada, salva e relida pelo `:ativo` (#80-CK), com pendência para
+>   conferir os demais meses (vieram da grade antiga); parcialmente fora ou mês
+>   sem linha → pendência, sem desativar (perderia dias devidos). Não regera
+>   (#80-EG).
 > - **Etapa C**: se a liquidação ainda devolver a mensagem, a barreira roda só
 >   nas verbas citadas e liquida-se mais UMA vez (no lugar da 2ª tentativa
 >   cega). Reflexo, verba não mensal ou erro persistente → para sem .PJC e diz
@@ -2759,9 +2769,9 @@ remove a verba autônoma, injeta reflexos, exclui MULTA/INDENIZAÇÃO/DEDUÇÕES
 > aberto, bloqueando navegação subsequente (`linkOcorrencias` falhava).
 >
 > ⚠️ **21/12/2026:** sucesso do Regerar = resposta "Operação realizada com
-> sucesso" do servidor, e ainda assim a grade só é confiável depois de
-> REABRIR o cálculo e reler (ver "Nenhuma ocorrência ATIVA fora do período da
-> verba"). Os dois modos recriam a grade pelo período; Manter recopia os campos
+> sucesso" do servidor, e ainda assim não muda a grade se o menu Verbas foi
+> aberto por clique naquela conversa: reabrir, abrir pela URL e reler (ver
+> "Nenhuma ocorrência ATIVA fora do período da verba"). Os dois modos recriam a grade pelo período; Manter recopia os campos
 > editados das ocorrências de mesmas datas.
 >
 > **Sobrescrever vs Manter:**

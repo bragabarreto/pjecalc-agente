@@ -4757,24 +4757,49 @@ class PlaywrightAutomatorV2:
         return []
 
     def _conferir_grades_apos_parametros(self) -> bool:
-        """Etapa A — com o cálculo REABERTO e antes de qualquer edição de
-        ocorrência da Fase 5.5: relê a grade de cada verba mensal de período
-        menor que o cálculo e compara com o período gravado; a que não bate é
-        regerada (só ela) e relida, no máximo 2 vezes.
+        """Etapa A — com o cálculo recém-REABERTO e antes de qualquer edição de
+        ocorrência da Fase 5.5:
 
-        Medido no PJE-Calc 2.16.0: na conversa em que os parâmetros foram
-        salvos o Regerar responde "Operação realizada com sucesso" e a grade
-        gravada pode continuar a do contrato inteiro; com o cálculo reaberto o
-        mesmo Regerar a refaz. Verba CALCULADA vai com Sobrescrever (nada foi
-        digitado nela até aqui); INFORMADA vai com Manter, que preserva o que o
-        loop da Fase 4 já digitou."""
-        pend = [v for v in (self.previa.verbas_principais or [])
+        1. regera TODAS as verbas, em Manter (preserva o que o loop da Fase 4 já
+           digitou nas INFORMADAS);
+        2. relê a grade de cada verba mensal de período menor que o cálculo; se
+           alguma não bate com o período gravado, reabre e repete, no máximo 2
+           vezes, com Sobrescrever só nas CALCULADAS que não bateram.
+
+        ⚠ INVARIANTE — a listagem é aberta pela URL (`_navegar_menu`), NUNCA pelo
+        clique no menu lateral. Medido no PJE-Calc 2.16.0, com o banco lido após
+        cada Regerar (10 de 10): depois do clique em Verbas, o Regerar responde
+        "Operação realizada com sucesso" e a grade gravada não muda, mesmo que
+        a URL seja aberta em seguida; pela URL logo após reabrir, é refeita.
+
+        Não é só o período: com a grade antiga o valor pago do 13º, das férias e
+        do aviso sai 0 e a média dos reflexos sai errada, sem erro algum na
+        liquidação. Por isso o passo 1 vale mesmo sem verba de período menor."""
+        if not (self.previa.verbas_principais or []):
+            return True
+        pend = [v for v in self.previa.verbas_principais
                 if self._verba_mensal_comum(v) and self._verba_periodo_curto(v)
                 and all(self._periodo_da_verba(v))]
-        if not pend:
-            return True
-        self.log(f"  → Conferindo a grade de {len(pend)} verba(s) de período menor que o cálculo")
+        ruins: list = []
+        regerou = False
         for ciclo in range(3):
+            if ciclo:
+                self._fechar_e_reabrir_calculo("grade não refeita")
+            self._aguardar_servidor_ocioso("Regerar com o cálculo reaberto")
+            self._navegar_menu("li_calculo_verbas")  # URL — ver invariante acima
+            self._aguardar_ajax(8000)
+            self._page.wait_for_timeout(1200)
+            regerou = self._regerar_com_modal_confirmacao(sobrescrever=False, log_prefix="    ")
+            self.log("    ✓ Regerar de todas as verbas confirmado (cálculo reaberto)" if regerou
+                     else "    ⚠ Regerar de todas as verbas NÃO confirmado")
+            nomes = [v.nome_pjecalc for v in ruins
+                     if str(getattr(v.parametros.valor, "value", v.parametros.valor) or "").upper() != "INFORMADO"]
+            if nomes:
+                self._navegar_menu("li_calculo_verbas")
+                self._aguardar_ajax(8000)
+                self._page.wait_for_timeout(1200)
+                if self._regerar_com_modal_confirmacao(sobrescrever=True, somente=nomes, log_prefix="    "):
+                    self.log(f"    ✓ Regerar [Sobrescrever] confirmado: {', '.join(nomes)}")
             ruins = []
             for v in pend:
                 ini, fim = self._periodo_da_verba(v)
@@ -4788,31 +4813,16 @@ class PlaywrightAutomatorV2:
                 self.log(f"    ⚠ grade de '{v.nome_pjecalc}' não confere: "
                          + (f"{len(c['fora'])} ocorrência(s) fora, {len(c['parciais'])} parcialmente fora, "
                             f"{len(c['faltam'])} mês(es) sem ocorrência" if linhas else "não abriu ou está vazia"))
-            pend = ruins
-            if not pend:
+            if regerou and not ruins:
                 return True
-            if ciclo == 2:
-                break
-            for sobrescrever in (True, False):
-                nomes = []
-                for v in pend:
-                    _vl = getattr(v.parametros, "valor", None)
-                    informada = str(getattr(_vl, "value", _vl) or "").upper() == "INFORMADO"
-                    if informada != sobrescrever:
-                        nomes.append(v.nome_pjecalc)
-                if not nomes:
-                    continue
-                self._aguardar_servidor_ocioso("Regerar das grades que não conferem")
-                self._navegar_menu("li_calculo_verbas")
-                self._aguardar_ajax(8000)
-                self._page.wait_for_timeout(1200)
-                ok = self._regerar_com_modal_confirmacao(
-                    sobrescrever=sobrescrever, somente=nomes, log_prefix="    ")
-                self.log(f"    {'✓' if ok else '⚠'} Regerar {', '.join(nomes)} "
-                         f"[{'Sobrescrever' if sobrescrever else 'Manter'}] {'confirmado' if ok else 'NÃO confirmado'}")
-            self._fechar_e_reabrir_calculo("pós-Regerar das grades")
-        self.log("    🛑 grade ainda não confere com o período: "
-                 + ", ".join(v.nome_pjecalc for v in pend) + " — nova conferência antes de liquidar")
+        if not regerou:
+            m = ("o PJE-Calc não confirmou a regeração das ocorrências — valor pago, quantidade e "
+                 "reflexos podem não refletir os parâmetros")
+            self.log(f"    🛑 {m}")
+            self._registrar_pendencia_ocorrencias("Todas as verbas", "—", m, tipo="periodo")
+        if ruins:
+            self.log("    🛑 grade ainda não confere com o período: "
+                     + ", ".join(v.nome_pjecalc for v in ruins) + " — nova conferência antes de liquidar")
         return False
 
     def _barreira_periodo_ocorrencias(self, v) -> bool:
@@ -4827,6 +4837,7 @@ class PlaywrightAutomatorV2:
             return True
         if not hasattr(self, "_grade_x_periodo"):
             self._grade_x_periodo = {}
+        desativadas: list = []
         periodo = f"{ini:%d/%m/%Y} a {fim:%d/%m/%Y}"
         ultimo = "a grade de ocorrências não abriu — período não conferido"
         for tent in range(1, 5):  # até 3 gravações; a 4ª passada só relê
@@ -4849,6 +4860,12 @@ class PlaywrightAutomatorV2:
                     m = f"mês do período da verba ({periodo}) sem ocorrência na grade"
                     self.log(f"    🛑 '{nome}': {mes} — {m}")
                     self._registrar_pendencia_ocorrencias(nome, mes, m, tipo="periodo")
+                if desativadas:
+                    # a grade era a antiga: os meses que ficaram vieram dela
+                    m = (f"{len(desativadas)} ocorrência(s) fora do período da verba ({periodo}) foram desativadas "
+                         f"porque a grade não foi refeita — conferir valor, quantidade e reflexos dos demais meses")
+                    self.log(f"    ⚠ '{nome}': {m}")
+                    self._registrar_pendencia_ocorrencias(nome, "—", m, tipo="periodo")
                 ok = not c["parciais"] and not c["faltam"]
                 if ok:
                     self.log(f"    ✓ '{nome}': nenhuma ocorrência ativa fora de {periodo}")
@@ -4858,6 +4875,8 @@ class PlaywrightAutomatorV2:
                 break
             for r in c["fora"]:
                 self._zerar_ocorrencia(r["idx"])
+                if r["dataInicial"] not in desativadas:
+                    desativadas.append(r["dataInicial"])
             self.log(f"    → '{nome}': {len(c['fora'])} ocorrência(s) fora de {periodo} desativada(s) (gravação {tent}/3)")
             try:
                 self._clicar_salvar_flex()
