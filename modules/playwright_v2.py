@@ -5070,6 +5070,7 @@ class PlaywrightAutomatorV2:
                 alvo[r["idx"]] = {
                     "mes": r["mes"], "ativo": r.get("ativo"),
                     "devido": float(dv) if dv is not None else None,
+                    "devido_da_previa": dv is not None,
                     "pago": float(getattr(o, "valor_pago", 0) or 0),
                 }
             if informada and pares:
@@ -5090,7 +5091,10 @@ class PlaywrightAutomatorV2:
                     if a[campo] is None:
                         continue
                     tem = self._num_br(cur.get(chave))
-                    if abs((tem or 0.0) - a[campo]) > 0.005 or (tem is None and a[campo] > 0):
+                    # Devido em branco = calculado pelo PJE-Calc: o 0 da prévia
+                    # é ordem de zerar a ocorrência e tem de ser gravado.
+                    zerar = campo == "devido" and tem is None and a.get("devido_da_previa")
+                    if abs((tem or 0.0) - a[campo]) > 0.005 or (tem is None and a[campo] > 0) or zerar:
                         difs.append((idx, campo, a[campo], tem))
             return difs
 

@@ -965,6 +965,10 @@ playwright_pjecalc.py (Automação)
 >   muda a ocorrência para valor informado. Releitura da grade após o save,
 >   até 3 gravações; competência sem linha, linha inativa ou valor que não
 >   fixou → pendência.
+> - **Devido 0 em verba CALCULADA (21/12/2026):** campo vazio = calculado;
+>   `valor_devido: 0` = zerar a ocorrência. O vazio era lido como zero e a ordem
+>   nunca era gravada. Conferido no PJE-Calc 2.16.0: depois do save o campo
+>   mostra "0,00" (não volta a vazio), então a releitura confirma sem repetir.
 > - **Gate pós-PJC** (`_verificar_escopo_deferido_pjc`): `ocorrencias_divergentes`
 >   (devido/pago da prévia × PJC, e pago em competência não listada) e
 >   `ocorrencias_nao_aplicadas` — aparecem na página do cálculo e no
