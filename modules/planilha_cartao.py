@@ -359,6 +359,15 @@ def conferir_pjc(planilha: Any, verbas: list, root) -> list[dict]:
         for el in root.iter(tag):
             if el.findtext("id") and el.findtext("nome"):
                 nomes_v[el.findtext("id")] = el.findtext("nome")
+    quant: dict[str, dict[str, float]] = {}
+    for el in root.iter("Calculada"):
+        if not (el.findtext("id") and el.findtext("nome")):
+            continue
+        for oc in el.findall("ocorrencias/*/*"):
+            if oc.findtext("quantidade") and oc.findtext("dataInicial") and oc.findtext("ativo") != "false":
+                mes = datetime.fromtimestamp(int(oc.findtext("dataInicial")) / 1000, tz=fuso).strftime("%m/%Y")
+                quant.setdefault(_sa(el.findtext("nome"))[:50], {})[mes] = float(oc.findtext("quantidade"))
+    colunas = (planilha if isinstance(planilha, dict) else planilha.model_dump())["colunas"]
     por_verba = {_sa(nomes_v.get(i, i)): cs for i, cs in usadas.items()}
     for v in verbas:
         f = getattr(v.parametros, "formula_calculado", None)
@@ -369,4 +378,13 @@ def conferir_pjc(planilha: Any, verbas: list, root) -> list[dict]:
         if {_sa(c) for c in cs} != {_sa(q.tipo_cartao_ponto)}:
             out.append({"coluna": v.nome_pjecalc, "competencia": "—", "previa": f"coluna {q.tipo_cartao_ponto}",
                         "pjc": ", ".join(sorted(cs)) or "nenhuma coluna"})
+            continue
+        # Coluna certa e grade antiga: o Regerar não rodou e a verba liquida com a
+        # quantidade anterior, em geral zero (0001718-95, 22/12/2026).
+        _, linhas = tabela({"colunas": [c for c in colunas if _sa(c["nome"]) == _sa(q.tipo_cartao_ponto)]})
+        for comp, usada in sorted(quant.get(_sa(v.nome_pjecalc)[:50], {}).items(), key=lambda x: _ordem(x[0])):
+            certa = linhas.get(comp, [0.0])[0]
+            if abs(usada - certa) > 0.00006:
+                out.append({"coluna": f"{v.nome_pjecalc}, quantidade", "competencia": comp,
+                            "previa": certa, "pjc": round(usada, 4)})
     return out

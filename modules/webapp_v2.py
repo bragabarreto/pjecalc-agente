@@ -568,6 +568,9 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
                             f"<p><b>{_ca['verba']}</b> — parcela periódica: sem valor no PJC nas "
                             f"competências devidas {', '.join(_ca['faltantes'][:12])}.</p>")
                 for _on in _esc.get("ocorrencias_nao_aplicadas", []):
+                    if _on.get("tipo") == "periodo":
+                        _eb.append(f"<p><b>{_on['verba']}</b> — {_on['competencia']}: {_on['motivo']}.</p>")
+                        continue
                     _eb.append(
                         f"<p><b>{_on['verba']}</b> — ocorrência {_on['competencia']}: a automação "
                         f"não lançou o devido/pago por competência ({_on['motivo']}).</p>")

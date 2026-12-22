@@ -188,3 +188,19 @@ def test_tabela_de_feriados():
     assert {"04/03", "18/04", "19/06", "25/03", "19/03", "15/08", "20/11"} <= dias
     assert "15/08" not in {d.strftime("%d/%m") for d in P.feriados(
         P._data("01/01/2025"), P._data("31/12/2025"), uf="SP", municipio="São Paulo")}
+
+
+def test_conferencia_acusa_grade_antiga_com_coluna_certa():
+    """0001718-95: planilha e vínculo certos, Regerar sem efeito, quantidade 0."""
+    pl = {"colunas": [{"nome": "HE 50", "valores": [{"mes": "01/2024", "quantidade": 36}]}]}
+    vs = [N(nome_pjecalc="HORAS EXTRAS 50%", parametros=N(formula_calculado=N(
+        quantidade=N(tipo="IMPORTADA_DO_CARTAO", tipo_cartao_ponto="HE 50"))))]
+    r = _pjc([1])
+    oc = ("<ocorrencias><List><OcorrenciaDaVerba><dataInicial>1704078000000</dataInicial>"
+          "<quantidade>{}</quantidade><ativo>true</ativo></OcorrenciaDaVerba></List></ocorrencias>")
+    r.find("Calculada").append(ET.fromstring(oc.format("0E-25")))
+    d = P.conferir_pjc(pl, vs, r)
+    assert len(d) == 1 and (d[0]["previa"], d[0]["pjc"]) == (36, 0)
+    r.find("Calculada").remove(r.find("Calculada/ocorrencias"))
+    r.find("Calculada").append(ET.fromstring(oc.format("36.0000")))
+    assert P.conferir_pjc(pl, vs, r) == []

@@ -411,6 +411,9 @@ class PlaywrightAutomatorV2:
         # Correções pós-Recentes que dependem da listagem (modo edição):
         # - Editar histórico default p/ CS + proporcionalizarINSS
         # - Fixar valorDevido em verbas INFORMADO
+        # Etapa A: grade × período, com o cálculo recém-reaberto e ANTES das
+        # edições de ocorrência da Fase 5.5
+        _run_fase("Fase 5.4 (Grade × período)", self._conferir_grades_apos_parametros)
         _run_fase("Fase 5.5 (Correções pós-Recentes)", self.fase_pos_recentes_correcoes)
         # Fechar+Reabrir pós-Correções: commit das edições de histórico CS +
         # valorDevido em verbas INFORMADO ao DB antes de prosseguir
@@ -4579,13 +4582,17 @@ class PlaywrightAutomatorV2:
                                 }
                             }
                         }
+                        // Data Inicial e Data Final são os dois primeiros inputs de data da
+                        // linha (sem id próprio em parametrizar-ocorrencia.xhtml)
+                        const datas = tr ? [...tr.querySelectorAll('input')].map(x => (x.value || '').trim())
+                                               .filter(t => /^\\d{2}\\/\\d{2}\\/\\d{4}$/.test(t)) : [];
                         let ativo = null;
                         const cb = tr ? tr.querySelector('input[type="checkbox"][id$=":ativo"]') : null;
                         if (cb) ativo = cb.checked;
                         const pg = document.getElementById(inp.id.replace(/:valorDevido$/, ':valorPago'));
                         const qt = document.getElementById(inp.id.replace(/:valorDevido$/, ':termoQuant'));
-                        out.push({idx: idx, dataInicial: data, valor: (inp.value || '').trim(), ativo: ativo,
-                                  qtd: qt ? (qt.value || '').trim() : null,
+                        out.push({idx: idx, dataInicial: data, dataFinal: datas.length > 1 ? datas[1] : '', valor: (inp.value || '').trim(),
+                                  ativo: ativo, qtd: qt ? (qt.value || '').trim() : null,
                                   pago: pg ? (pg.value || '').trim() : null});
                     }
                     return out;
@@ -4670,11 +4677,282 @@ class PlaywrightAutomatorV2:
                 faltantes.append(o)
         return pares, faltantes
 
-    def _registrar_pendencia_ocorrencias(self, nome: str, competencia: str, motivo: str) -> None:
+    # ── Ocorrências × período da verba (bloqueio em 93%, 21/12/2026) ──────
+    @staticmethod
+    def _data_br(txt):
+        from datetime import datetime as _dt
+        try:
+            return _dt.strptime(str(txt or "").strip()[:10], "%d/%m/%Y").date()
+        except Exception:
+            return None
+
+    def _periodo_da_verba(self, v) -> tuple:
+        p = v.parametros
+        return (self._data_br(getattr(p, "periodo_inicio", None)),
+                self._data_br(getattr(p, "periodo_fim", None)))
+
+    @staticmethod
+    def _verba_mensal_comum(v) -> bool:
+        """MENSAL, sem janela de escopo e fora de 13º/férias — as demais têm
+        tratamento próprio (janela, período aquisitivo, DESLIGAMENTO)."""
+        p = v.parametros
+        _op = getattr(p, "ocorrencia_pagamento", None)
+        _ca = getattr(p, "caracteristica", None)
+        return (str(getattr(_op, "value", _op) or "MENSAL").upper() == "MENSAL"
+                and not getattr(p, "janela_ocorrencias_inicio", None)
+                and str(getattr(_ca, "value", _ca) or "COMUM").upper()
+                not in ("FERIAS", "DECIMO_TERCEIRO_SALARIO"))
+
+    @classmethod
+    def _classificar_grade(cls, linhas: list, ini, fim) -> dict:
+        """Grade × período gravado. `fora` = ATIVAS inteiramente fora;
+        `parciais` = ATIVAS que passam do início ou do fim (a parte de dentro é
+        devida: nunca desativar); `faltam` = meses do período sem linha alguma."""
+        import calendar as _cal
+        fora, parciais, cobertos = [], [], set()
+        for r in linhas:
+            di = cls._data_br(r.get("dataInicial"))
+            if di is None:
+                continue
+            df = cls._data_br(r.get("dataFinal")) or di.replace(day=_cal.monthrange(di.year, di.month)[1])
+            if df < ini or di > fim:
+                if r.get("ativo") is not False:
+                    fora.append(r)
+                continue
+            for m in range(di.year * 12 + di.month - 1, df.year * 12 + df.month):
+                cobertos.add(m)
+            if (di < ini or df > fim) and r.get("ativo") is not False:
+                parciais.append(r)
+        faltam = [f"{m % 12 + 1:02d}/{m // 12}"
+                  for m in range(ini.year * 12 + ini.month - 1, fim.year * 12 + fim.month)
+                  if m not in cobertos]
+        return {"fora": fora, "parciais": parciais, "faltam": faltam}
+
+    def _registrar_fora_do_periodo(self, v) -> None:
+        """13º, férias, DESLIGAMENTO e parcela periódica: só registra no log o
+        que estiver fora do período — o tratamento é o próprio de cada uma."""
+        ini, fim = self._periodo_da_verba(v)
+        if not ini or not fim:
+            return
+        fora = self._classificar_grade(self._ler_grade_da_verba(v), ini, fim)["fora"]
+        if fora:
+            self.log(f"    ℹ '{v.nome_pjecalc}': {len(fora)} ocorrência(s) ativa(s) fora de "
+                     f"{ini:%d/%m/%Y} a {fim:%d/%m/%Y}: {', '.join(r['dataInicial'] for r in fora[:12])}")
+
+    def _ler_grade_da_verba(self, v) -> list:
+        """Abre a grade e lê as linhas; uma segunda abertura se vier vazia."""
+        for _ in range(2):
+            if self._abrir_ocorrencias_da_verba(v):
+                linhas = [r for r in self._ler_ocorrencias_da_grade() if self._data_br(r.get("dataInicial"))]
+                if linhas:
+                    return linhas
+        return []
+
+    def _conferir_grades_apos_parametros(self) -> bool:
+        """Etapa A — com o cálculo recém-REABERTO e antes de qualquer edição de
+        ocorrência da Fase 5.5:
+
+        1. regera TODAS as verbas, em Manter (preserva o que o loop da Fase 4 já
+           digitou nas INFORMADAS);
+        2. relê a grade de cada verba mensal de período menor que o cálculo; se
+           alguma não bate com o período gravado, reabre e repete, no máximo 2
+           vezes, com Sobrescrever só nas CALCULADAS que não bateram.
+
+        ⚠ INVARIANTE — a listagem é aberta pela URL (`_navegar_menu`), NUNCA pelo
+        clique no menu lateral. Medido no PJE-Calc 2.16.0, com o banco lido após
+        cada Regerar (10 de 10): depois do clique em Verbas, o Regerar responde
+        "Operação realizada com sucesso" e a grade gravada não muda, mesmo que
+        a URL seja aberta em seguida; pela URL logo após reabrir, é refeita.
+
+        Não é só o período: com a grade antiga o valor pago do 13º, das férias e
+        do aviso sai 0 e a média dos reflexos sai errada, sem erro algum na
+        liquidação. Por isso o passo 1 vale mesmo sem verba de período menor."""
+        if not (self.previa.verbas_principais or []):
+            return True
+        pend = [v for v in self.previa.verbas_principais
+                if self._verba_mensal_comum(v) and self._verba_periodo_curto(v)
+                and all(self._periodo_da_verba(v))]
+        ruins: list = []
+        regerou = False
+        for ciclo in range(3):
+            if ciclo:
+                self._fechar_e_reabrir_calculo("grade não refeita")
+            self._aguardar_servidor_ocioso("Regerar com o cálculo reaberto")
+            self._navegar_menu("li_calculo_verbas")  # URL — ver invariante acima
+            self._aguardar_ajax(8000)
+            self._page.wait_for_timeout(1200)
+            regerou = self._regerar_com_modal_confirmacao(sobrescrever=False, log_prefix="    ")
+            self.log("    ✓ Regerar de todas as verbas confirmado (cálculo reaberto)" if regerou
+                     else "    ⚠ Regerar de todas as verbas NÃO confirmado")
+            nomes = [v.nome_pjecalc for v in ruins
+                     if str(getattr(v.parametros.valor, "value", v.parametros.valor) or "").upper() != "INFORMADO"]
+            if nomes:
+                self._navegar_menu("li_calculo_verbas")
+                self._aguardar_ajax(8000)
+                self._page.wait_for_timeout(1200)
+                if self._regerar_com_modal_confirmacao(sobrescrever=True, somente=nomes, log_prefix="    "):
+                    self.log(f"    ✓ Regerar [Sobrescrever] confirmado: {', '.join(nomes)}")
+            ruins = []
+            for v in pend:
+                ini, fim = self._periodo_da_verba(v)
+                linhas = self._ler_grade_da_verba(v)
+                c = self._classificar_grade(linhas, ini, fim)
+                if linhas and not (c["fora"] or c["parciais"] or c["faltam"]):
+                    self.log(f"    ✓ grade de '{v.nome_pjecalc}' confere com o período "
+                             f"({len(linhas)} ocorrência(s))")
+                    continue
+                ruins.append(v)
+                self.log(f"    ⚠ grade de '{v.nome_pjecalc}' não confere: "
+                         + (f"{len(c['fora'])} ocorrência(s) fora, {len(c['parciais'])} parcialmente fora, "
+                            f"{len(c['faltam'])} mês(es) sem ocorrência" if linhas else "não abriu ou está vazia"))
+            if regerou and not ruins:
+                return True
+        if not regerou:
+            m = ("o PJE-Calc não confirmou a regeração das ocorrências — valor pago, quantidade e "
+                 "reflexos podem não refletir os parâmetros")
+            self.log(f"    🛑 {m}")
+            self._registrar_pendencia_ocorrencias("Todas as verbas", "—", m, tipo="periodo")
+        if ruins:
+            self.log("    🛑 grade ainda não confere com o período: "
+                     + ", ".join(v.nome_pjecalc for v in ruins) + " — nova conferência antes de liquidar")
+        return False
+
+    def _barreira_periodo_ocorrencias(self, v) -> bool:
+        """Etapa B — imediatamente antes de liquidar: nenhuma ocorrência ATIVA de
+        verba mensal fora do período gravado. Inteiramente fora → desativada e
+        relida pelo `:ativo` (#80-CK), até 3 gravações. Parcialmente fora ou mês
+        do período sem linha → pendência: desativar perderia dias devidos.
+        Nunca regera (#80-EG). Devolve False se restou algo pendente."""
+        nome = v.nome_pjecalc or getattr(v, "expresso_alvo", None) or "?"
+        ini, fim = self._periodo_da_verba(v)
+        if not ini or not fim:
+            return True
+        if not hasattr(self, "_grade_x_periodo"):
+            self._grade_x_periodo = {}
+        desativadas: list = []
+        periodo = f"{ini:%d/%m/%Y} a {fim:%d/%m/%Y}"
+        ultimo = "a grade de ocorrências não abriu — período não conferido"
+        for tent in range(1, 5):  # até 3 gravações; a 4ª passada só relê
+            linhas = self._ler_grade_da_verba(v)
+            if not linhas:
+                self._grade_x_periodo[nome] = {"periodo": periodo, "sobram": [], "faltam": [], "nota": ultimo}
+                continue
+            c = self._classificar_grade(linhas, ini, fim)
+            _mes = lambda r: r["dataInicial"][3:10]
+            self._grade_x_periodo[nome] = {
+                "periodo": periodo, "faltam": c["faltam"], "parciais": [_mes(r) for r in c["parciais"]],
+                "sobram": [_mes(r) for r in c["fora"] + c["parciais"]]}
+            if not c["fora"]:
+                for r in c["parciais"]:
+                    m = (f"ocorrência de {r['dataInicial']} a {r.get('dataFinal') or '?'} passa do período da verba "
+                         f"({periodo}) — grade não refeita; não foi desativada")
+                    self.log(f"    🛑 '{nome}': {m}")
+                    self._registrar_pendencia_ocorrencias(nome, _mes(r), m, tipo="periodo")
+                for mes in c["faltam"]:
+                    m = f"mês do período da verba ({periodo}) sem ocorrência na grade"
+                    self.log(f"    🛑 '{nome}': {mes} — {m}")
+                    self._registrar_pendencia_ocorrencias(nome, mes, m, tipo="periodo")
+                if desativadas:
+                    # a grade era a antiga: os meses que ficaram vieram dela
+                    m = (f"{len(desativadas)} ocorrência(s) fora do período da verba ({periodo}) foram desativadas "
+                         f"porque a grade não foi refeita — conferir valor, quantidade e reflexos dos demais meses")
+                    self.log(f"    ⚠ '{nome}': {m}")
+                    self._registrar_pendencia_ocorrencias(nome, "—", m, tipo="periodo")
+                ok = not c["parciais"] and not c["faltam"]
+                if ok:
+                    self.log(f"    ✓ '{nome}': nenhuma ocorrência ativa fora de {periodo}")
+                return ok
+            ultimo = f"ocorrência(s) fora de {periodo} seguem ativas: " + ", ".join(_mes(r) for r in c["fora"][:24])
+            if tent == 4:
+                break
+            for r in c["fora"]:
+                self._zerar_ocorrencia(r["idx"])
+                if r["dataInicial"] not in desativadas:
+                    desativadas.append(r["dataInicial"])
+            self.log(f"    → '{nome}': {len(c['fora'])} ocorrência(s) fora de {periodo} desativada(s) (gravação {tent}/3)")
+            try:
+                self._clicar_salvar_flex()
+                if not self._aguardar_operacao_sucesso(timeout_ms=20000, bloqueante=False):
+                    self.log(f"    ⚠ save da grade de '{nome}' sem confirmação — relendo")
+                self._filtros_escopo_salvaram = True
+                self._ocorrencias_editadas = True
+            except Exception as _e:
+                self.log(f"    ⚠ salvar grade de '{nome}': {str(_e)[:90]}")
+            self._aguardar_servidor_ocioso(contexto=f"pós-save período de '{nome}'")
+        self.log(f"    🛑 '{nome}': {ultimo}")
+        self._registrar_pendencia_ocorrencias(nome, "—", ultimo, tipo="periodo")
+        return False
+
+    @staticmethod
+    def _nomes_no_erro_de_periodo(mensagens) -> list:
+        """Verbas citadas em "Todas as ocorrências da verba X devem estar
+        contidas no período …" (uma mensagem pode trazer várias)."""
+        import re as _re
+        nomes: list = []
+        for m in mensagens or []:
+            for x in _re.findall(r"ocorr[êe]ncias\s+da\s+verba\s+(.+?)\s+devem\s+estar\s+contidas\s+no\s+per[íi]odo",
+                                 str(m), _re.I | _re.S):
+                x = " ".join(x.split()).strip(" '\"")
+                if x and x not in nomes:
+                    nomes.append(x)
+        return nomes
+
+    def _casar_verba_citada(self, citada: str):
+        """Verba principal da prévia com o nome citado (sem acento/caixa/espaço;
+        o PJE-Calc grava só 50 caracteres). None = reflexo ou desconhecida."""
+        import unicodedata as _u
+        def _n(s):
+            s = _u.normalize("NFD", str(s or ""))
+            return " ".join("".join(ch for ch in s if _u.category(ch) != "Mn").upper().split())
+        for cands in (lambda v: (v.nome_pjecalc,), lambda v: (getattr(v, "expresso_alvo", None),)):
+            for v in (self.previa.verbas_principais or []):
+                if any(c and (_n(c) == _n(citada) or _n(c[:50]) == _n(citada)) for c in cands(v)):
+                    return v
+        return None
+
+    def _reparar_periodo_citado(self, citadas: list) -> bool:
+        """Etapa C — aplica a barreira só às verbas citadas pela liquidação e
+        reabre o cálculo. True = vale liquidar mais uma vez."""
+        alvos = []
+        for nome in citadas:
+            v = self._casar_verba_citada(nome)
+            if v is None or not self._verba_mensal_comum(v):
+                self.log(f"  🛑 '{nome}': {'reflexo ou verba fora da prévia' if v is None else 'ocorrência não mensal'}"
+                         f" — sem reparo automático")
+                return False
+            alvos.append(v)
+        for v in alvos:
+            self._barreira_periodo_ocorrencias(v)
+            if self._grade_x_periodo.get(v.nome_pjecalc, {}).get("sobram"):
+                return False  # restou linha que o PJE-Calc recusaria de novo
+        self._aguardar_servidor_ocioso("pós-reparo do período")
+        self._fechar_e_reabrir_calculo("pós-reparo do período")
+        self._filtros_escopo_salvaram = False
+        return True
+
+    def _descrever_erro_de_periodo(self, citadas: list) -> str:
+        partes = []
+        for nome in citadas:
+            v = self._casar_verba_citada(nome)
+            if v is None:
+                partes.append(f"{nome} (reflexo ou verba fora da prévia: conferir as ocorrências no PJE-Calc)")
+                continue
+            g = getattr(self, "_grade_x_periodo", {}).get(v.nome_pjecalc)
+            if g is None:
+                ini, fim = self._periodo_da_verba(v)
+                c = self._classificar_grade(self._ler_grade_da_verba(v), ini, fim) if ini and fim else None
+                g = {"periodo": f"{v.parametros.periodo_inicio} a {v.parametros.periodo_fim}",
+                     "sobram": [r["dataInicial"][3:10] for r in (c["fora"] + c["parciais"])] if c else [],
+                     "faltam": c["faltam"] if c else []}
+            partes.append(f"{nome} — período {g['periodo']}; meses a mais: {', '.join(g['sobram']) or 'nenhum identificado'}"
+                          f"; meses faltando: {', '.join(g['faltam']) or 'nenhum'}")
+        return " | ".join(partes)
+
+    def _registrar_pendencia_ocorrencias(self, nome: str, competencia: str, motivo: str, tipo: str = "valor") -> None:
         if not hasattr(self, "_pendencias_ocorrencias"):
             self._pendencias_ocorrencias = []
         self._pendencias_ocorrencias.append(
-            {"verba": nome, "competencia": competencia, "motivo": motivo})
+            {"verba": nome, "competencia": competencia, "motivo": motivo, "tipo": tipo})
 
     def _ler_grade_com_competencia(self, v) -> list:
         """Grade de ocorrências com a competência (`mes` = MM/AAAA) de cada linha."""
@@ -4806,6 +5084,7 @@ class PlaywrightAutomatorV2:
                     "mes": r["mes"], "ativo": r.get("ativo"),
                     "qtd": float(qt) if qt is not None else None,
                     "devido": float(dv) if dv is not None else None,
+                    "devido_da_previa": dv is not None,
                     # item só de quantidade não decide o pago (que pode vir do
                     # bloco Valor Pago dos Parâmetros)
                     "pago": None if qt is not None and not pg else pg,
@@ -4828,7 +5107,11 @@ class PlaywrightAutomatorV2:
                     if a[campo] is None:
                         continue
                     tem = self._num_br(cur.get(chave))
-                    if abs((tem or 0.0) - a[campo]) > (0.00006 if campo == "qtd" else 0.005) or (tem is None and a[campo] > 0):
+                    # Devido em branco = calculado pelo PJE-Calc: o 0 da prévia
+                    # é ordem de zerar a ocorrência e tem de ser gravado.
+                    zerar = campo == "devido" and tem is None and a.get("devido_da_previa")
+                    if (abs((tem or 0.0) - a[campo]) > (0.00006 if campo == "qtd" else 0.005)
+                            or (tem is None and a[campo] > 0) or zerar):
                         difs.append((idx, campo, a[campo], tem))
             return difs
 
@@ -5226,8 +5509,9 @@ class PlaywrightAutomatorV2:
                     sobrescrever=True,
                     log_prefix="    ",
                 )
-                if clicou_regerar:
-                    self.log(f"    ✓ Regerar Ocorrências disparado — re-navegando para linkOcorrencias")
+                # "parcial": outra verba falhou — a grade desta pode ter sido refeita
+                if clicou_regerar or self._regerar_resultado == "parcial":
+                    self.log(f"    → Regerar Ocorrências disparado — re-navegando para linkOcorrencias")
                     # Re-acionar linkOcorrencias
                     clicou_retry = self._page.evaluate(
                         """(candidatos) => {
@@ -5649,187 +5933,207 @@ class PlaywrightAutomatorV2:
         self,
         sobrescrever: bool = False,
         timeout_modal_ms: int = 8000,
-        timeout_ajax_ms: int = 15000,
+        timeout_ajax_ms: int = 120000,
         log_prefix: str = "  ",
+        somente: list | None = None,
     ) -> bool:
-        """Click Regerar Ocorrências + handle rich:modalPanel "Confirmação".
+        """Click Regerar Ocorrências + modal "Confirmação" + RESPOSTA do servidor.
 
         ⚠ INVARIANTE PERMANENTE — NÃO REVERTER (CLAUDE.md Invariante 1):
-        NUNCA usar `self._page.once("dialog", ...)` para o Regerar — é modal
-        rich:modalPanel (HTML overlay), NÃO dialog nativo do browser.
-        Sempre localizar botão "Ok" no DOM e clicar.
+        NUNCA usar `self._page.once("dialog", ...)` para o Regerar — a
+        confirmação é overlay HTML, NÃO dialog nativo do browser. Sempre
+        localizar o botão "Ok" no DOM e clicar. Modal não confirmada fica aberta
+        e BLOQUEIA a navegação seguinte.
 
-        Fluxo descoberto via DOM dump forense (25/05/2026):
-        1. Click `formulario:regerarOcorrencias` abre `<rich:modalPanel>` com
-           título "Confirmação", texto "Deseja gerar novamente as ocorrências
-           das verbas e/ou reflexos selecionados?" e botões "Ok" / "Cancelar".
-        2. Modal é overlay HTML+CSS — NÃO é dialog do browser. `page.on("dialog")`
-           NÃO captura. Bot precisa achar e clicar o botão "Ok" no DOM.
-        3. Se modal não for confirmada, fica aberta e BLOQUEIA navegação
-           (incluindo cliques em `linkOcorrencias` de outras linhas) —
-           causando o sintoma "0 inputs valorDevido em INDENIZAÇÃO POR DANO MORAL".
+        ⚠ INVARIANTE (21/12/2026, bloqueio em 93%) — NÃO REVERTER: só devolve
+        True quando o POST do Regerar saiu E a resposta traz "Operação realizada
+        com sucesso". Antes devolvia True sem modal, sem POST e com a recusa "É
+        necessário selecionar pelo menos uma Verba" (58 recusas no access log do
+        servidor, todas com "✓" no registro).
+
+        A seleção (#76c: o PJE-Calc exige ≥1 verba selecionada) é marcada DIRETO
+        em cada linha, sem clicar em `selecionarTodos`: o click dispara um POST
+        próprio, e com ele em voo o Regerar não sai; e logo depois de um save
+        A4J o handler que propaga o click às linhas ainda não foi religado. O
+        POST do Regerar submete o form inteiro, então basta a linha marcada.
 
         Args:
-            sobrescrever: se True, pré-seleciona radio `tipoRegeracao:1`
-                (Sobrescrever) antes de clicar Regerar. Necessário para
-                INDENIZAÇÃO+DESLIGAMENTO+período curto onde ocorrências
-                antigas (defaults Expresso) ficam fora do range.
+            sobrescrever: True descarta as edições das ocorrências; False
+                (Manter) recria a grade pelo período e recopia os campos
+                editados das ocorrências de mesmas datas.
+            somente: nomes de verbas principais; só elas (e os reflexos delas)
+                são regeradas. None = todas.
 
-        Returns:
-            True se Regerar completou (modal confirmada + AJAX concluído).
-            False em qualquer ponto de falha.
+        `self._regerar_resultado`: "ok" | "parcial" | "recusado" |
+        "sem_confirmacao" — "parcial" = o PJE-Calc regerou parte das verbas.
         """
-        # 0. ⚠ CAUSA RAIZ #76c (WASHINGTON 0000614-68, 19/06/2026 — diag DOM
-        # direto): o PJE-Calc EXIGE ≥1 verba SELECIONADA (checkbox) antes do
-        # Regerar — senão retorna "Erro. É necessário selecionar pelo menos uma
-        # Verba Principal ou Reflexo." e NÃO regenera nada. O bot nunca marcava
-        # → TODO Regerar (Manter E Sobrescrever) falhava silenciosamente. Por
-        # isso o carimbo "ocorrência alterada" do dano moral NUNCA limpava (o
-        # Sobrescrever não rodava). As outras verbas funcionavam por não
-        # dependerem do Regerar (nascem corretas do Expresso). Fix: marcar
-        # 'selecionarTodos' (todas as verbas principais) antes do Regerar.
-        try:
-            self._page.evaluate(
-                """() => {
-                    // selecionarTodos cobre todas as verbas principais
-                    let n = 0;
-                    const all = document.querySelector("input[type=checkbox][id$=':selecionarTodos']");
-                    if (all && !all.checked) {
-                        all.click(); n++;
-                    }
-                    // fallback: marcar cada verbaSelecionada não-reflexo
-                    if (n === 0) {
-                        const cbs = [...document.querySelectorAll(
-                            "input[type=checkbox][id*=':verbaSelecionada']"
-                        )].filter(c => !c.id.includes(':listaReflexo:'));
-                        for (const c of cbs) if (!c.checked) { c.click(); n++; }
-                    }
-                    return n;
-                }"""
-            )
-            self._aguardar_ajax(3000)
-            self._page.wait_for_timeout(400)
-        except Exception:
-            pass
+        import html as _html
+        import re as _re
 
-        # 1. Pré-selecionar radio Sobrescrever se necessário
-        if sobrescrever:
+        self._regerar_resultado = "sem_confirmacao"
+        for _tent in range(1, 4):
+            if _tent > 1:
+                self.log(f"{log_prefix}↻ Regerar sem confirmação — tentativa {_tent}/3")
+                try:
+                    # modal que tenha ficado aberta bloqueia a tela
+                    self._page.evaluate(
+                        """() => { const c = document.querySelector('#popup_cancel');
+                                   if (c && c.offsetParent !== null) c.click(); }""")
+                    self._navegar_menu("li_calculo_verbas")
+                    self._aguardar_ajax(8000)
+                    self._page.wait_for_timeout(1200)
+                except Exception as e:
+                    self.log(f"{log_prefix}⚠ reabrir a listagem antes do Regerar: {str(e)[:90]}")
+
+            # 0. Servidor ocioso e "Processando…" fora da tela
+            try:
+                self._page.wait_for_function(
+                    """() => { const m = document.getElementById('formulario:msgAguardeContainer');
+                               return !m || m.offsetParent === null; }""",
+                    timeout=90000)
+            except Exception:
+                self.log(f"{log_prefix}⚠ 'Processando…' ainda na tela antes do Regerar")
+            self._aguardar_servidor_ocioso("pré-Regerar")
+
+            # 1. Seleção das verbas, conferida
+            try:
+                marcadas = self._page.evaluate(
+                    """(nomes) => {
+                        const norm = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                                                   .replace(/\s+/g, ' ').trim().toUpperCase();
+                        const alvo = nomes ? nomes.map(norm) : null;
+                        const linhas = new Set();
+                        for (const a of document.querySelectorAll('a.linkOcorrencias')) {
+                            const m = a.id.match(/:listagem:(\d+):/);
+                            if (!m || a.id.includes(':listaReflexo:')) continue;
+                            const tr = a.closest('tr');
+                            const tds = tr ? [...tr.querySelectorAll('td')].map(t => norm(t.textContent)) : [];
+                            if (!alvo || alvo.some(n => tds.includes(n))) linhas.add(m[1]);
+                        }
+                        let n = 0;
+                        for (const c of document.querySelectorAll('input.selectBoolean[type=checkbox]')) {
+                            const m = (c.name || c.id).match(/:listagem:(\d+):/);
+                            if (!m || c.disabled) continue;
+                            c.checked = !alvo || linhas.has(m[1]);
+                            if (c.checked && !(c.name || c.id).includes(':listaReflexo:')) n++;
+                        }
+                        const todos = document.querySelector("input[type=checkbox][id$=':selecionarTodos']");
+                        if (todos) todos.checked = !alvo;
+                        return n;
+                    }""", somente)
+            except Exception as e:
+                self.log(f"{log_prefix}⚠ seleção das verbas para o Regerar: {str(e)[:90]}")
+                continue
+            if not marcadas or (somente and marcadas < len(set(somente))):
+                self.log(f"{log_prefix}⚠ Regerar: {marcadas or 0} verba(s) selecionada(s) na listagem"
+                         + (f" de {len(set(somente))} pedida(s)" if somente else ""))
+                continue
+
+            # 2. Modo: radio + hidden (true=manter, false=sobrescrever)
             try:
                 _radio_ok = self._page.evaluate(
-                    """() => {
-                        const r = document.querySelector("input[id='formulario:tipoRegeracao:1']");
-                        if (!r) return false;
-                        r.checked = true;
-                        r.dispatchEvent(new Event('change', {bubbles: true}));
-                        r.dispatchEvent(new Event('click', {bubbles: true}));
-                        // Também atualizar manterAlteracoes hidden (true=manter, false=sobrescrever)
+                    """(sobrescrever) => {
                         const h = document.querySelector("input[id='formulario:manterAlteracoes']");
-                        if (h) h.value = 'false';
+                        if (h) h.value = sobrescrever ? 'false' : 'true';
+                        const r = document.querySelector("input[id='formulario:tipoRegeracao:" + (sobrescrever ? 1 : 0) + "']");
+                        if (!r) return false;
+                        if (sobrescrever || !r.checked) {
+                            r.checked = true;
+                            r.dispatchEvent(new Event('change', {bubbles: true}));
+                            r.dispatchEvent(new Event('click', {bubbles: true}));
+                        }
                         return r.checked === true;
-                    }"""
-                )
-                if not _radio_ok:
+                    }""", bool(sobrescrever))
+                if sobrescrever and not _radio_ok:
                     self.log(f"{log_prefix}⚠ radio 'Sobrescrever' (tipoRegeracao:1) não marcado — Regerar sairá como MANTER")
             except Exception:
                 pass
 
-        # 2. Click Regerar button
-        btn_regerar = self._page.locator(
-            "input[id$=':regerarOcorrencias'], input[id*=':regerarOcorrencias']"
-        )
-        if btn_regerar.count() == 0:
+            # 3. Click Regerar → modal
             btn_regerar = self._page.locator(
-                "input[type='submit'][value='Regerar'], input[type='button'][value='Regerar']"
+                "input[id$=':regerarOcorrencias'], input[id*=':regerarOcorrencias']"
             )
-        if btn_regerar.count() == 0:
-            self.log(f"{log_prefix}⚠ Botão Regerar não encontrado na listagem")
-            return False
-        try:
-            btn_regerar.first.click(force=True)
-        except Exception as e:
-            self.log(f"{log_prefix}⚠ Falha click Regerar: {e}")
-            return False
-
-        # 3. Aguardar modal aparecer (botão Ok visível)
-        try:
-            self._page.wait_for_function(
-                """() => {
-                    const btns = [...document.querySelectorAll(
-                        'input[type=\"button\"], input[type=\"submit\"], button'
-                    )];
-                    for (const b of btns) {
-                        const txt = (b.value || b.textContent || '').trim();
-                        if (/^Ok$/i.test(txt) && b.offsetParent !== null) return true;
-                    }
-                    return false;
-                }""",
-                timeout=timeout_modal_ms,
-            )
-        except Exception:
-            # Modal pode não aparecer se: (a) lista vazia, (b) já confirmado.
-            # Aguardar AJAX caso tenha sido confirmação inline.
-            # #80-EG: NUNCA silencioso — no 0000448-36 o Regerar Sobrescrever
-            # pós-parâmetros das FÉRIAS "passou" sem regerar e a ocorrência do
-            # PA fora do período estreitado travou a liquidação.
-            self.log(f"{log_prefix}ℹ modal Confirmação do Regerar não apareceu em "
-                     f"{timeout_modal_ms // 1000}s — o Regerar pode NÃO ter rodado")
-            self._aguardar_ajax(timeout_ajax_ms)
-            return True
-
-        # 4. Click "Ok" dentro da modal
-        clicou_ok = self._page.evaluate(
-            """() => {
-                const btns = [...document.querySelectorAll(
-                    'input[type="button"], input[type="submit"], button'
-                )];
-                for (const b of btns) {
-                    if (b.offsetParent === null) continue;
-                    const txt = (b.value || b.textContent || '').trim();
-                    if (/^Ok$/i.test(txt)) {
-                        const onclickStr = b.getAttribute('onclick') || '';
-                        if (onclickStr) {
-                            try {
-                                new Function('event', onclickStr).call(b, new MouseEvent('click',{bubbles:true}));
-                                return 'onclick-exec';
-                            } catch(_) {}
+            if btn_regerar.count() == 0:
+                btn_regerar = self._page.locator(
+                    "input[type='submit'][value='Regerar'], input[type='button'][value='Regerar']"
+                )
+            if btn_regerar.count() == 0:
+                self.log(f"{log_prefix}⚠ Botão Regerar não encontrado na listagem")
+                continue
+            try:
+                btn_regerar.first.click(force=True)
+                self._page.wait_for_function(
+                    """() => {
+                        const btns = [...document.querySelectorAll(
+                            'input[type="button"], input[type="submit"], button'
+                        )];
+                        for (const b of btns) {
+                            const txt = (b.value || b.textContent || '').trim();
+                            if (/^Ok$/i.test(txt) && b.offsetParent !== null) return true;
                         }
-                        b.click();
-                        return 'click';
-                    }
-                }
-                return null;
-            }"""
-        )
-        if not clicou_ok:
-            self.log(f"{log_prefix}⚠ Botão Ok da modal Regerar não encontrado")
-            return False
+                        return false;
+                    }""",
+                    timeout=timeout_modal_ms,
+                )
+            except Exception:
+                self.log(f"{log_prefix}⚠ modal Confirmação do Regerar não apareceu em "
+                         f"{timeout_modal_ms // 1000}s — o Regerar pode NÃO ter rodado")
+                continue
 
-        # 5. Aguardar AJAX + modal fechar
-        self._aguardar_ajax(timeout_ajax_ms)
-        try:
-            self._page.wait_for_function(
-                """() => {
-                    const btns = [...document.querySelectorAll(
-                        'input[type="button"], input[type="submit"], button'
-                    )];
-                    for (const b of btns) {
-                        const txt = (b.value || b.textContent || '').trim();
-                        if (/^Ok$/i.test(txt) && b.offsetParent !== null) return false;
-                    }
-                    return true;
-                }""",
-                timeout=8000,
-            )
-        except Exception:
-            self.log(f"{log_prefix}⚠ Modal Confirmação ainda visível após Ok — pode ter falhado")
-            # Não fail hard — pode ter regenerado mesmo assim
-        self._page.wait_for_timeout(1500)
-        # #80-BY-18: carimbo p/ a janela de resfriamento do vínculo Manual —
-        # o Drools do Regerar (todas as verbas selecionadas, inv48) segura o
-        # lock por minutos DEPOIS da resposta A4J (invisível ao networkidle).
-        import time as _t18
-        self._ts_ultimo_regerar = _t18.time()
-        return True
+            # 4. Ok na modal, esperando a RESPOSTA do POST do Regerar
+            def _e_o_post(req) -> bool:
+                try:
+                    return req.method == "POST" and "regerarOcorrencias" in (req.post_data or "")
+                except Exception:
+                    return False
+
+            saiu = False
+            try:
+                with self._page.expect_response(lambda r: _e_o_post(r.request), timeout=timeout_ajax_ms) as _resp:
+                    with self._page.expect_request(_e_o_post, timeout=15000):
+                        self._page.evaluate(
+                            """() => {
+                                const btns = [...document.querySelectorAll(
+                                    'input[type="button"], input[type="submit"], button'
+                                )];
+                                for (const b of btns) {
+                                    if (b.offsetParent === null) continue;
+                                    const txt = (b.value || b.textContent || '').trim();
+                                    if (/^Ok$/i.test(txt)) { b.click(); return true; }
+                                }
+                                return false;
+                            }"""
+                        )
+                    saiu = True
+                texto = _html.unescape(_resp.value.text() or "")
+            except Exception as e:
+                self.log(f"{log_prefix}⚠ Regerar sem {'resposta do servidor' if saiu else 'envio ao servidor'}: {str(e)[:110]}")
+                if saiu:
+                    break  # ainda processando: navegar agora mataria a conversa (#80-H)
+                continue
+            self._aguardar_ajax(15000)
+            self._page.wait_for_timeout(1500)
+            # #80-BY-18: carimbo p/ a janela de resfriamento do vínculo Manual —
+            # o Drools do Regerar segura o lock por minutos DEPOIS da resposta.
+            import time as _t18
+            self._ts_ultimo_regerar = _t18.time()
+
+            # 5. O que o PJE-Calc respondeu
+            if _re.search(r"necess[áa]rio selecionar", texto, _re.I):
+                self._regerar_resultado = "recusado"
+                self.log(f"{log_prefix}⚠ Regerar RECUSADO: nenhuma verba selecionada no servidor")
+                continue
+            if _re.search(r"parcialmente realizada", texto, _re.I):
+                self._regerar_resultado = "parcial"
+                self.log(f"{log_prefix}⚠ Regerar PARCIAL: algumas verbas não tiveram as ocorrências regeradas")
+                return False
+            if _re.search(r"Opera[çc][ãa]o realizada com sucesso", texto, _re.I):
+                self._regerar_resultado = "ok"
+                return True
+            self.log(f"{log_prefix}⚠ Regerar respondeu sem confirmar sucesso")
+        self.log(f"{log_prefix}🛑 Regerar NÃO confirmado ({self._regerar_resultado}) — "
+                 f"as ocorrências podem estar desatualizadas")
+        return False
 
     def _regerar_ocorrencias_verbas(self, sobrescrever: bool = False) -> None:
         """Volta à listagem de Verbas e clica Regerar Ocorrências.
@@ -5859,7 +6163,7 @@ class PlaywrightAutomatorV2:
             if ok:
                 self.log("  ✓ Ocorrências regeradas em todas as verbas")
             else:
-                self.log("  ⚠ Regerar disparou mas sem confirmação")
+                self.log("  ⚠ Regerar final não confirmado — a grade é conferida depois da reabertura")
         except Exception as e:
             self.log(f"  ⚠ Falha ao regerar ocorrências: {e}")
 
@@ -7848,8 +8152,8 @@ class PlaywrightAutomatorV2:
         """True se o período da verba é subconjunto ESTRITO do período do cálculo.
 
         Nesses casos o lançamento Expresso gerou ocorrências para o contrato
-        INTEIRO e o ajuste de período deixa ocorrências antigas fora do range —
-        Regerar com MANTER não as remove. É preciso SOBRESCREVER.
+        INTEIRO e o ajuste de período deixa ocorrências antigas fora do range
+        até um Regerar efetivo (conferido em `_conferir_grades_apos_parametros`).
 
         Bug histórico (THAÍS 0000183-68, 10/06/2026): SALÁRIO RETIDO —
         DEZEMBRO/2024 (CALCULADO+MENSAL, período 01-31/12/2024 em contrato
@@ -8954,9 +9258,9 @@ class PlaywrightAutomatorV2:
             # stale se não regerar).
             #
             # ⚠ MODO (fix THAÍS 10/06/2026 — SALÁRIO RETIDO): para verba com
-            # PERÍODO CURTO (subconjunto estrito do cálculo), Manter NÃO
-            # remove as ocorrências do contrato inteiro que ficaram FORA do
-            # novo período → "descompasso" trava a liquidação. Usar
+            # PERÍODO CURTO (subconjunto estrito do cálculo) as ocorrências do
+            # contrato inteiro ficam FORA do novo período até um Regerar efetivo
+            # (a grade é relida, com o cálculo reaberto, na Fase 5.4). Usar
             # SOBRESCREVER — desde que nenhuma ocorrência tenha sido editada
             # ainda (flag _ocorrencias_editadas; Regerar é GLOBAL e apagaria
             # valorDevido recém-editado de verbas INFORMADO anteriores).
@@ -8976,16 +9280,16 @@ class PlaywrightAutomatorV2:
                 ):
                     _modo = "Sobrescrever (período curto)" if _sobrescrever else "Manter"
                     self.log(f"    ✓ Regerar pós-parâmetros '{v.nome_pjecalc}' [{_modo}]")
-                    if _sobrescrever:
-                        # ⚠ Salvaguarda contra regressão 312839e (Sobrescrever
-                        # pós-params → "listagem vazia mid-loop", revertido em
-                        # ac0c712): após Sobrescrever, re-ancorar a listagem de
-                        # verbas para a PRÓXIMA verba do loop encontrar os
-                        # linkParametrizar (regen invalida o view-state da
-                        # listagem corrente).
-                        self._navegar_menu("li_calculo_verbas")
-                        self._aguardar_ajax(6000)
-                        self._page.wait_for_timeout(1000)
+                if _sobrescrever:
+                    # ⚠ Salvaguarda contra regressão 312839e (Sobrescrever
+                    # pós-params → "listagem vazia mid-loop", revertido em
+                    # ac0c712): após Sobrescrever, re-ancorar a listagem de
+                    # verbas para a PRÓXIMA verba do loop encontrar os
+                    # linkParametrizar (regen invalida o view-state da
+                    # listagem corrente).
+                    self._navegar_menu("li_calculo_verbas")
+                    self._aguardar_ajax(6000)
+                    self._page.wait_for_timeout(1000)
             except Exception as _e:
                 self.log(f"    ⚠ Regerar pós-parâmetros: {_e}")
             # #80-BK: verificação GROUND-TRUTH dos checkboxes de reflexo após
@@ -16395,8 +16699,10 @@ class PlaywrightAutomatorV2:
         # QUALQUER verba recria as ocorrências do 13º e reativa as competências
         # não deferidas. Entre B e o Liquidar não há Regerar algum (verificado
         # no log), por isso este é o único ponto seguro do fluxo.
+        # No reparo da Etapa C (2ª passada) as grades já estão filtradas.
+        _reparo_c = getattr(self, "_reparo_periodo_feito", False)
         try:
-            for _v in (self.previa.verbas_principais or []):
+            for _v in ([] if _reparo_c else self.previa.verbas_principais or []):
                 if getattr(_v.parametros, "janela_ocorrencias_inicio", None):
                     self._filtrar_ocorrencias_por_janela(_v)
                 # #80-CX: férias — escopo por período aquisitivo (chave = índice
@@ -16408,9 +16714,21 @@ class PlaywrightAutomatorV2:
                         self.log(f"  ⚠ #80-CX férias: {str(_ef)[:140]}")
         except Exception as _e:
             self.log(f"  ⚠ escopo deferido pré-Liquidar: {str(_e)[:150]}")
+        # Etapa B — grade × período gravado nos Parâmetros
+        if not _reparo_c:
+            for _v in (self.previa.verbas_principais or []):
+                try:
+                    if self._verba_mensal_comum(_v) and not getattr(_v.parametros, "competencias_ativas", None):
+                        self._barreira_periodo_ocorrencias(_v)
+                    else:
+                        self._registrar_fora_do_periodo(_v)
+                except Exception as _e:
+                    self.log(f"  🛑 grade × período de '{_v.nome_pjecalc}': {str(_e)[:150]}")
+                    self._registrar_pendencia_ocorrencias(
+                        _v.nome_pjecalc or "?", "—", f"período não conferido: {str(_e)[:100]}", tipo="periodo")
         # Devido/Pago por competência (`ocorrencias_override.valores_mensais`):
         # ÚLTIMA edição da verba — depois de todo Regerar e dos filtros acima.
-        for _v in (self.previa.verbas_principais or []):
+        for _v in ([] if _reparo_c else self.previa.verbas_principais or []):
             try:
                 self._aplicar_competencias_ativas(_v)
             except Exception as _e:
@@ -16999,6 +17317,22 @@ class PlaywrightAutomatorV2:
             except Exception as e:
                 self.log(f"  ⚠ Falha capturar detalhes de pendências: {e}")
 
+            # ── Etapa C: ocorrência fora do período da verba ─────────────────
+            # Repetir a mesma liquidação não muda a grade: repara as verbas
+            # citadas e liquida mais UMA vez; se não resolver, para aqui.
+            _erro_periodo = ""
+            _citadas = self._nomes_no_erro_de_periodo(pendencias)
+            if _citadas:
+                self.log(f"  → Ocorrências fora do período em: {', '.join(_citadas)}")
+                self._liq_retry_done = True
+                if not getattr(self, "_reparo_periodo_feito", False):
+                    self._reparo_periodo_feito = True
+                    if self._reparar_periodo_citado(_citadas):
+                        self.log("  → Grades conferidas — liquidando mais uma vez")
+                        return self.fase_liquidar_e_exportar()
+                _erro_periodo = self._descrever_erro_de_periodo(_citadas)
+                self.log(f"  🛑 OCORRÊNCIAS FORA DO PERÍODO — cálculo parado sem .PJC: {_erro_periodo}")
+
             # ── RETRY: segunda tentativa após capturar pendências ────────────
             # Usuário escolheu "2 tentativas antes do link manual" — algumas
             # pendências são transitórias (race AJAX) e desaparecem ao tentar
@@ -17146,6 +17480,9 @@ class PlaywrightAutomatorV2:
                 _resumo_pend = " | ".join(
                     [str(p).strip()[:90] for p in _todas_pendencias[:5]]
                 ) or "sem texto explícito do PJE-Calc"
+                if _erro_periodo:
+                    raise RuntimeError(
+                        f"Liquidação bloqueada: ocorrências fora do período da verba. {_erro_periodo}")
                 raise RuntimeError(
                     f"Liquidação bloqueada por pendências após 2 tentativas. "
                     f"Pendências: {_resumo_pend}. "
@@ -18232,6 +18569,9 @@ class PlaywrightAutomatorV2:
                     self.log(f"      • {_ca['verba']} — parcela periódica: sem valor no PJC nas competências "
                              f"devidas {', '.join(_ca['faltantes'][:12])}")
             for _on in res.get("ocorrencias_nao_aplicadas", []):
+                if _on.get("tipo") == "periodo":
+                    self.log(f"      • {_on['verba']} — {_on['competencia']}: {_on['motivo']}")
+                    continue
                 self.log(f"      • {_on['verba']} — ocorrência {_on['competencia']} NÃO lançada "
                          f"pela automação: {_on['motivo']}")
             for _dp in res.get("planilha_cartao_divergente", [])[:12]:
