@@ -266,7 +266,6 @@ _BASE_APURACAO_MAP = {
     "LIQUIDO_DEVIDO_AO_RECLAMANTE": "BRUTO_MENOS_CONTRIBUICAO_SOCIAL",
     "BRUTO_MENOS_CS": "BRUTO_MENOS_CONTRIBUICAO_SOCIAL",
     "BRUTO_MENOS_CS_MENOS_PP": "BRUTO_MENOS_CONTRIBUICAO_SOCIAL_MENOS_PREVIDENCIA_PRIVADA",
-    "SOBRE_O_VALOR_DA_CAUSA": "VERBAS_QUE_NAO_COMPOE_O_PRINCIPAL",
 }
 
 
@@ -535,6 +534,79 @@ def _norm_selic_sem_outro_indice(data: dict[str, Any]) -> None:
         return
     cjm.update(combinar_outro_indice=True, indice_combinado="SEM_CORRECAO", data_inicio_combinacao=aju,
                indices_adicionais=[{"data_inicio": "30/08/2024", "indice": "IPCA"}])
+
+
+_RE_HON_SOBRE_IMPROCEDENTES = re.compile(
+    r"sobre\b[^.;]{0,160}\b(?:pedidos?|pretens(?:[ãa]o|[õo]es)|pleitos?|parcelas?|verbas?|t[íi]tulos?)\b[^.;]{0,80}"
+    r"(?:improcedent|indeferid|rejeitad|sucumb)"
+    r"|sobre\s+(?:o\s+)?valor\s+(?:atualizado\s+|corrigido\s+)?(?:da|atribu[íi]do\s+[àa])\s+causa", re.I)
+
+
+def _sentenca_manda_honorario_sobre_improcedentes(texto: str) -> bool:
+    """A passagem tem de falar de honorários (e não de custas) logo antes, sem negação."""
+    for m in _RE_HON_SOBRE_IMPROCEDENTES.finditer(texto):
+        if re.search(r"\b(?:n[ãa]o|descabe\w*|indevid\w*|afasta\w*|vedad\w*)\b[^.;,]{0,80}$",
+                     texto[max(0, m.start() - 100):m.start()], re.I):
+            continue
+        rubricas = re.findall(r"honor[áa]ri|sucumb[êe]nc|custas", texto[max(0, m.start() - 500):m.start()], re.I)
+        if rubricas and rubricas[-1].lower() != "custas":
+            return True
+    return False
+
+
+def _norm_honorarios_sobre_improcedentes(data: dict[str, Any], sentenca_texto: str | None = None) -> None:
+    """Honorário do reclamante sobre os pedidos improcedentes (22/12/2026).
+
+    REGRA DO USUÁRIO: só se aplica se a SENTENÇA determinar. O padrão da casa é a
+    base única (valor da condenação) para as duas partes. Se a extração trouxe a
+    base e o texto da sentença não a menciona num trecho de honorários, volta-se
+    ao padrão.
+
+    O PJE-Calc não calcula essa base: o honorário é INFORMADO, com alíquota ×
+    soma dos valores da petição inicial, vencimento no ajuizamento (correção daí
+    em diante, sem juros). Valor já preenchido — inclusive na revisão — fica.
+    """
+    causa = (data.get("processo") or {}).get("valor_da_causa_brl")
+    aju = (data.get("parametros_calculo") or {}).get("data_ajuizamento")
+    for h in data.get("honorarios") or []:
+        if not isinstance(h, dict) or (h.get("tipo_devedor") or h.get("devedor")) != "RECLAMANTE":
+            continue
+        if (h.get("base_para_apuracao") or h.get("base_apuracao")) == "SOBRE_O_VALOR_DA_CAUSA":
+            h.pop("base_apuracao", None)
+            h["base_para_apuracao"] = None
+            h["pedidos_improcedentes"] = [{"pedido": "VALOR DA CAUSA", "valor_brl": causa}]
+        pedidos = [p for p in h.get("pedidos_improcedentes") or [] if isinstance(p, dict)]
+        if not pedidos:
+            continue
+        # Já convertido antes e agora CALCULADO: decisão da revisão — respeitar.
+        revisto = h.get("tipo_valor") == "CALCULADO" and h.get("correcao_monetaria")
+        aliquota = h.get("aliquota_sentenca_pct") or h.get("aliquota_pct") or h.get("percentual")
+        if revisto:
+            h["pedidos_improcedentes"] = []
+            h["base_para_apuracao"] = h.get("base_para_apuracao") or "BRUTO"
+            continue
+        if sentenca_texto and not _sentenca_manda_honorario_sobre_improcedentes(sentenca_texto):
+            h["pedidos_improcedentes"] = []
+            if aliquota:
+                h.update(tipo_valor="CALCULADO", base_para_apuracao="BRUTO", valor_informado_brl=None)
+            import logging
+            logging.getLogger(__name__).warning(
+                "Normalizer: honorário do reclamante sobre improcedentes sem determinação na sentença — base única")
+            continue
+        h.update(tipo_valor="INFORMADO", base_para_apuracao=None)
+        if not h.get("valor_informado_brl") and aliquota and all(p.get("valor_brl") for p in pedidos):
+            fator = float(aliquota) / (100 if float(aliquota) >= 1 else 1)
+            h["valor_informado_brl"] = round(fator * sum(float(p["valor_brl"]) for p in pedidos), 2)
+        if h.get("aplicar_juros") is None:
+            h["aplicar_juros"] = False
+        if not h.get("data_vencimento"):
+            h["data_vencimento"] = aju
+        if not h.get("correcao_monetaria"):
+            cjm = data.get("correcao_juros_multa") or {}
+            # na fase da SELIC o índice trabalhista é "Sem Correção"
+            parado = "SEM_CORRECAO" in (cjm.get("indice_trabalhista"), cjm.get("indice_combinado"))
+            h["correcao_monetaria"] = "UTILIZAR_OUTRO_INDICE" if parado else "UTILIZAR_INDICE_TRABALHISTA"
+            h["outro_indice_correcao"] = "IPCAE" if parado else None
 
 
 def _norm_multa_467_como_reflexo(data: dict[str, Any]) -> None:
@@ -4540,6 +4612,7 @@ def normalize_v2_json(
     if not _norm_correcao_fazenda_publica(data, sentenca_texto):
         _norm_correcao_caso_a_vs_b(data)
         _norm_selic_sem_outro_indice(data)
+    _norm_honorarios_sobre_improcedentes(data, sentenca_texto)
 
     # Salvaguarda #80-BD: nomes de verbas/reflexos/históricos sem caracteres
     # fora do ISO-8859-1 (travessão '—' vira '¿' no PJE-Calc). ANTES do #80-AZ

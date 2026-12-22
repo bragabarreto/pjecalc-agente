@@ -1308,6 +1308,11 @@ class CredorHonorario(BaseModel):
     doc_fiscal_numero: str
 
 
+class PedidoImprocedente(BaseModel):
+    pedido: str
+    valor_brl: Optional[float] = None  # valor atribuído na petição inicial
+
+
 class Honorario(BaseModel):
     """Honorário (advocatício/sucumbencial/pericial).
 
@@ -1339,6 +1344,16 @@ class Honorario(BaseModel):
     # e a reexecução a lança (modules/honorarios_sem_multa.py).
     excluir_multas_da_base: bool = False
     aliquota_sentenca_pct: Optional[float] = None  # alíquota da sentença, antes do ajuste
+    # Só honorário INFORMADO (campos do formulário do PJE-Calc). Sem eles valem
+    # os padrões da automação (vencimento no término do cálculo).
+    data_vencimento: Optional[str] = None
+    correcao_monetaria: Optional[Literal["UTILIZAR_INDICE_TRABALHISTA", "UTILIZAR_OUTRO_INDICE"]] = None
+    outro_indice_correcao: Optional[str] = None
+    aplicar_juros: Optional[bool] = None
+    # Não é campo do PJE-Calc. Só quando a SENTENÇA manda calcular o honorário
+    # do reclamante sobre os pedidos improcedentes (ou sobre o valor da causa):
+    # valor = alíquota × soma, corrigida desde o ajuizamento.
+    pedidos_improcedentes: list[PedidoImprocedente] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _autofill_id(self) -> "Honorario":
@@ -1358,7 +1373,9 @@ class Honorario(BaseModel):
                 f"Honorário {self.tipo_honorario}/{self.tipo_devedor} CALCULADO "
                 "requer 'aliquota_pct' (percentual da sentença, ex: 0.15 para 15%)."
             )
-        if self.tipo_valor == TipoValor.INFORMADO and not self.valor_informado_brl:
+        # pedido improcedente sem valor vira pendência da prévia, não erro
+        if self.tipo_valor == TipoValor.INFORMADO and not self.valor_informado_brl \
+                and not self.pedidos_improcedentes:
             raise ValueError(
                 f"Honorário {self.tipo_honorario}/{self.tipo_devedor} INFORMADO "
                 "requer 'valor_informado_brl' > 0."
@@ -2043,6 +2060,17 @@ class PreviaCalculoV2(BaseModel):
             self.meta.validacao.campos_faltantes.append(
                 "Aviso prévio com prazo Informado: falta a quantidade de dias.")
             self.meta.validacao.completude = "INCOMPLETO"
+        return self
+
+    @model_validator(mode="after")
+    def _verifica_honorarios_sobre_improcedentes(self) -> "PreviaCalculoV2":
+        for h in self.honorarios:
+            if h.pedidos_improcedentes and h.tipo_valor == TipoValor.INFORMADO and not h.valor_informado_brl:
+                sem = [p.pedido for p in h.pedidos_improcedentes if not p.valor_brl]
+                self.meta.validacao.campos_faltantes.append(
+                    "Honorários devidos pelo reclamante sobre os pedidos improcedentes: falta o Valor Informado"
+                    + (f" (sem valor da petição inicial: {', '.join(sem)})." if sem else "."))
+                self.meta.validacao.completude = "INCOMPLETO"
         return self
 
     @model_validator(mode="after")

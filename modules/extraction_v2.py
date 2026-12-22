@@ -2459,6 +2459,33 @@ Sempre usar IPCA/IPCAE + combinações conforme tabela acima.
 > `comentarios` — o calculista informará o valor na prévia. Emitir `0.01`
 > (ou qualquer placeholder) grava R$ 0,01 no título executivo — **ERRADO**.
 
+### Honorários do RECLAMANTE sobre os pedidos improcedentes — SÓ SE A SENTENÇA DETERMINAR
+> **INVARIANTE PERMANENTE — NÃO REVERTER.** Na sucumbência recíproca a regra é a
+> **base única**: os honorários das duas partes incidem sobre o valor da
+> condenação e só os percentuais variam (`CALCULADO`, base `BRUTO`). Haver
+> pedidos improcedentes, ou a sentença não dizer a base, NÃO autoriza outra base.
+
+Só quando a sentença disser EXPRESSAMENTE que os honorários do reclamante incidem
+sobre os pedidos improcedentes ("10% sobre o valor atualizado dos pedidos julgados
+improcedentes") ou sobre o valor da causa, emita no honorário do RECLAMANTE:
+```json
+"tipo_valor": "INFORMADO", "aliquota_pct": 0.10, "valor_informado_brl": null,
+"pedidos_improcedentes": [
+  {"pedido": "ACÚMULO DE FUNÇÃO", "valor_brl": 8500.00},
+  {"pedido": "INDENIZAÇÃO POR DANO MORAL", "valor_brl": null}
+]
+```
+- `valor_brl` = valor atribuído ao pedido na PETIÇÃO INICIAL (ou o que a própria
+  sentença indicar). Sem essa informação, `null` — nunca estime: o sistema pede o
+  valor na prévia.
+- Liste apenas os pedidos TOTALMENTE improcedentes (ou só os que a sentença
+  apontar). Pedido deferido em valor menor que o pedido não entra.
+- Base = valor da causa: um único item `{"pedido": "VALOR DA CAUSA", "valor_brl": <valor da causa>}`.
+- O sistema calcula alíquota × soma e corrige desde o ajuizamento. Não lance verba
+  para o pedido improcedente.
+- No resumo da Etapa 1, transcreva a frase da sentença que fixa essa base e liste
+  os pedidos com os valores, apontando os que faltam.
+
 ### Credor dos honorários SUCUMBENCIAIS
 Para `tipo_honorario = "SUCUMBENCIAIS"`, o credor é **sempre o advogado da parte contrária**:
 - `tipo_devedor = "RECLAMANTE"` → `credor.nome = "ADVOGADO DO RECLAMADO"`
@@ -2742,7 +2769,7 @@ Expandido para espelhar o XHTML inteiro. Defaults pós-ADC 58:
 - [ ] Honorários SUCUMBENCIAIS com devedor=RECLAMANTE têm `forma_cobranca="COBRAR"` e `credor.nome="ADVOGADO DO RECLAMADO"`
 - [ ] Honorários SUCUMBENCIAIS com devedor=RECLAMADO têm `credor.nome="ADVOGADO DO RECLAMANTE"`
 - [ ] Cada honorário com `tipo_valor=CALCULADO` tem `aliquota_pct` (ex.: 0.15 para 15%) — sentença sempre fixa a alíquota dos sucumbenciais (art. 791-A CLT: 5% a 15%)
-- [ ] Cada honorário com `tipo_valor=INFORMADO` tem `valor_informado_brl > 0`
+- [ ] Cada honorário com `tipo_valor=INFORMADO` tem `valor_informado_brl > 0` (exceção: honorário com `pedidos_improcedentes`)
 - [ ] Se reclamante tem JG e é condenado em sucumbenciais → `parametros_calculo.comentarios_jg` preenchido com texto de suspensão
 
 Lembre-se: SOMENTE JSON na resposta. Sem texto extra."""

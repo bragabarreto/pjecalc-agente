@@ -279,6 +279,10 @@ def _honorarios(root: ET.Element) -> list[dict]:
                     "tipo_valor": h.findtext("tipoValor"), "aliquota_pct": _n(h.findtext("aliquota")),
                     "base_para_apuracao": h.findtext("baseParaApuracao"),
                     "base": _n(h.findtext("baseHonorario")), "valor": _n(h.findtext("valor")),
+                    "vencimento": _br(_data(h.findtext("dataVencimento"))),
+                    "correcao_monetaria": h.findtext("tipoDeIndiceDeCorrecao"),
+                    "outro_indice_correcao": h.findtext("outroIndiceDeCorrecao"),
+                    "aplicar_juros": _b(h.findtext("aplicarJuros")),
                     "cobranca_reclamante": h.findtext("tipoCobrancaReclamante")})
     return out
 
@@ -665,6 +669,11 @@ def conferir_valores(previa: dict, res: dict) -> dict:
                 vi = par.get("valor_informado_brl")
                 if vi is not None and h["valor"] is not None and abs(float(vi) - h["valor"]) > TOLERANCIA:
                     _p("honorarios", item, "valor informado", round(float(vi), 2), h["valor"])
+                for campo, rotulo in (("data_vencimento", "vencimento"), ("correcao_monetaria", "correção monetária"),
+                                      ("outro_indice_correcao", "outro índice"), ("aplicar_juros", "aplicar juros")):
+                    achado = h.get("vencimento" if campo == "data_vencimento" else campo)
+                    if par.get(campo) is not None and par[campo] != achado:
+                        _p("honorarios", item, rotulo, par[campo], achado)
                 continue
             aliq = par.get("aliquota_pct", par.get("percentual"))
             if aliq is not None and h["aliquota_pct"] is not None:

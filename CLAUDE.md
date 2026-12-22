@@ -1137,6 +1137,44 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Regra obrigatória — Honorários do reclamante sobre pedidos improcedentes: SÓ se a sentença determinar (22/12/2026) — NÃO REVERTER
+
+> **Regra do usuário:** *"isso só se aplica se sentença determinar"*. O padrão da
+> casa é a **base única** na sucumbência recíproca (valor da condenação para as duas
+> partes, variando só os percentuais — modelo "Honorários advocatícios"). Existir
+> pedido improcedente, ou a sentença não dizer a base, não autoriza outra base.
+>
+> **Com ordem expressa** ("10% sobre o valor atualizado dos pedidos julgados
+> improcedentes", ou sobre o valor da causa): honorário INFORMADO = alíquota × soma
+> dos valores da petição inicial, vencimento no ajuizamento, corrigido, sem juros.
+> Índice: o trabalhista; na fase em que ele é "Sem Correção" (SELIC em juros),
+> "outro índice" IPCA-E. Falta o valor de um pedido → prévia INCOMPLETA com o nome
+> dele; nunca valor inventado.
+>
+> **Por que não a base "Verbas que não compõem o Principal"** (nativa, só para
+> honorário do reclamante): exige lançar a verba improcedente no cálculo, contra a
+> regra de que toda verba tem alínea no dispositivo. O mapeamento antigo
+> `SOBRE_O_VALOR_DA_CAUSA` → essa base estava errado e foi retirado.
+>
+> **Camadas:** prompt (`SÓ SE A SENTENÇA DETERMINAR`, campo `pedidos_improcedentes`);
+> normalizer `_norm_honorarios_sobre_improcedentes` (com o texto da sentença, sem
+> passagem de honorários que fixe essa base → volta a CALCULADO/BRUTO; valor já
+> preenchido ou troca para CALCULADO na revisão prevalecem); schema
+> (`data_vencimento`, `correcao_monetaria`, `outro_indice_correcao`, `aplicar_juros`
+> do honorário INFORMADO); prévia (os quatro campos); bot
+> `_aplicar_correcao_juros_honorario` (relidos no DOM, falha → 🛑). Honorário
+> informado sem esses campos segue como antes (vencimento no término do cálculo).
+>
+> A conferência do .PJC (`pjc_leitura`) compara também esses quatro campos.
+>
+> **Medido em 22/12/2026** no PJE-Calc 2.16.0 fora do servidor (caso fictício, bot
+> completo): 10% × R$ 50.000,00 = R$ 5.000,00, vencimento 10/03/2023, IPCA-E
+> 1,179416948 → R$ 5.897,08; o honorário da reclamada seguiu 5% da condenação.
+> ⚠️ Sem execução no servidor nem extração real de sentença com essa determinação.
+> Testes: `tests/test_honorarios_pedidos_improcedentes.py`.
+
+---
+
 ## Regra obrigatória — Integração de comissões: o repouso é REFLEXO da integração, não verba autônoma (20/12/2026) — NÃO REVERTER
 
 > **Regra do usuário:** quando a sentença defere a integração de comissões já

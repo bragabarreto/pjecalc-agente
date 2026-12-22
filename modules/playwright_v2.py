@@ -15323,6 +15323,37 @@ class PlaywrightAutomatorV2:
                 self._registrar_pendencia_multa(desc, "; ".join(falhas))
         self.log("Fase 11b concluída" + (f" COM PENDÊNCIA — {pendentes} multa(s) não lançada(s)" if pendentes else ""))
 
+    def _aplicar_correcao_juros_honorario(self, h) -> None:
+        """Correção e juros do honorário INFORMADO, só quando a prévia os declara."""
+        pg = self._page
+        falhas = []
+        if h.correcao_monetaria:
+            if not self._multa_radio("tipoDeIndiceDeCorrecao", h.correcao_monetaria):
+                falhas.append("correção monetária não fixou")
+            elif h.correcao_monetaria == "UTILIZAR_OUTRO_INDICE":
+                try:
+                    pg.wait_for_function(
+                        """() => { const e = document.querySelector("select[id$=':outroIndiceDeCorrecao']"); return e && !e.disabled; }""",
+                        timeout=8000)
+                    self._selecionar("outroIndiceDeCorrecao", h.outro_indice_correcao or "", obrigatorio=True)
+                except Exception as e:
+                    falhas.append(f"outro índice: {str(e)[:80]}")
+        if h.aplicar_juros is not None:
+            sel = "input[type='checkbox'][id$=':aplicarJuros']"
+            try:
+                for _t in range(3):
+                    if pg.locator(sel).first.is_checked() == h.aplicar_juros:
+                        break
+                    pg.locator(sel).first.click(timeout=5000)
+                    self._aguardar_ajax(3000)
+                    pg.wait_for_timeout(600)
+                if pg.locator(sel).first.is_checked() != h.aplicar_juros:
+                    falhas.append(f"Aplicar Juros não ficou {h.aplicar_juros}")
+            except Exception as e:
+                falhas.append(f"Aplicar Juros: {str(e)[:80]}")
+        for f in falhas:
+            self.log(f"  🛑 Honorário {h.tipo_honorario}/{h.tipo_devedor}: {f} — conferir no PJE-Calc")
+
     def fase_honorarios(self) -> None:
         self.log("Fase 11 — Honorários")
         # CRÍTICO (21/05/2026): Fase 9 (CS) pode terminar com 'Execution context
@@ -15513,6 +15544,7 @@ class PlaywrightAutomatorV2:
                 if _venc_hon:
                     self._preencher("dataVencimentoInputDate", _venc_hon, obrigatorio=False)
                     self._preencher("dataVencimento", _venc_hon, obrigatorio=False)
+                self._aplicar_correcao_juros_honorario(h)
 
             # Credor: para SUCUMBENCIAIS o credor é sempre o advogado da parte contrária
             credor_nome = h.credor.nome if h.credor else None

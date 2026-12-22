@@ -3214,7 +3214,7 @@ function renderHonorarios() {
         <div class="campo"><label>Alíquota (%)</label><input type="number" step="0.01" value="${h.aliquota_pct||h.percentual||''}" ${tv==='INFORMADO'?'disabled':''} onchange="previaData.honorarios[${idx}].aliquota_pct=parseFloat(this.value);validarPrevia()"></div>
         <div class="campo"><label>Valor Informado (R$)</label><input type="number" step="0.01" value="${h.valor_informado_brl||''}" ${tv==='CALCULADO'?'disabled':''} onchange="previaData.honorarios[${idx}].valor_informado_brl=parseFloat(this.value);validarPrevia()"></div>
         <div class="campo"><label>Base de Apuração</label>
-          <select onchange="previaData.honorarios[${idx}].base_para_apuracao=this.value;validarPrevia()">
+          <select ${tv==='INFORMADO'?'disabled':''} onchange="previaData.honorarios[${idx}].base_para_apuracao=this.value;validarPrevia()">
             <option value="BRUTO"${(['BRUTO','BRUTO_DEVIDO_AO_RECLAMANTE','LIQUIDO_DEVIDO_AO_RECLAMANTE'].includes(h.base_para_apuracao||h.base_apuracao))?' selected':''}>Bruto</option>
             <option value="BRUTO_MENOS_CONTRIBUICAO_SOCIAL"${(h.base_para_apuracao||h.base_apuracao)==='BRUTO_MENOS_CONTRIBUICAO_SOCIAL'?' selected':''}>Bruto (-) Contribuição Social</option>
             <option value="BRUTO_MENOS_CONTRIBUICAO_SOCIAL_MENOS_PREVIDENCIA_PRIVADA"${(h.base_para_apuracao||h.base_apuracao)==='BRUTO_MENOS_CONTRIBUICAO_SOCIAL_MENOS_PREVIDENCIA_PRIVADA'?' selected':''}>Bruto (-) Contribuição Social (-) Previdência Privada</option>
@@ -3222,6 +3222,16 @@ function renderHonorarios() {
         </div>
       </div>
       <div class="grid-2">
+        ${tv==='INFORMADO' ? `
+        <div class="campo"><label>Vencimento</label><input type="text" placeholder="DD/MM/AAAA" value="${h.data_vencimento||(previaData.parametros_calculo||{}).data_termino_calculo||''}" onchange="previaData.honorarios[${idx}].data_vencimento=this.value||null;validarPrevia()"></div>
+        <div class="campo"><label>Correção Monetária</label>
+          <select onchange="previaData.honorarios[${idx}].correcao_monetaria=this.value;renderHonorarios();validarPrevia()">
+            <option value="UTILIZAR_INDICE_TRABALHISTA"${h.correcao_monetaria!=='UTILIZAR_OUTRO_INDICE'?' selected':''}>Utilizar índice trabalhista</option>
+            <option value="UTILIZAR_OUTRO_INDICE"${h.correcao_monetaria==='UTILIZAR_OUTRO_INDICE'?' selected':''}>Utilizar outro índice</option>
+          </select>
+        </div>
+        ${h.correcao_monetaria==='UTILIZAR_OUTRO_INDICE' ? `<div class="campo"><label>Outro Índice</label><input type="text" value="${h.outro_indice_correcao||''}" onchange="previaData.honorarios[${idx}].outro_indice_correcao=this.value||null;validarPrevia()"></div>` : ''}
+        <div class="checkbox-row"><input type="checkbox"${h.aplicar_juros?' checked':''} onchange="previaData.honorarios[${idx}].aplicar_juros=this.checked;validarPrevia()"> <label>Aplicar Juros</label></div>` : ''}
         <div class="campo"><label>Descrição</label><input type="text" value="${h.descricao||''}" onchange="previaData.honorarios[${idx}].descricao=this.value;validarPrevia()"></div>
       </div>
       <div class="fieldgroup" style="margin-top:8px;">
