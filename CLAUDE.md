@@ -681,6 +681,66 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Planilha do Cartão de Ponto — quantidades mensais importadas por CSV (22/12/2026)
+
+> **Regra do usuário:** quando a sentença fixa QUANTIDADES (e não jornada) que
+> variam de mês para mês, elas entram pela página Cartão de Ponto > Visualizar
+> Cartão > "Importar - Gerar os Valores de Cartão de Ponto a Partir de Arquivo
+> Externo" (manual §10.3). "X horas extras POR DIA" sem outro critério conta os
+> **dias reais** de cada mês, nunca X × 22.
+>
+> | a sentença traz | lançamento |
+> |---|---|
+> | horários, escala | jornada no cartão (como sempre) |
+> | quantidade igual todo mês | `quantidade` INFORMADA |
+> | quantidade por dia, por faixa ou mês a mês (laudo, contracheque) | `planilha_cartao_ponto` + `IMPORTADA_DO_CARTAO` com o nome da coluna |
+> | jornada E quantidade variável no mesmo cálculo | jornada no cartão; quantidades nas Ocorrências da verba |
+>
+> **Medido no PJE-Calc 2.16.0:** a importação APAGA jornada e critérios; a verba
+> usa a quantidade da competência sem proporcionalizar nem descontar férias e
+> faltas; mês ausente vale zero sem aviso; célula vazia recusa o arquivo;
+> `10.5` é lido como 105 (só vírgula); até 16 colunas; o leitor é ISO-8859-1; a
+> verba com duas colunas vinculadas SOMA as duas.
+>
+> **Camadas** (`modules/planilha_cartao.py`):
+> - prompt §5.B: a IA emite `por_dia` (horas, dias da semana, feriados, faixa) e
+>   não faz a conta; ou `valores` mês a mês;
+> - normalizer (`normalizar`, depois de períodos, férias e cartões): multiplica
+>   pelos dias reais, com os feriados da tabela do PRÓPRIO PJE-Calc
+>   (`knowledge/pje_calc_official/feriados.json`: nacionais, estaduais,
+>   municipais, Carnaval, Sexta-feira Santa, Corpus Christi), gozos, faltas,
+>   admissão e dispensa. `valores_da_regra` guarda o último resultado: coluna
+>   editada na revisão não é recalculada; a não editada acompanha férias e
+>   faltas. Com jornada no mesmo cálculo, passa as quantidades para
+>   `ocorrencias_override.valores_mensais[].quantidade` da verba;
+> - schema: coluna inexistente, nome repetido, mês faltante e negativo viram
+>   pendência em `campos_faltantes`;
+> - prévia: tabela mês × coluna na seção Cartão de Ponto (aceita o CSV do
+>   modelo) e coluna Quantidade na tabela de Ocorrências;
+> - bot: `_importar_planilha_do_cartao` sobe o CSV, confere `tabOcorrencias`
+>   célula a célula, retry ×3 com Fechar+Reabrir, pendência se falhar;
+>   `_aplicar_valores_mensais_principal` passou a gravar a quantidade por
+>   competência da PRINCIPAL (antes só os reflexos, #80-EF, e era ignorada em
+>   silêncio);
+> - conferência pós-PJC (`conferir_pjc`): quantidades e coluna de cada verba.
+>
+> **Defeito corrigido no vínculo da coluna:** em
+> `_vincular_cartao_ponto_quantidade`, com a coluna declarada na prévia, o retry
+> reselecionava pela heurística do nome e vinculava uma segunda coluna. Nos 99
+> .PJC do servidor com vínculo não houve caso; no teste a HE 50% saiu
+> R$ 14.338,75 em vez de 12.845,00.
+>
+> **Validado em 22/12/2026** no PJE-Calc 2.16.0 fora do servidor, com caso
+> fictício e o código do app: (A) planilha com 2 colunas × 22 meses, HE 50% com
+> `por_dia` e HE 100% mês a mês, todas as ocorrências iguais à planilha; (B)
+> jornada + planilha, HE 100% nas Ocorrências, 22 de 22 iguais (alerta esperado:
+> "Quantidade foi alterado após a geração das ocorrências"). A contagem de dias
+> reais do app bateu nos 22 meses com a apuração da jornada equivalente feita
+> pelo próprio PJE-Calc. ⚠️ Ainda sem execução no servidor nem extração real
+> pela IA com o prompt novo. Testes: `tests/test_planilha_cartao.py`.
+
+---
+
 ## Andamento da automação (0–100%) — barra na página e avisos pelo conector (06/12/2026)
 
 > `modules/progresso_automacao.py` deriva o percentual **do registro** da

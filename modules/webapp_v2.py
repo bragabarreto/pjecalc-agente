@@ -578,6 +578,12 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
                         f"{_pd['motivo']}</p>")
                 # #80-DN: cartão de ponto sem apuração → verbas IMPORTADA_DO_CARTAO
                 # (HE, intervalos) liquidam a MENOR nesses meses.
+                _dpl = _esc.get("planilha_cartao_divergente", [])
+                if _dpl:
+                    _eb.append(
+                        "<p><b>Planilha do Cartão de Ponto</b> — o PJC está diferente da prévia: "
+                        + "; ".join(f"{_d['coluna']} {_d['competencia']} (prévia {_d['previa']}, PJC {_d['pjc']})"
+                                    for _d in _dpl[:12]) + ".</p>")
                 for _cz in _esc.get("cartao_meses_zerados", []):
                     _eb.append(
                         f"<p><b>Cartão de Ponto {_cz['cartao']}</b> — meses SEM "

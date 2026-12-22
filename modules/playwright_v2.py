@@ -388,7 +388,8 @@ class PlaywrightAutomatorV2:
         # bot pode setar IMPORTADA_DO_CARTAO + Hs EXT diretamente no
         # formulário Parâmetros, sem precisar "revisitar".
         _run_fase("Fase 4 (Cartão Ponto)", self.fase_cartao_de_ponto,
-                  bool(self.previa.cartao_de_ponto) or bool(getattr(self.previa, "cartoes_de_ponto", None)))
+                  bool(self.previa.cartao_de_ponto) or bool(getattr(self.previa, "cartoes_de_ponto", None))
+                  or bool(self._planilha_do_cartao()))
         # #80-R (MARIA THAYSNARA 0000632-89, 27/06/2026): apuração de cartão
         # pesado (130+ overrides × 61 meses 12x36) executa Drools que leva
         # >60s na VM pequena, segurando o @Synchronized apresentadorVerbaDeCalculo.
@@ -4582,7 +4583,9 @@ class PlaywrightAutomatorV2:
                         const cb = tr ? tr.querySelector('input[type="checkbox"][id$=":ativo"]') : null;
                         if (cb) ativo = cb.checked;
                         const pg = document.getElementById(inp.id.replace(/:valorDevido$/, ':valorPago'));
+                        const qt = document.getElementById(inp.id.replace(/:valorDevido$/, ':termoQuant'));
                         out.push({idx: idx, dataInicial: data, valor: (inp.value || '').trim(), ativo: ativo,
+                                  qtd: qt ? (qt.value || '').trim() : null,
                                   pago: pg ? (pg.value || '').trim() : null});
                     }
                     return out;
@@ -4797,16 +4800,21 @@ class PlaywrightAutomatorV2:
             alvo = {}
             for r, o in pares:
                 dv = getattr(o, "valor_devido", None)
+                qt = None if informada else getattr(o, "quantidade", None)
+                pg = float(getattr(o, "valor_pago", 0) or 0)
                 alvo[r["idx"]] = {
                     "mes": r["mes"], "ativo": r.get("ativo"),
+                    "qtd": float(qt) if qt is not None else None,
                     "devido": float(dv) if dv is not None else None,
-                    "pago": float(getattr(o, "valor_pago", 0) or 0),
+                    # item só de quantidade não decide o pago (que pode vir do
+                    # bloco Valor Pago dos Parâmetros)
+                    "pago": None if qt is not None and not pg else pg,
                 }
             if informada and pares:
                 for r in linhas:
                     if r["idx"] not in alvo and r.get("ativo") is not False:
                         alvo[r["idx"]] = {"mes": r["mes"], "ativo": r.get("ativo"),
-                                          "devido": 0.0, "pago": None}
+                                          "qtd": None, "devido": 0.0, "pago": None}
             return alvo, faltantes
 
         def _diferencas(linhas, alvo):
@@ -4816,11 +4824,11 @@ class PlaywrightAutomatorV2:
                 cur = by.get(idx)
                 if cur is None:
                     difs.append((idx, "linha", None, None)); continue
-                for campo, chave in (("devido", "valor"), ("pago", "pago")):
+                for campo, chave in (("qtd", "qtd"), ("devido", "valor"), ("pago", "pago")):
                     if a[campo] is None:
                         continue
                     tem = self._num_br(cur.get(chave))
-                    if abs((tem or 0.0) - a[campo]) > 0.005 or (tem is None and a[campo] > 0):
+                    if abs((tem or 0.0) - a[campo]) > (0.00006 if campo == "qtd" else 0.005) or (tem is None and a[campo] > 0):
                         difs.append((idx, campo, a[campo], tem))
             return difs
 
@@ -4850,7 +4858,8 @@ class PlaywrightAutomatorV2:
                         nome, alvo[i]["mes"], f"ocorrência inativa — {c} {_fmt_br(q)} não lançado")
                 ok = not faltantes and not inativas
                 self.log(f"    {'✓' if ok else '⚠'} ocorrências de '{nome}' conferidas na grade: "
-                         + "; ".join(f"{a['mes']} devido={'calc.' if a['devido'] is None else _fmt_br(a['devido'])}"
+                         + "; ".join(f"{a['mes']}" + (f" qtd={_fmt_br_prec(a['qtd'], 4)}" if a.get('qtd') is not None else "")
+                                     + f" devido={'calc.' if a['devido'] is None else _fmt_br(a['devido'])}"
                                      f" pago={'—' if a['pago'] is None else _fmt_br(a['pago'])}"
                                      for a in list(alvo.values())[:12]))
                 return ok
@@ -4858,8 +4867,9 @@ class PlaywrightAutomatorV2:
                 f"{alvo[i]['mes']} {c} {_fmt_br(q)}" for i, c, q, _t in difs[:8] if c != "linha")
             if tent == 4:
                 break
-            # escrever: Devido primeiro (o blur re-renderiza a linha), depois Pago
-            for idx, campo, quer, _tem in sorted(difs, key=lambda d: (d[0], d[1])):
+            # escrever: Quantidade, Devido (o blur re-renderiza a linha) e Pago
+            for idx, campo, quer, _tem in sorted(
+                    difs, key=lambda d: (d[0], ("qtd", "devido", "pago", "linha").index(d[1]))):
                 if campo == "linha":
                     continue
                 try:
@@ -4875,14 +4885,15 @@ class PlaywrightAutomatorV2:
                             el.dispatchEvent(new Event('blur', {bubbles: true}));
                             return true;
                         }""",
-                        [idx, "valorDevido" if campo == "devido" else "valorPago", _fmt_br(quer)],
+                        [idx, {"qtd": "termoQuant", "devido": "valorDevido", "pago": "valorPago"}[campo],
+                         _fmt_br_prec(quer, 4) if campo == "qtd" else _fmt_br(quer)],
                     )
                     self._aguardar_ajax(3000)
                     self._page.wait_for_timeout(200)
                 except Exception as _e:
                     self.log(f"      ⚠ {campo}[{alvo[idx]['mes']}]: {str(_e)[:90]}")
             self.log(f"    → '{nome}': {len(difs)} valor(es) escritos na grade (gravação {tent}/3): "
-                     + "; ".join(f"{alvo[i]['mes']} {c}={_fmt_br(q)}" for i, c, q, _t in difs[:12] if c != 'linha'))
+                     + "; ".join(f"{alvo[i]['mes']} {c}={_fmt_br_prec(q, 4)}" for i, c, q, _t in difs[:12] if c != 'linha'))
             try:
                 self._clicar_salvar_flex()
                 if not self._aguardar_operacao_sucesso(timeout_ms=20000, bloqueante=False):
@@ -6712,6 +6723,11 @@ class PlaywrightAutomatorV2:
                 val = tipo_cartao_ponto.value if hasattr(tipo_cartao_ponto, "value") else str(tipo_cartao_ponto)
                 try:
                     sel.select_option(value=val)
+                    # A label escolhida vale para a verificação e para o retry. Sem
+                    # ela o retry reselecionava pela heurística do nome da verba e
+                    # vinculava uma SEGUNDA coluna — o PJE-Calc soma as duas
+                    # (22/12/2026: HE 50% liquidou HE 50 + HE 100).
+                    sel_label = sel.evaluate("s => s.options[s.selectedIndex].text.trim()")
                     self.log(f"    ✓ cartão de ponto (Quantidade) = {val}")
                 except Exception:
                     # #80-EG: a prévia declara a COLUNA pela LABEL (o value do
@@ -6795,7 +6811,7 @@ class PlaywrightAutomatorV2:
             if _tent < 2:
                 self.log(f"    ⟳ coluna ainda não confirmada — re-selecionando + retry")
                 try:
-                    self._selecionar_primeira_opcao_cartao(sel, preferir_label=preferir)
+                    self._selecionar_primeira_opcao_cartao(sel, preferir_label=(sel_label or preferir))
                     self._page.evaluate(
                         """() => { const s=document.querySelector("select[id$=':tipoImportadadoDoCartaoDePontoQuantidade']"); if(s) s.dispatchEvent(new Event('change',{bubbles:true})); }"""
                     )
@@ -12106,6 +12122,9 @@ class PlaywrightAutomatorV2:
         Mapeamento DOM: cartaodeponto/apuracao-cartaodeponto.jsf (v2.15.1).
         """
         # Coleta a lista de cartões a criar (lista preferencial → singular fallback)
+        if self._planilha_do_cartao():
+            self._importar_planilha_do_cartao()
+            return
         cartoes_list = getattr(self.previa, "cartoes_de_ponto", None) or []
         cp_singular = getattr(self.previa, "cartao_de_ponto", None)
         if not cartoes_list and cp_singular:
@@ -12201,6 +12220,102 @@ class PlaywrightAutomatorV2:
                     f"({_p['motivo']}). No PJE-Calc: Cartão de Ponto → Visualizar "
                     f"Cartão → Apurar Cartão de Ponto, depois Regerar Ocorrências das verbas"
                 )
+
+    def _planilha_do_cartao(self):
+        pl = getattr(self.previa, "planilha_cartao_ponto", None)
+        return pl if pl is not None and pl.colunas else None
+
+    def _importar_planilha_do_cartao(self) -> bool:
+        """Cartão de Ponto > Visualizar Cartão > Importar: sobe o CSV das
+        quantidades mensais e CONFERE a tabela de ocorrências, mês a mês. Falha
+        vira pendência — as verbas vinculadas liquidariam com quantidade zero."""
+        from modules.planilha_cartao import comparar, gerar_csv, tabela
+        pl = self._planilha_do_cartao()
+        nomes, linhas = tabela(pl)
+        meses = list(linhas)
+        self.log(f"Fase 5 — Cartão de Ponto: planilha de quantidades — {', '.join(nomes)} "
+                 f"({meses[0]} a {meses[-1]}, {len(meses)} meses)")
+        motivo = "sem tentativa"
+        for tent in range(1, 4):
+            if tent > 1:
+                self.log(f"    → nova tentativa {tent}/3 da importação — Fechar+Reabrir")
+                if not self._fechar_e_reabrir_calculo(contexto="planilha do cartão"):
+                    motivo = "cálculo não reaberto via Recentes"
+                    continue
+            self._aguardar_servidor_ocioso(contexto="pré-importação da planilha do cartão")
+            try:
+                motivo = self._tentar_importar_planilha(gerar_csv(pl))
+                if motivo is None:
+                    difs = comparar(pl, self._ler_tabela_do_cartao())
+                    if not difs:
+                        self.log(f"    ✓ planilha importada e conferida na tabela: {len(meses)} meses × {len(nomes)} coluna(s)")
+                        self.log("Fase 5 concluída")
+                        return True
+                    motivo = "tabela diferente da planilha: " + "; ".join(
+                        f"{d['coluna']} {d['competencia']} previsto {d['previa']} lido {d['pjc']}" for d in difs[:6])
+            except Exception as e:
+                motivo = f"exceção: {type(e).__name__}: {str(e)[:160]}"
+            self.log(f"    ⚠ importação da planilha, tentativa {tent}/3: {motivo}")
+        if not hasattr(self, "_pendencias_cartao"):
+            self._pendencias_cartao = []
+        self._pendencias_cartao.append(
+            {"cartao": "planilha de quantidades", "periodo": f"{meses[0]}→{meses[-1]}", "motivo": motivo})
+        self.log(f"🛑 Fase 5 concluída COM PENDÊNCIA — planilha do cartão de ponto NÃO importada: {motivo}. "
+                 f"As verbas que usam {', '.join(nomes)} ficam sem quantidade")
+        return False
+
+    def _tentar_importar_planilha(self, csv: bytes) -> str | None:
+        motivo = self._abrir_pagina_montar_cartao()
+        if motivo:
+            return motivo
+        if self._pagina_montar_tem_apuracao_anterior():
+            if not self._excluir_apuracao_anterior_cartao():
+                return "ocorrências anteriores do cartão não excluídas — painel Importar oculto"
+            motivo = self._abrir_pagina_montar_cartao()
+            if motivo:
+                return motivo
+        # rich:fileUpload (immediateUpload): o input nativo recebe o arquivo e a
+        # lista passa a "Feito" quando o bean o recebeu.
+        campo = self._page.locator("[id$=':pnlFileUpload'] input[type=file]").first
+        campo.wait_for(state="attached", timeout=15000)
+        campo.set_input_files({"name": "cartao_de_ponto.csv", "mimeType": "text/csv", "buffer": csv})
+        self._page.wait_for_function(
+            """() => /Feito/.test((document.querySelector("[id$=':pnlFileUpload']") || {}).textContent || '')""",
+            timeout=20000,
+        )
+        self._aguardar_ajax(4000)
+        self._page.locator("[id$=':confirmarImportacao']").first.click()
+        try:
+            self._page.wait_for_selector(
+                "table[id$=':tabOcorrencias'], .rich-messages, [id*='painelMensagens'] .erro",
+                state="visible", timeout=30000)
+        except Exception:
+            pass
+        self._aguardar_ajax(8000)
+        if self._pagina_montar_tem_apuracao_anterior():
+            return None
+        msg = self._page.evaluate(
+            """() => ((document.body.innerText || '').match(/Erro\\.[^\\n]*/) || [''])[0]""")
+        return f"PJE-Calc não importou a planilha{': ' + msg if msg else ' (sem mensagem)'}"
+
+    def _ler_tabela_do_cartao(self) -> dict:
+        """`tabOcorrencias` da página Montar → {coluna: {MM/AAAA: quantidade}}."""
+        linhas = self._page.evaluate(
+            """() => {
+                const t = document.querySelector("table[id$=':tabOcorrencias']");
+                return t ? [...t.querySelectorAll('tr')].map(r => [...r.children].map(c => c.textContent.trim())) : [];
+            }""") or []
+        cab = next((l for l in linhas if len(l) > 1 and "ANO" in l[0].upper()), None)
+        if not cab:
+            return {}
+        out = {c: {} for c in cab[1:]}
+        for l in linhas:
+            if len(l) == len(cab) and l[0][:2].isdigit():
+                for c, x in zip(cab[1:], l[1:]):
+                    n = self._num_br(x)
+                    if n is not None:
+                        out[c][l[0]] = n
+        return out
 
     def _processar_um_cartao_de_ponto(self, cp, idx: int = 1, total: int = 1) -> None:
         """Processa UM cartão de ponto — chamado pela fase_cartao_de_ponto em loop.
@@ -17937,7 +18052,9 @@ class PlaywrightAutomatorV2:
             for r, o in _pares:
                 _casadas.add(r["idx"])
                 _pg = float(getattr(o, "valor_pago", 0) or 0)
-                if abs(r["pago"] - _pg) > 0.01:
+                if getattr(o, "quantidade", None) is not None and not _pg:
+                    pass  # item só de quantidade: o pago vem do Valor Pago
+                elif abs(r["pago"] - _pg) > 0.01:
                     _div.append({"verba": v.nome_pjecalc, "competencia": r["mes"], "campo": "pago",
                                  "previa": round(_pg, 2), "pjc": round(r["pago"], 2)})
                 _dv = getattr(o, "valor_devido", None)
@@ -17996,6 +18113,16 @@ class PlaywrightAutomatorV2:
         if _cz:
             res["ok"] = False
             res["cartao_meses_zerados"] = _cz
+        # ── Planilha do cartão: colunas do PJC × prévia, e uma coluna por verba ──
+        if self._planilha_do_cartao():
+            try:
+                from modules.planilha_cartao import conferir_pjc
+                _dp = conferir_pjc(self._planilha_do_cartao(), self.previa.verbas_principais, root)
+            except Exception as _e:
+                _dp = [{"coluna": "—", "competencia": "—", "previa": "conferência", "pjc": f"falhou: {str(_e)[:100]}"}]
+            if _dp:
+                res["ok"] = False
+                res["planilha_cartao_divergente"] = _dp
         _pc = list(getattr(self, "_pendencias_cartao", []) or [])
         if _pc:
             res["ok"] = False
@@ -18107,6 +18234,9 @@ class PlaywrightAutomatorV2:
             for _on in res.get("ocorrencias_nao_aplicadas", []):
                 self.log(f"      • {_on['verba']} — ocorrência {_on['competencia']} NÃO lançada "
                          f"pela automação: {_on['motivo']}")
+            for _dp in res.get("planilha_cartao_divergente", [])[:12]:
+                self.log(f"     • planilha do cartão, {_dp['coluna']} {_dp['competencia']}: "
+                         f"prévia {_dp['previa']} × PJC {_dp['pjc']}")
             for _cz in res.get("cartao_meses_zerados", []):
                 self.log(f"      • #80-DN cartão de ponto {_cz['cartao']}: {len(_cz['meses'])} mês(es) "
                          f"SEM apuração no PJC ({', '.join(_cz['meses'])}) — verbas "
