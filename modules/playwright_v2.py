@@ -15798,7 +15798,7 @@ class PlaywrightAutomatorV2:
                         let n = 0;
                         for (const tr of [...cont.querySelectorAll('tr')]) {
                             const txt = (tr.textContent||'');
-                            const errada = txt.includes('Sem Juros')
+                            const errada = (label !== 'Sem Juros' && txt.includes('Sem Juros'))
                                 || (dataStr && txt.includes(dataStr) && !txt.includes(label));
                             if (!errada) continue;
                             const rm = tr.querySelector(
@@ -15883,29 +15883,13 @@ class PlaywrightAutomatorV2:
             "TUACDT": "TUACDT",
             "SEM_CORRECAO": "SEM_CORRECAO",
         }
-        # Juros: enum real do servidor (parametros-atualizacao.xhtml usa jurosEnum
-        # do enumItems). Valores comuns: PADRAO, CADERNETA_POUPANCA, SIMPLES_0_5_MES,
-        # SIMPLES_1_MES, SIMPLES_0_0333333_DIA, SELIC, SELIC_FAZENDA, SELIC_BACEN,
-        # FAZENDA_PUBLICA, TAXA_LEGAL.
+        # Juros: o value da opção é o NOME da constante de JurosEnum (= schema v2,
+        # identidade). O map antigo trocava JUROS_PADRAO/JUROS_POUPANCA/... por
+        # values que não existem na tela (22/12/2026).
         _JUROS_MAP = {
-            "JUROS_PADRAO": "PADRAO",
-            "JUROS_POUPANCA": "CADERNETA_POUPANCA",
-            "JUROS_MEIO_PORCENTO": "SIMPLES_0_5_MES",
-            "JUROS_UM_PORCENTO": "SIMPLES_1_MES",
-            "JUROS_ZERO_TRINTA_TRES": "SIMPLES_0_0333333_DIA",
-            "SELIC_SIMPLES": "SELIC",
-            "SELIC_RECEITA": "SELIC_FAZENDA",
-            "SELIC_COMPOSTA": "SELIC_BACEN",
-            # Pass-through
-            "PADRAO": "PADRAO",
-            "CADERNETA_POUPANCA": "CADERNETA_POUPANCA",
-            "SELIC": "SELIC", "SELIC_FAZENDA": "SELIC_FAZENDA",
-            "SELIC_BACEN": "SELIC_BACEN",
-            "FAZENDA_PUBLICA": "FAZENDA_PUBLICA",
-            "TAXA_LEGAL": "TAXA_LEGAL",
-            # TRD (art. 39 caput Lei 8.177/91 — juros da fase pré-judicial,
-            # modelo ADC 58 / TST E-ED-RR-20407). Enum DOM confirmado via PJC
-            # THAÍS 10/06/2026: <juros>TRD_SIMPLES</juros>.
+            "PADRAO": "JUROS_PADRAO",
+            "CADERNETA_POUPANCA": "JUROS_POUPANCA",
+            # Fase pré-judicial do regime geral (inv20, THAÍS 10/06/2026)
             "TRD_SIMPLES": "TRD_SIMPLES",
             "TRD_COMPOSTOS": "TRD_COMPOSTOS",
             "SEM_JUROS": "SEM_JUROS",
@@ -15963,12 +15947,15 @@ class PlaywrightAutomatorV2:
         _LABEL_INDICE = {
             "IPCA": "IPCA", "IPCAE": "IPCA-E", "IPCAETR": "IPCA-E/TR",
             "TR": "TR", "IGPM": "IGP-M", "INPC": "INPC", "IPC": "IPC",
-            "SELIC": "SELIC (Receita Federal)", "SELIC_FAZENDA": "SELIC",
-            "SELIC_BACEN": "SELIC Composta",
+            "SELIC": "SELIC (Receita Federal)", "SELIC_FAZENDA": "SELIC Simples",
+            "SELIC_BACEN": "SELIC Composta", "SEM_CORRECAO": "Sem Correção",
         }
-        if combinar_indice and segundo:
+        _fases_indice = [(segundo, data_inicio_2)] if (combinar_indice and segundo) else []
+        if _fases_indice:
+            _fases_indice += [(f.indice, f.data_inicio) for f in (getattr(c, "indices_adicionais", None) or [])]
             self._marcar_checkbox("combinarOutroIndice", True)
             self._aguardar_ajax(2000)
+        for segundo, data_inicio_2 in _fases_indice:
             _seg_dom = _INDICE_MAP.get(segundo, segundo)
             ok_idx = self._add_combinacao_verificada(
                 select_id="outroIndiceTrabalhista",
@@ -16098,11 +16085,14 @@ class PlaywrightAutomatorV2:
             _LABEL_JUROS = {
                 "TAXA_LEGAL": "Taxa Legal",
                 "SELIC": "SELIC (Receita Federal)",
-                "SELIC_FAZENDA": "SELIC",
+                "SELIC_FAZENDA": "SELIC Simples",
                 "SELIC_BACEN": "SELIC Composta",
-                "PADRAO": "Juros Padrão",
-                "CADERNETA_POUPANCA": "Juros Caderneta de Poupança",
+                "JUROS_PADRAO": "Juros Padrão",
+                "JUROS_POUPANCA": "Juros Caderneta de Poupança",
                 "FAZENDA_PUBLICA": "Juros Fazenda Pública",
+                "SEM_JUROS": "Sem Juros",
+                "JUROS_DOIS_AA": "2,0% a.a.",
+                "JUROS_PRECATORIO_EC_136_2025": "EC 136/2025",
                 "TRD_SIMPLES": "TRD",
                 "TRD_COMPOSTOS": "TRD",
             }

@@ -1616,10 +1616,17 @@ class FaseJuros(BaseModel):
         "TAXA_LEGAL", "JUROS_PADRAO", "JUROS_POUPANCA", "JUROS_MEIO_PORCENTO",
         "JUROS_UM_PORCENTO", "JUROS_ZERO_TRINTA_TRES", "SELIC", "SELIC_FAZENDA",
         "SELIC_BACEN", "FAZENDA_PUBLICA", "SEM_JUROS", "TRD_SIMPLES", "TRD_COMPOSTOS",
+        "JUROS_DOIS_AA", "JUROS_PRECATORIO_EC_136_2025",
     ]
     """Enum do PJE-Calc para a tabela de juros desta fase."""
     descricao: Optional[str] = None
     """Anotação livre (ex.: 'Fase pré-judicial — art. 39 Lei 8.177'). Não vai ao DOM."""
+
+
+class FaseIndice(BaseModel):
+    """Uma linha a mais de "Combinar com Outro Índice" (a partir da 2ª)."""
+    data_inicio: str
+    indice: str
 
 
 class CorrecaoJurosMulta(BaseModel):
@@ -1636,17 +1643,24 @@ class CorrecaoJurosMulta(BaseModel):
     combinar_outro_indice: bool = False
     indice_combinado: Optional[str] = None
     data_inicio_combinacao: Optional[str] = None
+    indices_adicionais: list[FaseIndice] = Field(default_factory=list)
+    """Combinações de índice depois da 1ª (`indice_combinado`): a tela aceita várias."""
+    regime_fazenda_publica: Optional[Literal["EC_113", "SENTENCA", "EC_113_APLICADO"]] = None
+    """Não é campo do PJE-Calc. Devedor principal é a Fazenda Pública (ou a sentença
+    manda aplicar o regime dela). EC_113: o normalizer monta as fases; SENTENCA: a
+    decisão fixou outras fases, já escritas aqui; EC_113_APLICADO: fases montadas —
+    daí em diante vale o que o revisor deixar na prévia."""
     ignorar_taxa_negativa: bool = False
 
     juros: Literal[
         "TAXA_LEGAL", "JUROS_PADRAO", "JUROS_POUPANCA", "JUROS_MEIO_PORCENTO",
         "JUROS_UM_PORCENTO", "JUROS_ZERO_TRINTA_TRES", "SELIC", "SELIC_FAZENDA",
         "SELIC_BACEN", "FAZENDA_PUBLICA", "SEM_JUROS", "TRD_SIMPLES", "TRD_COMPOSTOS",
+        "JUROS_DOIS_AA", "JUROS_PRECATORIO_EC_136_2025",
     ] = "TAXA_LEGAL"
     """Tabela de juros da FASE 1 (pré-judicial, ou única se juros_combinacoes
     estiver vazio). Quando há mais de uma fase, preencher juros_combinacoes
     com as FASES 2+ (cada uma com sua data_inicio)."""
-    fazenda_publica_data_inicial: Optional[str] = None
     nao_aplicar_juros: bool = False
     aplicar_juros_fase_pre_judicial: bool = True
     """Se True, juros aplicam DESDE o vencimento da verba (modelo CLT).

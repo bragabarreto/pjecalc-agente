@@ -2300,7 +2300,8 @@ A IA deve LER a seção da sentença sobre Correção/Juros e detectar:
 |---|---|
 | "ADC 58", "decisão vinculante STF", "IPCA-E pré-judicial e SELIC ajuizamento" | **Modelo TST** (3 fases conforme datas — ver tabela abaixo) |
 | Sentença explícita E-ED-RR-20407 ou Lei 14.905/2024 | **Modelo TST** |
-| Silente ou genérica ("correção monetária e juros legais") | **Modelo TST** (default jurisprudencial vigente) |
+| Silente ou genérica, devedor principal PRIVADO | **Modelo TST** (default jurisprudencial vigente) |
+| "Condenação imposta à Fazenda Pública", Tema 810, art. 1º-F da Lei 9.494/97, EC 113/2021 — ou sentença silente com ente público como devedor PRINCIPAL | **Modelo FAZENDA PÚBLICA** (seção própria abaixo) |
 | TR / Súmula 200/TST / juros 1% até 2017 | Modelo antigo (só usar se sentença for explícita; raro) |
 
 ### Modelo TST — mapeamento para `correcao_juros_multa`
@@ -2377,6 +2378,39 @@ Lei 14.905 — ex.: THAÍS, contrato desde 22/05/2023, ajuizamento 11/02/2025):
   `[{"data_inicio": "<data_ajuizamento>", "tabela": "SELIC"},
     {"data_inicio": "30/08/2024", "tabela": "TAXA_LEGAL"}]`.
 
+### Modelo FAZENDA PÚBLICA (INVARIANTE PERMANENTE — NÃO REVERTER)
+
+As dívidas da Fazenda Pública têm regime próprio (ressalva do Tema 1191 do STF): Tema 810 até
+08/12/2021 e art. 3º da EC 113/2021 dali em diante.
+
+**Quando usar** — a ordem expressa da sentença prevalece sempre. Sentença silente: quando o
+devedor PRINCIPAL é União, Estado, DF, Município, autarquia ou fundação pública, ou estatal a que a
+decisão reconhece as prerrogativas da Fazenda Pública (Correios, EBSERH...). Estatal sem esse
+reconhecimento (SERPRO, DATAPREV, bancos públicos) segue o Modelo TST.
+- Ente público só SUBSIDIÁRIO: vale o regime do devedor principal (OJ 382 da SDI-1) → Modelo TST,
+  salvo se a sentença mandar aplicar o da Fazenda. Sentença com os DOIS blocos (um para a empresa,
+  outro para o ente público): use o do devedor principal e avise no resumo.
+- Dúvida sobre a natureza do devedor: pergunte no resumo de validação (Etapa 1).
+
+**Como emitir** — só isto; o aplicativo monta as fases pelas datas do cálculo:
+```json
+"correcao_juros_multa": {"regime_fazenda_publica": "EC_113", "base_juros_verbas": "VERBAS",
+                         "fgts": {"indice_correcao": "UTILIZAR_INDICE_TRABALHISTA"}}
+```
+Resultado: IPCA-E + juros da poupança (do ajuizamento) até 08/12/2021; só SELIC de 09/12/2021 até a
+expedição do requisitório. O IPCA + 2% a.a. da EC 136/2025 começa na EXPEDIÇÃO do precatório/RPV:
+não entra no cálculo da sentença.
+
+**Sentença que fixa outras fases** (ex.: IPCA + 2% a.a. antes do requisitório, ou IPCA-E + poupança
+depois da EC 136): `"regime_fazenda_publica": "SENTENCA"` e TODAS as fases escritas — 1º índice em
+`indice_trabalhista`, 2º em `indice_combinado` + `data_inicio_combinacao`, demais em
+`indices_adicionais: [{"data_inicio": "DD/MM/AAAA", "indice": "IPCA"}]`; juros em `juros` +
+`juros_combinacoes`. No período da SELIC, o índice é `SEM_CORRECAO` (a SELIC já corrige).
+
+No resumo da Etapa 1, diga qual regime foi aplicado e por quê. Se a sentença for silente e o cálculo
+passar de 09/2025, avise que o critério entre a EC 136/2025 e o requisitório está no Tema 1484 do
+STF, sem tese.
+
 ### IMPORTANTE — Dano Moral
 Quando a sentença menciona explicitamente que o modelo "aplica-se inclusive à
 indenização por danos morais" (jurisprudência TST recente), nada muda no
@@ -2393,7 +2427,8 @@ e ter `juros_aplicar_sumula_439=false` (já é o padrão).
 `juros` (fase 1) e `juros_combinacoes[].tabela`: `TAXA_LEGAL` | `SELIC` |
 `SELIC_FAZENDA` | `SELIC_BACEN` | `JUROS_PADRAO` | `JUROS_POUPANCA` |
 `JUROS_MEIO_PORCENTO` | `JUROS_UM_PORCENTO` | `JUROS_ZERO_TRINTA_TRES` |
-`FAZENDA_PUBLICA` | `SEM_JUROS`
+`FAZENDA_PUBLICA` | `SEM_JUROS` | `TRD_SIMPLES` | `TRD_COMPOSTOS` |
+`JUROS_DOIS_AA` (2% a.a.) | `JUROS_PRECATORIO_EC_136_2025`
 
 ### Bug histórico (Scarlette 25/05/2026 — NÃO REPETIR)
 
@@ -2647,7 +2682,7 @@ Expandido para espelhar o XHTML inteiro. Defaults pós-ADC 58:
   "data_inicio_combinacao": null,
   "ignorar_taxa_negativa": false,
   "juros": "TRD_SIMPLES",
-  "fazenda_publica_data_inicial": null,
+  "regime_fazenda_publica": null,
   "nao_aplicar_juros": false,
   "base_juros_verbas": "VERBAS",
   "fgts": {"indice_correcao": "UTILIZAR_INDICE_TRABALHISTA"},

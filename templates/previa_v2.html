@@ -1202,6 +1202,7 @@ details.fieldgroup[open] { border-color: #adb5bd; }
               <label>Combinar a partir de</label>
               <input type="text" data-campo="correcao_juros_multa.data_inicio_combinacao" placeholder="DD/MM/YYYY">
             </div>
+            <div id="fases-indice" style="grid-column:1/-1;"></div>
           </div>
           <div class="checkbox-row" style="margin-top:8px;">
             <input type="checkbox" data-campo="correcao_juros_multa.ignorar_taxa_negativa">
@@ -1223,6 +1224,8 @@ details.fieldgroup[open] { border-color: #adb5bd; }
               <option value="JUROS_MEIO_PORCENTO">Juros Simples 0,5% a.m.</option>
               <option value="JUROS_UM_PORCENTO">Juros Simples 1,0% a.m.</option>
               <option value="JUROS_ZERO_TRINTA_TRES">Juros Simples 0,0333333% a.d.</option>
+              <option value="JUROS_DOIS_AA">Juros Simples 2,0% a.a. (0,1666666% a.m.)</option>
+              <option value="JUROS_PRECATORIO_EC_136_2025">Juros Precatório EC 136/2025</option>
               <option value="SELIC">SELIC (Receita Federal)</option>
               <option value="SELIC_FAZENDA">SELIC Simples</option>
               <option value="SELIC_BACEN">SELIC Composta</option>
@@ -1247,6 +1250,8 @@ details.fieldgroup[open] { border-color: #adb5bd; }
                 <option value="JUROS_MEIO_PORCENTO">Juros Simples 0,5% a.m.</option>
                 <option value="JUROS_UM_PORCENTO">Juros Simples 1,0% a.m.</option>
                 <option value="JUROS_ZERO_TRINTA_TRES">Juros Simples 0,0333333% a.d.</option>
+                <option value="JUROS_DOIS_AA">Juros Simples 2,0% a.a. (0,1666666% a.m.)</option>
+                <option value="JUROS_PRECATORIO_EC_136_2025">Juros Precatório EC 136/2025</option>
                 <option value="SELIC">SELIC (Receita Federal)</option>
                 <option value="SELIC_FAZENDA">SELIC Simples</option>
                 <option value="SELIC_BACEN">SELIC Composta</option>
@@ -1260,6 +1265,7 @@ details.fieldgroup[open] { border-color: #adb5bd; }
               <label>A partir de (DD/MM/YYYY)</label>
               <input type="text" data-campo="correcao_juros_multa.outro_juros_a_partir_de" placeholder="DD/MM/YYYY">
             </div>
+            <div id="fases-juros" style="grid-column:1/-1;"></div>
           </div>
         </div>
         <div class="fieldgroup" style="margin-top:10px;">
@@ -1549,12 +1555,61 @@ function sincronizarJurosCombinacoes(hidratar) {
       ? [{ tabela: selOutro.value, data_inicio: inpData.value || '' }].concat(resto)
       : [];
   }
+  renderFasesAdicionais();
   // Exibir grupos condicionais conforme estado dos checkboxes
   const grpJuros = document.getElementById('combinar-juros-fields');
   if (grpJuros) grpJuros.style.display = cb.checked ? 'grid' : 'none';
   const cbIdx = document.getElementById('cb-combinar-indice');
   const grpIdx = document.getElementById('combinar-indice-fields');
   if (cbIdx && grpIdx) grpIdx.style.display = cbIdx.checked ? 'grid' : 'none';
+}
+
+// Combinações a partir da 2ª (a tela do PJE-Calc aceita várias, em lista).
+// Índice: `indices_adicionais` inteiro; juros: `juros_combinacoes` da posição 1 em diante.
+const FASES_ADICIONAIS = {
+  'fases-indice': { chave: 'indices_adicionais', de: 0, tipo: 'indice', opcoes: 'correcao_juros_multa.indice_combinado' },
+  'fases-juros': { chave: 'juros_combinacoes', de: 1, tipo: 'tabela', opcoes: 'correcao_juros_multa.outro_juros' },
+};
+function renderFasesAdicionais() {
+  const cjm = previaData.correcao_juros_multa || {};
+  for (const [id, f] of Object.entries(FASES_ADICIONAIS)) {
+    const cont = document.getElementById(id);
+    const modelo = document.querySelector(`select[data-campo="${f.opcoes}"]`);
+    if (!cont || !modelo) continue;
+    cont.innerHTML = '';
+    (cjm[f.chave] || []).forEach((fase, i) => {
+      if (i < f.de) return;
+      const linha = document.createElement('div');
+      linha.style.cssText = 'display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:10px; align-items:center; margin-top:6px;';
+      const caixa = el => { const d = document.createElement('div'); d.className = 'campo'; d.append(el); return d; };
+      const sel = document.createElement('select');
+      sel.innerHTML = modelo.innerHTML;
+      sel.value = fase[f.tipo] || '';
+      sel.addEventListener('change', () => { fase[f.tipo] = sel.value; delete fase.descricao; });
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.placeholder = 'DD/MM/YYYY';
+      inp.value = fase.data_inicio || '';
+      inp.addEventListener('change', () => { fase.data_inicio = inp.value; });
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.textContent = 'Remover';
+      rm.addEventListener('click', () => { cjm[f.chave].splice(i, 1); renderFasesAdicionais(); });
+      linha.append(caixa(sel), caixa(inp), rm);
+      cont.append(linha);
+    });
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.textContent = '+ Adicionar';
+    add.style.marginTop = '6px';
+    add.addEventListener('click', () => {
+      cjm[f.chave] = cjm[f.chave] || [];
+      if (cjm[f.chave].length < f.de) return;  // 1ª combinação ainda não preenchida
+      cjm[f.chave].push({ [f.tipo]: modelo.options[0].value, data_inicio: '' });
+      renderFasesAdicionais();
+    });
+    cont.append(add);
+  }
 }
 
 function setValueByPath(obj, path, value) {

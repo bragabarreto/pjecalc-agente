@@ -439,6 +439,77 @@ def _norm_correcao_caso_a_vs_b(data: dict[str, Any]) -> None:
             ]
 
 
+_CORTE_EC_113 = "09/12/2021"
+_RE_CONDENACAO_FAZENDA = re.compile(r"condena[çc][ãa]o\s+impost[ao]\s+[àa]\s+fazenda\s+p[úu]blica", re.I)
+_RE_REGIME_GERAL = re.compile(r"14\.905|20407|ADCs?'?s?\s*(?:n[ºo°.s]*\s*)*58", re.I)
+
+
+def _sentenca_manda_regime_da_fazenda(texto: str) -> bool:
+    """Bloco de juros da Fazenda Pública na sentença, sem o bloco do regime geral.
+
+    Com os dois blocos (devedor principal privado e ente público subsidiário) a
+    leitura é da extração: vale o regime do devedor principal (OJ 382 SDI-1).
+    """
+    for m in _RE_CONDENACAO_FAZENDA.finditer(texto):
+        if re.search(r"\bn[ãa]o\b[^.;]{0,40}$", texto[max(0, m.start() - 60):m.start()], re.I):
+            continue
+        if re.search(r"113/2021", texto[m.end():m.end() + 1500]):
+            return not _RE_REGIME_GERAL.search(texto)
+    return False
+
+
+def _norm_correcao_fazenda_publica(data: dict[str, Any], sentenca_texto: str | None = None) -> bool:
+    """Condenação da Fazenda Pública: monta as fases da EC 113/2021 (22/12/2026).
+
+    Devolve True quando o regime é o da Fazenda (o Caso A/B, que é do regime
+    geral — Tema 1191 ressalva "as dívidas da Fazenda Pública" —, não se aplica).
+
+      até 08/12/2021: IPCA-E + juros da poupança desde o ajuizamento (Tema 810);
+      de 09/12/2021 em diante: só a SELIC, desde o vencimento da parcela.
+
+    A SELIC entra como tabela de JUROS, com "Sem Correção" no índice, para não
+    somar as duas (Tema 1191, parte final do item I) e não entrar na base do IR.
+    Roda uma vez: depois vale o que o revisor deixar na prévia.
+    """
+    from datetime import datetime as _dt
+    cjm = data.get("correcao_juros_multa")
+    regime = cjm.get("regime_fazenda_publica") if isinstance(cjm, dict) else None
+    if not regime and sentenca_texto and _sentenca_manda_regime_da_fazenda(sentenca_texto):
+        cjm = data["correcao_juros_multa"] = cjm if isinstance(cjm, dict) else {}
+        regime = "EC_113"
+    if regime != "EC_113":
+        return bool(regime)
+
+    pc = data.get("parametros_calculo") or {}
+
+    def _data(chave: str):
+        try:
+            return _dt.strptime(str(pc.get(chave) or ""), "%d/%m/%Y")
+        except ValueError:
+            return None
+
+    corte = _dt.strptime(_CORTE_EC_113, "%d/%m/%Y")
+    ini, aju = _data("data_inicio_calculo") or _data("data_admissao"), _data("data_ajuizamento")
+    cjm["indices_adicionais"] = []
+    cjm["aplicar_juros_fase_pre_judicial"] = True
+    cjm["base_juros_verbas"] = cjm.get("base_juros_verbas") or "VERBAS"
+    if ini is not None and ini >= corte:
+        cjm.update(indice_trabalhista="SEM_CORRECAO", combinar_outro_indice=False,
+                   indice_combinado=None, data_inicio_combinacao=None,
+                   juros="SELIC", juros_combinacoes=[])
+    else:
+        fases = [{"data_inicio": _CORTE_EC_113, "tabela": "SELIC",
+                  "descricao": "EC 113/2021, art. 3º — SELIC, uma única vez"}]
+        if aju is not None and aju < corte:
+            fases.insert(0, {"data_inicio": pc["data_ajuizamento"], "tabela": "FAZENDA_PUBLICA",
+                             "descricao": "Do ajuizamento a 08/12/2021 — juros da poupança (Tema 810)"})
+        cjm.update(indice_trabalhista="IPCAE", combinar_outro_indice=True,
+                   indice_combinado="SEM_CORRECAO", data_inicio_combinacao=_CORTE_EC_113,
+                   juros="SEM_JUROS", juros_combinacoes=fases)
+    cjm["regime_fazenda_publica"] = "EC_113_APLICADO"
+    return True
+
+
 def _norm_multa_467_como_reflexo(data: dict[str, Any]) -> None:
     """Salvaguarda: MULTA DO ART. 467 emitida como VERBA PRINCIPAL autônoma.
 
@@ -4438,7 +4509,9 @@ def normalize_v2_json(
 
     # Salvaguarda: detectar cálculo que CRUZA 30/08/2024 (Lei 14.905) e
     # corrigir config se IA emitiu Caso A indevidamente (deveria ser Caso B).
-    _norm_correcao_caso_a_vs_b(data)
+    # Fazenda Pública tem regime próprio: não passa pela regra geral.
+    if not _norm_correcao_fazenda_publica(data, sentenca_texto):
+        _norm_correcao_caso_a_vs_b(data)
 
     # Salvaguarda #80-BD: nomes de verbas/reflexos/históricos sem caracteres
     # fora do ISO-8859-1 (travessão '—' vira '¿' no PJE-Calc). ANTES do #80-AZ

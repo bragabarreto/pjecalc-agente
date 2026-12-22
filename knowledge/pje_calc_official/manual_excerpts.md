@@ -70,10 +70,10 @@ Para empregadores privados:
 Para União, Estados, Municípios, autarquias, fundações públicas:
 - Correção: Manual de Cálculos da Justiça Federal
 - Precatórios: art. 100 CF + EC 113/2021
-- Não se aplica SELIC para entidade pública
+- SELIC (engloba correção e juros) de 09/12/2021 até a expedição do requisitório; antes, IPCA-E + juros da poupança (Tema 810)
 
 ### Configuração no PJE-Calc
-- Campo "Índice de Correção": selecionar "IPCA-E" (privado) ou "Manual de Cálculos da JF" (público)
+- Fazenda Pública: IPCA-E combinado com "Sem Correção" desde 09/12/2021; ver CLAUDE.md, seção Fazenda Pública
 - Campo "Taxa de Juros": "SELIC" (após EC 113/2021 para todos) ou "Juros Padrão" (1% a.m.)
 
 ---
