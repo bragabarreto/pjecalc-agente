@@ -302,6 +302,9 @@ estabelecido na página parâmetro da verba."*
 ⚠️ **`apuracao_aviso_previo`**:
 - Aviso INDENIZADO + dispensa SJC → "APURACAO_CALCULADA" (Lei 12.506/2011, projeta 30+3/ano)
 - Aviso TRABALHADO → "APURACAO_INFORMADA"
+- Sentença (ou acordo) que FIXA o número de dias do aviso ("33 dias de aviso prévio")
+  → "APURACAO_INFORMADA" + `"prazo_aviso_previo_dias": 33`. Sem número expresso,
+  NÃO preencha `prazo_aviso_previo_dias` com conta sua: o sistema aplica a Lei 12.506.
 - Pedido de demissão / justa causa → "NAO_APURAR"
 
 # 3. HISTORICO_SALARIAL (lista — mínimo 1 entrada)

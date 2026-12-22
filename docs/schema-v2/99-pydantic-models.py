@@ -245,7 +245,7 @@ class ParametrosCalculo(BaseModel):
     apuracao_aviso_previo: ApuracaoAvisoPrevio
     # Dias do aviso prévio (obrigatório quando apuracao_aviso_previo=APURACAO_INFORMADA).
     # Lei 12.506/2011: 30 dias base + 3 dias por ano trabalhado, limite 90 dias.
-    prazo_aviso_previo_dias: Optional[int] = None
+    prazo_aviso_previo_dias: Optional[int] = Field(default=None, ge=1, le=999)
     projeta_aviso_indenizado: bool = True
     limitar_avos: bool = False
     zerar_valor_negativo: bool = True
@@ -2018,6 +2018,32 @@ class PreviaCalculoV2(BaseModel):
                 )
 
         if self.meta.validacao.campos_faltantes:
+            self.meta.validacao.completude = "INCOMPLETO"
+        return self
+
+    @model_validator(mode="after")
+    def _verifica_prazo_aviso_informado(self) -> "PreviaCalculoV2":
+        """Aviso "Informado" exige a quantidade de dias (campo obrigatório do PJE-Calc)."""
+        pc = self.parametros_calculo
+        if pc.apuracao_aviso_previo == ApuracaoAvisoPrevio.APURACAO_INFORMADA and not pc.prazo_aviso_previo_dias:
+            self.meta.validacao.campos_faltantes.append(
+                "Aviso prévio com prazo Informado: falta a quantidade de dias.")
+            self.meta.validacao.completude = "INCOMPLETO"
+        return self
+
+    @model_validator(mode="after")
+    def _verifica_recolhimentos_fgts(self) -> "PreviaCalculoV2":
+        """Recolhimento com valor que sobrou ao lado de um saldo diferente: a
+        automação só lança "Saldo e/ou Saque" — o revisor decide, nada se perde
+        em silêncio."""
+        total = sum(r.valor_total_depositado_brl or 0 for r in self.fgts.recolhimentos_existentes)
+        if total > 0:
+            valor = f"{total:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+            self.meta.validacao.campos_faltantes.append(
+                f"FGTS: há recolhimentos (R$ {valor}) além do Saldo e/ou Saque, e só este é "
+                f"lançado no PJE-Calc. Se são os mesmos depósitos, remova os recolhimentos; se "
+                f"são outros, acrescente-os em Saldo e/ou Saque e remova-os da lista."
+            )
             self.meta.validacao.completude = "INCOMPLETO"
         return self
 

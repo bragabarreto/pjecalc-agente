@@ -138,6 +138,10 @@ _recuperar_sessoes_orfas()
 _MAX_FILE_BYTES = 15 * 1024 * 1024
 _IMG_MAX_PX = 1536
 _MAX_EXTRAS = 10
+# Teto de texto por documento (~100 mil tokens). Acima dele o corte é DITO à IA
+# (`_limitar_texto`) — antes, 50 mil caracteres eram cortados em silêncio e uma
+# sentença longa em DOCX chegava sem o dispositivo.
+_MAX_CHARS_DOC = 300_000
 _MAX_TOKENS_ETAPA1 = 16000
 _MAX_TOKENS_ETAPA2 = 32000
 
@@ -163,7 +167,16 @@ def _save_estado(sessao_id: str, estado: dict) -> None:
 # ─── Conversão de arquivos para blocos de conteúdo da API ─────────────────
 
 
-def _xlsx_para_markdown(path: Path, max_linhas: int = 200) -> str:
+def _limitar_texto(texto: str) -> str:
+    """Texto do documento, cortado só acima de `_MAX_CHARS_DOC` e com aviso."""
+    if len(texto) <= _MAX_CHARS_DOC:
+        return texto
+    return (texto[:_MAX_CHARS_DOC]
+            + f"\n\n[... DOCUMENTO CORTADO: faltam {len(texto) - _MAX_CHARS_DOC} caracteres do final. "
+              "Informe isso ao usuário nos BLOQUEANTES do resumo e peça a parte que falta. ...]")
+
+
+def _xlsx_para_markdown(path: Path, max_linhas: int = 3000) -> str:
     """Converte planilha em tabelas markdown (uma por aba)."""
     from openpyxl import load_workbook
 
@@ -173,7 +186,8 @@ def _xlsx_para_markdown(path: Path, max_linhas: int = 200) -> str:
         linhas = []
         for i, row in enumerate(ws.iter_rows(values_only=True)):
             if i >= max_linhas:
-                linhas.append(f"... ({ws.max_row - max_linhas} linhas omitidas)")
+                linhas.append(f"[... PLANILHA CORTADA: só as primeiras {max_linhas} linhas desta aba "
+                              "foram lidas. Informe isso ao usuário nos BLOQUEANTES do resumo. ...]")
                 break
             cels = ["" if c is None else str(c) for c in row]
             linhas.append("| " + " | ".join(cels) + " |")
@@ -230,21 +244,21 @@ def _arquivo_para_bloco(meta: dict) -> list[dict]:
         from modules.ingestion import _ler_docx
 
         res = _ler_docx(path, [])
-        return [{"type": "text", "text": f"{prefixo}\n{res.get('texto', '')[:50000]}"}]
+        return [{"type": "text", "text": f"{prefixo}\n{_limitar_texto(res.get('texto', ''))}"}]
 
     if suf in (".xlsx", ".xlsm"):
         try:
             md = _xlsx_para_markdown(path)
         except Exception as e:
             md = f"(falha ao ler planilha: {e})"
-        return [{"type": "text", "text": f"{prefixo}\n{md[:50000]}"}]
+        return [{"type": "text", "text": f"{prefixo}\n{_limitar_texto(md)}"}]
 
     # txt / md / csv / fallback texto
     try:
         txt = path.read_text(encoding="utf-8", errors="replace")
     except Exception as e:
         txt = f"(falha ao ler arquivo: {e})"
-    return [{"type": "text", "text": f"{prefixo}\n{txt[:50000]}"}]
+    return [{"type": "text", "text": f"{prefixo}\n{_limitar_texto(txt)}"}]
 
 
 def _texto_sentenca_para_normalizer(estado: dict) -> str | None:
@@ -897,11 +911,21 @@ async def _salvar_upload(up, sdir: Path, idx: int, contexto: str, eh_imagem: boo
     return meta
 
 
-async def _coletar_extras(form, sdir: Path, idx_base: int) -> tuple[list[dict], str]:
+def _resposta_recusados(recusados: list[str]) -> JSONResponse:
+    """Anexo que não pôde ser recebido INTERROMPE o envio, dizendo qual foi."""
+    return JSONResponse(status_code=400, content={"erro": (
+        "Não foi possível receber: " + ", ".join(recusados)
+        + f" (arquivo vazio ou acima de {_MAX_FILE_BYTES // (1024 * 1024)} MB). "
+          "Nada foi enviado: divida ou reduza o arquivo e envie de novo.")})
+
+
+async def _coletar_extras(form, sdir: Path, idx_base: int) -> tuple[list[dict], str, list[str]]:
     """Documentos extras do form (padrão doc_arquivo_N / doc_imagem_N /
     doc_texto_N / doc_contexto_N — o mesmo do envio inicial e da correção).
-    Devolve (metas dos arquivos salvos, texto dos documentos colados)."""
+    Devolve (metas dos arquivos salvos, texto dos documentos colados, nomes dos
+    arquivos recusados)."""
     arquivos: list[dict] = []
+    recusados: list[str] = []
     texto_extra = ""
     for i in range(_MAX_EXTRAS):
         ctx = str(form.get(f"doc_contexto_{i}", "")).strip()
@@ -911,16 +935,20 @@ async def _coletar_extras(form, sdir: Path, idx_base: int) -> tuple[list[dict], 
         meta = None
         if arq is not None and hasattr(arq, "filename") and arq.filename:
             meta = await _salvar_upload(arq, sdir, idx_base + i, ctx, eh_imagem=False)
+            if not meta:
+                recusados.append(arq.filename)
         elif img is not None and hasattr(img, "filename") and img.filename:
             meta = await _salvar_upload(img, sdir, idx_base + i, ctx, eh_imagem=True)
+            if not meta:
+                recusados.append(img.filename)
         elif txt and str(txt).strip():
             texto_extra += (
                 f"\n\n=== DOCUMENTO COLADO{f' ({ctx})' if ctx else ''} ===\n"
-                + str(txt).strip()[:30000]
+                + _limitar_texto(str(txt).strip())
             )
         if meta:
             arquivos.append(meta)
-    return arquivos, texto_extra
+    return arquivos, texto_extra, recusados
 
 
 @router_extracao.post("/processar/ia")
@@ -933,6 +961,7 @@ async def processar_ia(request: Request):
 
     texto_colado = str(form.get("texto_sentenca", "")).strip()
     arquivos: list[dict] = []
+    recusados: list[str] = []
 
     # sentença em arquivo (opcional — texto colado também vale)
     sent = form.get("arquivo_sentenca")
@@ -940,8 +969,13 @@ async def processar_ia(request: Request):
         meta = await _salvar_upload(sent, sdir, 0, "sentença/decisão principal", eh_imagem=False)
         if meta:
             arquivos.append(meta)
+        else:
+            recusados.append(sent.filename)
 
-    extras, texto_extra = await _coletar_extras(form, sdir, 1)
+    extras, texto_extra, rec_extras = await _coletar_extras(form, sdir, 1)
+    recusados += rec_extras
+    if recusados:
+        return _resposta_recusados(recusados)
     arquivos.extend(extras)
     texto_colado += texto_extra
 
@@ -1031,7 +1065,9 @@ async def corrigir_ia(sessao_id: str, request: Request):
         correcoes = str(form.get("correcoes", "")).strip()
         sdir = _sessao_dir(sessao_id)
         idx_base = 1 + sum(1 for _ in (sdir / "files").iterdir())
-        arquivos, texto_extra = await _coletar_extras(form, sdir, idx_base)
+        arquivos, texto_extra, recusados = await _coletar_extras(form, sdir, idx_base)
+        if recusados:
+            return _resposta_recusados(recusados)
         correcoes += texto_extra
     else:
         payload = await request.json()

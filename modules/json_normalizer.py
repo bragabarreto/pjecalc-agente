@@ -200,6 +200,17 @@ def _norm_fgts(fgts: dict[str, Any], *, parametros: dict | None = None) -> dict[
                 data_extrato = _date.today().strftime("%d/%m/%Y")
             fgts["saldos_a_deduzir"] = [{"data": data_extrato, "valor_brl": round(total, 2)}]
             fgts["deduzir_do_fgts"] = True
+            fgts["recolhimentos_existentes"] = []
+    elif saldos and fgts.get("recolhimentos_existentes"):
+        # A automação só lança "Saldo e/ou Saque". Recolhimentos de mesmo total
+        # são o mesmo depósito (inclusive prévias antigas, que guardavam a lista
+        # depois da conversão): fica só o saldo. Total diferente = a prévia fica
+        # INCOMPLETA (schema `_verifica_recolhimentos_fgts`), nunca em silêncio.
+        def _soma(itens, chave):
+            return sum(float(i.get(chave) or 0) for i in itens if isinstance(i, dict))
+        if abs(_soma(fgts["recolhimentos_existentes"], "valor_total_depositado_brl")
+               - _soma(saldos, "valor_brl")) < 0.01:
+            fgts["recolhimentos_existentes"] = []
     # Saldo lançado sem dedução só tem efeito quando a Base da Multa o usa
     # ("Saldo e/ou Saque", "Devido (+) Saldo", "Devido (-) Saldo"). Fora disso
     # o saldo seria inócuo: mantém-se o comportamento de sempre (deduzir).
@@ -1860,6 +1871,26 @@ def _norm_contrato_em_curso(data: dict[str, Any]) -> None:
     pc["data_demissao"] = None
     pc["projeta_aviso_indenizado"] = False
     pc["apuracao_aviso_previo"] = "NAO_APURAR"
+
+
+def _norm_prazo_aviso_informado(data: dict[str, Any]) -> None:
+    """Prazo do aviso "Informado" sem a quantidade de dias → 30 + 3 por ano
+    completo, até 90 (Lei 12.506/2011; 30 antes de 13/10/2011), ANTES da prévia.
+
+    A conta era feita pela automação e o número não aparecia para o revisor
+    (fidelidade prévia↔automação). O valor informado na prévia prevalece.
+    """
+    pc = data.get("parametros_calculo")
+    if not isinstance(pc, dict) or pc.get("apuracao_aviso_previo") != "APURACAO_INFORMADA":
+        return
+    if pc.get("prazo_aviso_previo_dias"):
+        return
+    adm, dem = _fer_parse(pc.get("data_admissao")), _fer_parse(pc.get("data_demissao"))
+    if adm is None or dem is None or dem < adm:
+        return
+    anos = dem.year - adm.year - ((dem.month, dem.day) < (adm.month, adm.day))
+    vigente = (dem.year, dem.month, dem.day) >= (2011, 10, 13)
+    pc["prazo_aviso_previo_dias"] = min(30 + 3 * anos, 90) if vigente else 30
 
 
 def _norm_prescricao_marco_fixado_na_sentenca(
@@ -4488,6 +4519,7 @@ def normalize_v2_json(
     # #80-EK (ANTES do #78): marco prescricional próprio da sentença, anterior
     # ao quinquênio → desmarca a quinquenal; a Data Inicial carrega o marco.
     _norm_contrato_em_curso(data)
+    _norm_prazo_aviso_informado(data)
     _norm_prescricao_marco_fixado_na_sentenca(data, sentenca_texto=sentenca_texto)
     _norm_cap_periodo_inicio_prescricao(data)
     _norm_cap_periodo_inicio_admissao(data)

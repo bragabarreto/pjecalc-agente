@@ -1064,6 +1064,31 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Regra obrigatória — Anexos, prazo do aviso e recolhimentos do FGTS: nada se perde em silêncio (22/12/2026)
+
+> Três perdas silenciosas achadas na comparação com as skills do Calc Machine.
+>
+> - **Anexos** (`webapp_extracao.py`): arquivo vazio ou acima de 15 MB
+>   INTERROMPE o envio (400 com o nome do arquivo), no envio inicial e na
+>   correção — antes era descartado sem aviso. O texto de DOCX/TXT/planilha era
+>   cortado em 50 mil caracteres (a sentença perdia o dispositivo); agora o teto
+>   é `_MAX_CHARS_DOC` (300 mil; planilha, 3.000 linhas por aba) e o corte é dito
+>   à IA, que o informa nos bloqueantes do resumo.
+> - **Prazo do aviso "Informado"**: os dias aparecem na prévia (campo
+>   Quantidade, `prazo_aviso_previo_dias`). Sem número, `_norm_prazo_aviso_informado`
+>   aplica a Lei 12.506 ANTES da prévia (anos completos pelo calendário; a conta
+>   antiga do bot dava 30 em vez de 33 com 1 ano exato). O bot só lança. Sem dias
+>   → prévia INCOMPLETA.
+> - **`fgts.recolhimentos_existentes`**: o bot só lança "Saldo e/ou Saque". A
+>   lista é convertida em saldo e esvaziada; de mesmo total que o saldo, sai; de
+>   total diferente → prévia INCOMPLETA para o revisor decidir. A tela não
+>   oferece mais acrescentar recolhimentos. O recolhido mês a mês (coluna
+>   "Recolhido" das Ocorrências do FGTS) segue sem suporte.
+>
+> Testes: `tests/test_anexos_aviso_recolhimentos.py`. ⚠️ Sem execução no PJE-Calc.
+
+---
+
 ## Regra obrigatória — Integração de comissões: o repouso é REFLEXO da integração, não verba autônoma (20/12/2026) — NÃO REVERTER
 
 > **Regra do usuário:** quando a sentença defere a integração de comissões já

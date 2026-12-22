@@ -320,11 +320,15 @@ details.fieldgroup[open] { border-color: #adb5bd; }
             </div>
             <div class="campo">
               <label>Apuração Aviso Prévio <span class="obrigatorio">*</span></label>
-              <select data-campo="parametros_calculo.apuracao_aviso_previo">
+              <select data-campo="parametros_calculo.apuracao_aviso_previo" id="sel-prazo-aviso" onchange="mostrarPrazoAviso()">
                 <option value="NAO_APURAR">Não apurar</option>
                 <option value="APURACAO_CALCULADA">Calculado</option>
                 <option value="APURACAO_INFORMADA">Informado</option>
               </select>
+            </div>
+            <div class="campo" id="campo-prazo-aviso" style="display:none;">
+              <label>Quantidade <span class="obrigatorio">*</span></label>
+              <input type="number" min="1" max="999" step="1" data-campo="parametros_calculo.prazo_aviso_previo_dias">
             </div>
             <div class="campo">
               <label>Tipo Base Tabelada</label>
@@ -853,10 +857,11 @@ details.fieldgroup[open] { border-color: #adb5bd; }
             <div class="checkbox-row" id="fgts-pa-multa-row" style="display:none"><input type="checkbox" data-campo="fgts.pensao_sobre_multa_fgts"> <label>Pensão Alimentícia sobre Multa FGTS</label></div>
           </div>
         </div>
-        <div class="fieldgroup" style="margin-top:10px;">
+        <!-- Só aparece se a prévia trouxe recolhimentos ainda não convertidos em
+             Saldo e/ou Saque (o único dos dois que a automação lança). -->
+        <div class="fieldgroup" id="grupo-recolhimentos-fgts" style="margin-top:10px; display:none;">
           <div class="fieldgroup-title">Recolhimentos Existentes</div>
           <div id="lista-recolhimentos-fgts"></div>
-          <button type="button" onclick="adicionarRecolhimentoFGTS()" style="margin-top:6px; font-size:0.83rem;">+ Adicionar Recolhimento</button>
         </div>
 
         <!-- Saldo e/ou Saque (Dedução) — espelha seção da página FGTS no PJE-Calc -->
@@ -1302,6 +1307,12 @@ details.fieldgroup[open] { border-color: #adb5bd; }
 const SESSAO_ID = "{{ sessao_id }}";
 let previaData = {{ previa_json|tojson|safe if previa_json else '{}' }};
 
+// Quantidade (dias) só existe com Prazo de Aviso Prévio = Informado
+function mostrarPrazoAviso() {
+  const inf = document.getElementById('sel-prazo-aviso').value === 'APURACAO_INFORMADA';
+  document.getElementById('campo-prazo-aviso').style.display = inf ? 'block' : 'none';
+}
+
 // ─── Carregar dados iniciais nos campos ────────────────────────────────
 function carregarPrevia() {
   // Por enquanto, apenas preencher inputs simples via data-campo
@@ -1313,6 +1324,7 @@ function carregarPrevia() {
       else el.value = value;
     }
   });
+  mostrarPrazoAviso();
   // Correção/Juros: hidratar combinação de juros a partir do canônico
   // juros_combinacoes[] + exibir grupos condicionais conforme checkboxes
   sincronizarJurosCombinacoes(true);
@@ -2692,6 +2704,10 @@ async function validarPrevia() {
     if (v === null || v === undefined || v === '') erros.push(`${label} obrigatório`);
   });
 
+  if (previaData.parametros_calculo?.apuracao_aviso_previo === 'APURACAO_INFORMADA'
+      && !(previaData.parametros_calculo.prazo_aviso_previo_dias > 0)) {
+    erros.push('Aviso Prévio Informado: preencha a Quantidade de dias');
+  }
   if (!previaData.historico_salarial || previaData.historico_salarial.length === 0) {
     erros.push('Histórico Salarial: ao menos 1 entrada');
   }
@@ -2950,6 +2966,7 @@ function renderRecolhimentosFGTS() {
   if (!list) return;
   list.innerHTML = '';
   const arr = (previaData.fgts||{}).recolhimentos_existentes || [];
+  document.getElementById('grupo-recolhimentos-fgts').style.display = arr.length ? 'block' : 'none';
   arr.forEach((r, idx) => {
     const div = document.createElement('div');
     div.className = 'fieldgroup';
@@ -2973,13 +2990,6 @@ function renderRecolhimentosFGTS() {
       </div>`;
     list.appendChild(div);
   });
-}
-
-function adicionarRecolhimentoFGTS() {
-  if (!previaData.fgts) previaData.fgts = {};
-  if (!previaData.fgts.recolhimentos_existentes) previaData.fgts.recolhimentos_existentes = [];
-  previaData.fgts.recolhimentos_existentes.push({tipo:'DEPOSITO_REGULAR',competencia_inicio:'',competencia_fim:'',valor_total_depositado_brl:0});
-  renderRecolhimentosFGTS(); validarPrevia();
 }
 
 // ─── Períodos do Simples (Contribuição Social > Ocorrências > Regerar) ───
