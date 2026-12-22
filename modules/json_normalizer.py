@@ -510,6 +510,33 @@ def _norm_correcao_fazenda_publica(data: dict[str, Any], sentenca_texto: str | N
     return True
 
 
+def _norm_selic_sem_outro_indice(data: dict[str, Any]) -> None:
+    """Regime geral, ação ajuizada antes de 30/08/2024: SELIC não soma com IPCA-E.
+
+    INVARIANTE PERMANENTE — NÃO REVERTER. Tema 1191 do STF, item I: a SELIC "não
+    pode ser cumulada com a aplicação de outros índices de atualização monetária,
+    cumulação que representaria bis in idem". A configuração antiga (IPCA-E até
+    29/08/2024 + SELIC desde o ajuizamento) somava os dois — medido no PJE-Calc
+    2.16.0 em 22/12/2026: R$ 3.575,94 em vez de R$ 3.365,55.
+
+    Entra "Sem Correção" do ajuizamento a 29/08/2024 e o IPCA volta em 30/08/2024.
+    Só age na configuração padrão do modelo TST; outras ficam como estão.
+    """
+    cjm = data.get("correcao_juros_multa")
+    if not isinstance(cjm, dict) or cjm.get("regime_fazenda_publica") or cjm.get("indices_adicionais"):
+        return
+    fases = [f for f in cjm.get("juros_combinacoes") or [] if isinstance(f, dict)]
+    aju = (data.get("parametros_calculo") or {}).get("data_ajuizamento")
+    if [f.get("data_inicio") for f in fases] != [aju, "30/08/2024"] or fases[1].get("tabela") != "TAXA_LEGAL" \
+            or fases[0].get("tabela") not in ("SELIC", "SELIC_FAZENDA", "SELIC_BACEN"):
+        return
+    segundo = cjm.get("indice_combinado") if cjm.get("combinar_outro_indice") else None
+    if cjm.get("indice_trabalhista") != "IPCAE" or segundo not in (None, "IPCA"):
+        return
+    cjm.update(combinar_outro_indice=True, indice_combinado="SEM_CORRECAO", data_inicio_combinacao=aju,
+               indices_adicionais=[{"data_inicio": "30/08/2024", "indice": "IPCA"}])
+
+
 def _norm_multa_467_como_reflexo(data: dict[str, Any]) -> None:
     """Salvaguarda: MULTA DO ART. 467 emitida como VERBA PRINCIPAL autônoma.
 
@@ -4512,6 +4539,7 @@ def normalize_v2_json(
     # Fazenda Pública tem regime próprio: não passa pela regra geral.
     if not _norm_correcao_fazenda_publica(data, sentenca_texto):
         _norm_correcao_caso_a_vs_b(data)
+        _norm_selic_sem_outro_indice(data)
 
     # Salvaguarda #80-BD: nomes de verbas/reflexos/históricos sem caracteres
     # fora do ISO-8859-1 (travessão '—' vira '¿' no PJE-Calc). ANTES do #80-AZ

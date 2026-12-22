@@ -2377,6 +2377,9 @@ Lei 14.905 — ex.: THAÍS, contrato desde 22/05/2023, ajuizamento 11/02/2025):
 - **Ajuizamento < 30/08/2024** (ações antigas): DUAS fases —
   `[{"data_inicio": "<data_ajuizamento>", "tabela": "SELIC"},
     {"data_inicio": "30/08/2024", "tabela": "TAXA_LEGAL"}]`.
+  Neste caso a correção PARA na fase da SELIC, que já corrige (Tema 1191 do STF: somar é bis in
+  idem): `"indice_combinado": "SEM_CORRECAO"`, `"data_inicio_combinacao": "<data_ajuizamento>"`,
+  `"indices_adicionais": [{"data_inicio": "30/08/2024", "indice": "IPCA"}]`.
 
 ### Modelo FAZENDA PÚBLICA (INVARIANTE PERMANENTE — NÃO REVERTER)
 

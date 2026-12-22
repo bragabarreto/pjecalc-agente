@@ -1089,6 +1089,54 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Regra obrigatória — Correção e juros da Fazenda Pública; SELIC nunca soma com outro índice (22/12/2026) — NÃO REVERTER
+
+> **Orientação do usuário:** *"mantenha o que for mais adequado à Constituição, à
+> lei e à jurisprudência."* A ordem expressa da sentença prevalece sempre.
+>
+> **Fazenda Pública (devedor PRINCIPAL).** O Tema 1191 ressalva "as dívidas da
+> Fazenda Pública, que possuem regramento específico"; o app só conhecia o regime
+> geral, e `_norm_correcao_caso_a_vs_b` o impunha a todo cálculo que cruzasse
+> 30/08/2024. Regime (modelo do usuário "Dispositivo - sentença líquida"):
+> - até 08/12/2021: IPCA-E + juros da poupança desde o ajuizamento (Tema 810);
+> - de 09/12/2021 à expedição do requisitório: só SELIC, desde o vencimento da
+>   parcela (EC 113/2021, art. 3º, redação original);
+> - IPCA + 2% a.a. (EC 136/2025) só começa na EXPEDIÇÃO — fora do cálculo da sentença.
+>
+> Ente público SUBSIDIÁRIO: regime do devedor principal (OJ 382 SDI-1), salvo ordem
+> da sentença. ⚠️ O critério entre a EC 136/2025 e o requisitório está no Tema 1484
+> do STF (RE 1.620.626 e 1.623.818), sem tese em 22/12/2026: rever aqui e no prompt
+> quando houver julgamento.
+>
+> **Camadas:** prompt (`Modelo FAZENDA PÚBLICA`: a IA só emite
+> `regime_fazenda_publica: "EC_113"`, ou `"SENTENCA"` + todas as fases quando a
+> decisão fixa outras); normalizer `_norm_correcao_fazenda_publica` (monta as fases
+> UMA vez → `EC_113_APLICADO`, depois vale a revisão; sem o sinal da IA, age pelo
+> bloco "condenação imposta à Fazenda Pública … 113/2021" da sentença, desde que ela
+> não traga também o bloco do regime geral); prévia (lista todas as combinações de
+> índice e de juros, como a tela do PJE-Calc); bot (`indices_adicionais`).
+>
+> **SELIC como JUROS + índice "Sem Correção"**, não como índice: o total é o mesmo
+> (medido), mas os juros ficam separados do principal (base do IR).
+>
+> **Regime geral, ação anterior a 30/08/2024 — erro corrigido.** A configuração
+> IPCA-E até 29/08/2024 + SELIC desde o ajuizamento SOMAVA os dois, o que o Tema 1191
+> (item I) veda como bis in idem. Agora `_norm_selic_sem_outro_indice` põe "Sem
+> Correção" do ajuizamento a 29/08/2024 e o IPCA volta em 30/08/2024.
+>
+> **Bot:** o `_JUROS_MAP` trocava JUROS_PADRAO, JUROS_POUPANCA e os juros simples por
+> values que não existem em `JurosEnum`; e "Sem Juros"/"Sem Correção" não tinham rótulo
+> para a conferência da linha.
+>
+> **Medido em 22/12/2026** no PJE-Calc 2.16.0 fora do servidor (caso fictício, duas
+> parcelas de R$ 1.000,00 vencidas em 06/2021 e 03/2022, liquidação 31/12/2026):
+> Fazenda com ação de 2025 = 61,5413% e 58,55% de juros (soma das taxas SELIC da
+> tabela, pro rata de 12/2021); ação de 2021 = mais 1,70 ponto de poupança; regime geral com
+> ação de 03/2023 = R$ 3.365,55 (antes R$ 3.575,94). ⚠️ Sem execução no servidor.
+> Testes: `tests/test_juros_fazenda_publica.py`.
+
+---
+
 ## Regra obrigatória — Integração de comissões: o repouso é REFLEXO da integração, não verba autônoma (20/12/2026) — NÃO REVERTER
 
 > **Regra do usuário:** quando a sentença defere a integração de comissões já

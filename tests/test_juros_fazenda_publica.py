@@ -111,3 +111,32 @@ def test_schema_prompt_tela_e_bot():
     assert "indices_adicionais" in bot
     # values que nunca existiram em JurosEnum
     assert '"JUROS_PADRAO": "PADRAO"' not in bot and "SIMPLES_0_5_MES" not in bot
+
+
+# ── regime geral: SELIC não soma com IPCA-E (Tema 1191 do STF) ───────────────
+def _geral(ajuizamento, **extra):
+    return _norm({"indice_trabalhista": "IPCA", "juros": "TAXA_LEGAL", **extra},
+                 ajuizamento=ajuizamento)["correcao_juros_multa"]
+
+
+def test_acao_anterior_a_lei_14905_nao_corrige_no_periodo_da_selic():
+    c = _geral("10/03/2023")
+    assert (c["indice_trabalhista"], c["indice_combinado"], c["data_inicio_combinacao"]) == \
+        ("IPCAE", "SEM_CORRECAO", "10/03/2023")
+    assert c["indices_adicionais"] == [{"data_inicio": "30/08/2024", "indice": "IPCA"}]
+    assert _fases(c) == [("SELIC", "10/03/2023"), ("TAXA_LEGAL", "30/08/2024")]
+    assert _norm(c, ajuizamento="10/03/2023")["correcao_juros_multa"] == c  # idempotente
+
+
+def test_acao_posterior_a_lei_14905_nao_muda():
+    c = _geral("10/03/2025")
+    assert (c["indice_combinado"], c["data_inicio_combinacao"]) == ("IPCA", "30/08/2024")
+    assert not c.get("indices_adicionais")
+
+
+def test_indice_escolhido_na_revisao_e_preservado():
+    cjm = {"indice_trabalhista": "TR", "combinar_outro_indice": True, "indice_combinado": "IPCA",
+           "data_inicio_combinacao": "30/08/2024", "juros": "TRD_SIMPLES",
+           "juros_combinacoes": [{"data_inicio": "10/03/2023", "tabela": "SELIC"},
+                                 {"data_inicio": "30/08/2024", "tabela": "TAXA_LEGAL"}]}
+    assert _norm(cjm, ajuizamento="10/03/2023")["correcao_juros_multa"] == cjm
