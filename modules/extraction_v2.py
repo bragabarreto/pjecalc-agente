@@ -2527,7 +2527,8 @@ improcedentes") ou sobre o valor da causa, emita no honorário do RECLAMANTE:
 - Liste apenas os pedidos TOTALMENTE improcedentes (ou só os que a sentença
   apontar). Pedido deferido em valor menor que o pedido não entra.
 - Base = valor da causa: um único item `{"pedido": "VALOR DA CAUSA", "valor_brl": <valor da causa>}`.
-- O sistema calcula alíquota × soma e corrige desde o ajuizamento. Não lance verba
+- O sistema calcula alíquota × soma e atualiza desde o ajuizamento como o crédito trabalhista
+  (mesmo índice e mesmos juros). Não lance verba
   para o pedido improcedente.
 - No resumo da Etapa 1, transcreva a frase da sentença que fixa essa base e liste
   os pedidos com os valores, apontando os que faltam.

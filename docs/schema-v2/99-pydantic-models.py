@@ -1352,7 +1352,7 @@ class Honorario(BaseModel):
     aplicar_juros: Optional[bool] = None
     # Não é campo do PJE-Calc. Só quando a SENTENÇA manda calcular o honorário
     # do reclamante sobre os pedidos improcedentes (ou sobre o valor da causa):
-    # valor = alíquota × soma, corrigida desde o ajuizamento.
+    # valor = alíquota × soma, atualizada desde o ajuizamento como o crédito.
     pedidos_improcedentes: list[PedidoImprocedente] = Field(default_factory=list)
 
     @model_validator(mode="after")

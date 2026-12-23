@@ -563,8 +563,9 @@ def _norm_honorarios_sobre_improcedentes(data: dict[str, Any], sentenca_texto: s
     ao padrão.
 
     O PJE-Calc não calcula essa base: o honorário é INFORMADO, com alíquota ×
-    soma dos valores da petição inicial, vencimento no ajuizamento (correção daí
-    em diante, sem juros). Valor já preenchido — inclusive na revisão — fica.
+    soma dos valores da petição inicial, vencimento no ajuizamento e a MESMA
+    atualização do crédito trabalhista (regra do usuário, 23/12/2026): índice
+    trabalhista e juros do cálculo — na fase da SELIC, ela está nos juros. Valor já preenchido — inclusive na revisão — fica.
     """
     causa = (data.get("processo") or {}).get("valor_da_causa_brl")
     aju = (data.get("parametros_calculo") or {}).get("data_ajuizamento")
@@ -598,15 +599,11 @@ def _norm_honorarios_sobre_improcedentes(data: dict[str, Any], sentenca_texto: s
             fator = float(aliquota) / (100 if float(aliquota) >= 1 else 1)
             h["valor_informado_brl"] = round(fator * sum(float(p["valor_brl"]) for p in pedidos), 2)
         if h.get("aplicar_juros") is None:
-            h["aplicar_juros"] = False
+            h["aplicar_juros"] = True
         if not h.get("data_vencimento"):
             h["data_vencimento"] = aju
         if not h.get("correcao_monetaria"):
-            cjm = data.get("correcao_juros_multa") or {}
-            # na fase da SELIC o índice trabalhista é "Sem Correção"
-            parado = "SEM_CORRECAO" in (cjm.get("indice_trabalhista"), cjm.get("indice_combinado"))
-            h["correcao_monetaria"] = "UTILIZAR_OUTRO_INDICE" if parado else "UTILIZAR_INDICE_TRABALHISTA"
-            h["outro_indice_correcao"] = "IPCAE" if parado else None
+            h["correcao_monetaria"] = "UTILIZAR_INDICE_TRABALHISTA"
 
 
 def _norm_multa_467_como_reflexo(data: dict[str, Any]) -> None:

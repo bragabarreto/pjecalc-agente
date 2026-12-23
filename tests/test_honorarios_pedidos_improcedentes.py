@@ -65,7 +65,7 @@ def test_com_ordem_calcula_sobre_a_inicial_e_e_idempotente():
     norm(d, MANDA[0])
     h = d["honorarios"][0]
     assert h["valor_informado_brl"] == 1850.0
-    assert h["data_vencimento"] == "10/03/2025" and h["aplicar_juros"] is False
+    assert h["data_vencimento"] == "10/03/2025" and h["aplicar_juros"] is True
     assert h["correcao_monetaria"] == "UTILIZAR_INDICE_TRABALHISTA"
     antes = copy.deepcopy(d)
     norm(d, MANDA[0])
@@ -89,12 +89,13 @@ def test_falta_valor_nao_inventa():
     assert d["honorarios"][0]["valor_informado_brl"] is None
 
 
-def test_fase_da_selic_usa_ipcae():
+def test_mesma_atualizacao_do_credito_na_fase_da_selic():
     d = _dados()
     d["correcao_juros_multa"]["indice_combinado"] = "SEM_CORRECAO"
     norm(d, MANDA[0])
     h = d["honorarios"][0]
-    assert (h["correcao_monetaria"], h["outro_indice_correcao"]) == ("UTILIZAR_OUTRO_INDICE", "IPCAE")
+    assert (h["correcao_monetaria"], h.get("outro_indice_correcao"), h["aplicar_juros"]) == (
+        "UTILIZAR_INDICE_TRABALHISTA", None, True)
 
 
 def test_valor_da_causa_e_honorario_da_reclamada_intocado():
@@ -150,10 +151,10 @@ def test_conferencia_do_pjc_acusa_vencimento_e_indice():
     h = {"descricao": "HON", "tipo": "SUCUMBENCIAIS", "devedor": "RECLAMANTE", "tipo_valor": "INFORMADO",
          "aliquota_pct": None, "base_para_apuracao": None, "base": None, "valor": 1850.0,
          "vencimento": "10/03/2025", "correcao_monetaria": "UTILIZAR_INDICE_TRABALHISTA",
-         "outro_indice_correcao": None, "aplicar_juros": False}
+         "outro_indice_correcao": None, "aplicar_juros": True}
 
     def pend(**k):
         res = conferir_valores(d, {"honorarios": [{**h, **k}]})
         return [p for p in res["pendencias"] if p["item"].startswith("HON")]
     assert pend() == []
-    assert len(pend(vencimento="31/01/2025", aplicar_juros=True)) == 2
+    assert len(pend(vencimento="31/01/2025", aplicar_juros=False)) == 2

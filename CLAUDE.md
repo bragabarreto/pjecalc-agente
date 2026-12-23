@@ -1277,9 +1277,9 @@ playwright_pjecalc.py (Automação)
 >
 > **Com ordem expressa** ("10% sobre o valor atualizado dos pedidos julgados
 > improcedentes", ou sobre o valor da causa): honorário INFORMADO = alíquota × soma
-> dos valores da petição inicial, vencimento no ajuizamento, corrigido, sem juros.
-> Índice: o trabalhista; na fase em que ele é "Sem Correção" (SELIC em juros),
-> "outro índice" IPCA-E. Falta o valor de um pedido → prévia INCOMPLETA com o nome
+> dos valores da petição inicial, vencimento no ajuizamento. **A atualização é a mesma
+> do crédito trabalhista (usuário, 23/12/2026):** índice trabalhista + "Aplicar
+> Juros" — sem os juros, a fase da SELIC ficaria sem atualização. Falta o valor de um pedido → prévia INCOMPLETA com o nome
 > dele; nunca valor inventado.
 >
 > **Por que não a base "Verbas que não compõem o Principal"** (nativa, só para
@@ -1298,9 +1298,10 @@ playwright_pjecalc.py (Automação)
 >
 > A conferência do .PJC (`pjc_leitura`) compara também esses quatro campos.
 >
-> **Medido em 22/12/2026** no PJE-Calc 2.16.0 fora do servidor (caso fictício, bot
-> completo): 10% × R$ 50.000,00 = R$ 5.000,00, vencimento 10/03/2023, IPCA-E
-> 1,179416948 → R$ 5.897,08; o honorário da reclamada seguiu 5% da condenação.
+> **Medido em 23/12/2026** no PJE-Calc 2.16.0 fora do servidor (caso fictício, bot
+> completo, ação de 03/2023): 10% × R$ 50.000,00 = R$ 5.000,00 × 1,110205867 (IPCA
+> desde 30/08/2024) + juros de 36,548% (SELIC e taxa legal desde o ajuizamento) =
+> R$ 7.579,82; o crédito tem os mesmos índice e juros, mais a fase pré-judicial.
 > ⚠️ Sem execução no servidor nem extração real de sentença com essa determinação.
 > Testes: `tests/test_honorarios_pedidos_improcedentes.py`.
 
