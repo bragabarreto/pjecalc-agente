@@ -270,6 +270,10 @@ class HistoricoSalarialIncidencias(BaseModel):
     # #80-EI: incidência do histórico é EXCEÇÃO, não default (ver normalizer).
     fgts: bool = False
     cs_inss: bool = False
+    # "Proporcionalizar FGTS" (só existe com FGTS marcado). O PJE-Calc nasce
+    # marcado e retira da base os dias de férias gozadas e de faltas e os dias
+    # fora do contrato; desmarcado, usa o salário cheio de cada mês.
+    proporcionalizar_fgts: bool = False
 
 
 class HistoricoSalarialCalculado(BaseModel):

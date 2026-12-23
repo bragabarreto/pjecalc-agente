@@ -2492,6 +2492,27 @@ class PlaywrightAutomatorV2:
             f"de '{hist.nome}' ({len(steps)} step(s))"
         )
 
+    def _aplicar_proporcionalizar_fgts(self, hist) -> bool:
+        """"Proporcionalizar FGTS" do histórico, nos dois sentidos, relido no DOM.
+
+        O campo só é renderizado depois do A4J de "FGTS" e o PJE-Calc o traz
+        marcado (`marcarIncidenciasFGTS`)."""
+        desejado = bool(hist.incidencias.proporcionalizar_fgts)
+        sel = "input[type='checkbox'][id$=':proporcionalizarFGTS']"
+        for _ in range(3):
+            try:
+                self._page.wait_for_selector(sel, state="visible", timeout=8000)
+                self._marcar_checkbox_se_diferente("proporcionalizarFGTS", desejado)
+                self._page.wait_for_timeout(300)
+                if self._page.locator(sel).first.is_checked() == desejado:
+                    self.log(f"  ✓ Proporcionalizar FGTS = {desejado} ('{hist.nome}')")
+                    return True
+            except Exception as e:
+                self.log(f"  ⚠ Proporcionalizar FGTS '{hist.nome}': {str(e)[:120]}")
+        self.log(f"  🛑 Proporcionalizar FGTS de '{hist.nome}' NÃO ficou como na prévia "
+                 f"({desejado}) — a base do FGTS do contrato sairá diferente")
+        return False
+
     def fase_historico_salarial(self) -> None:
         self.log("Fase 3 — Histórico Salarial")
         self._navegar_menu("li_calculo_historico_salarial")
@@ -2616,6 +2637,8 @@ class PlaywrightAutomatorV2:
             self._marcar_radio("tipoVariacaoDaParcela", hist.parcela.value)
             self._marcar_checkbox("fgts", hist.incidencias.fgts)
             self._marcar_checkbox("inss", hist.incidencias.cs_inss)
+            if hist.incidencias.fgts:
+                self._aplicar_proporcionalizar_fgts(hist)
             # Quando CS=true, marcar proporcionalizarINSS para que as ocorrências
             # da Contribuição Social sejam auto-populadas com o valor da base.
             # Sem isso, a liquidação retorna "não possui valor cadastrado para
@@ -2674,6 +2697,9 @@ class PlaywrightAutomatorV2:
                 except Exception as e:
                     self.log(f"  ⚠ #80-L falha ao aplicar evolução em '{hist.nome}': {e}")
 
+            # O form foi re-renderizado desde a marcação: confere antes do save.
+            if hist.incidencias.fgts:
+                self._aplicar_proporcionalizar_fgts(hist)
             self._clicar("salvar")
             self._aguardar_ajax(8000)
             # Padrão Calc Machine: aguardar "Operação realizada com sucesso"

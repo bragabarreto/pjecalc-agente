@@ -353,6 +353,11 @@ estabelecido na página parâmetro da verba."*
   `incidencias.fgts=true` apenas nos históricos que representam a remuneração
   EFETIVAMENTE praticada no contrato (salário base, salário por fora, comissões
   pagas…). A incidência sobre as parcelas da condenação continua nas verbas.
+- **`proporcionalizar_fgts`: `false` por padrão** (só tem efeito com `fgts=true`):
+  a base de cada mês é o salário cheio, inclusive nos meses de férias gozadas
+  (o FGTS incide sobre a remuneração das férias gozadas). Emita `true` SOMENTE
+  se a sentença mandar excluir da base férias gozadas ou faltas, ou
+  proporcionalizar os meses incompletos.
 - **Sem dupla incidência:** históricos de REFERÊNCIA (piso normativo, paradigma,
   salário da categoria) ficam com `fgts=false`; e dois históricos que
   representam o MESMO salário no mesmo período (ex.: "ÚLTIMA REMUNERAÇÃO" e

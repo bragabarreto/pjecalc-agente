@@ -1193,11 +1193,34 @@ playwright_pjecalc.py (Automação)
 >
 > **13º:** dezembro só tem o 13º na base se o histórico o trouxer; senão o
 > depósito do 13º fica fora (abateria o salário de dezembro).
-> ⚠️ "Proporcionalizar FGTS" do histórico nasce marcado no PJE-Calc e tira da
-> base os dias de férias gozadas (mês de férias: 66,67 em vez de 1.000,00). A
-> prévia não mostra esse campo; critério em aberto com o usuário.
+> "Proporcionalizar FGTS" do histórico: ver a seção seguinte.
 >
 > Testes: `tests/test_fgts_recolhido_mensal.py`.
+
+## Histórico salarial: "Proporcionalizar FGTS" desmarcado por padrão (23/12/2026)
+
+> **Decisão do usuário:** desmarcado por padrão e visível na prévia. O PJE-Calc
+> o traz marcado ao marcar FGTS (`marcarIncidenciasFGTS`) e o robô não mexia.
+>
+> **O que a opção faz** (`MaquinaDeCalculoDoFgts.liquidar`, 2.16.0): marcada,
+> reduz a base do mês pelos dias de **férias gozadas**, de **faltas
+> injustificadas** e **fora do contrato** (admissão, dispensa). Desmarcada, usa o
+> salário cheio de todo mês — os três efeitos andam juntos.
+> **Medido** (caso fictício, PJE-Calc 2.16.0 fora do servidor, duas automações
+> completas; salário 1.000,00, 15/03/2020 a 10/01/2023, um gozo de 30 dias):
+> FGTS 2.800,00 desmarcada × 2.631,62 marcada. Da diferença, 80,38 são das
+> férias gozadas (devido) e **88,00 dos meses incompletos de admissão e dispensa
+> (cobrados a maior com a opção desmarcada)**. ⚠️ Ajuste desses dois meses em
+> aberto com o usuário. Sem execução no servidor.
+>
+> **Camadas:** `historico_salarial[].incidencias.proporcionalizar_fgts` (schema,
+> padrão `false`; prompt só manda `true` com ordem da sentença); prévia mostra o
+> campo só com FGTS marcado, como o PJE-Calc; bot
+> `_aplicar_proporcionalizar_fgts` nos dois sentidos, relido no DOM e conferido
+> de novo antes do save (falha → 🛑); conferência compara com
+> `aplicarProporcionalidadeFGTS` do PJC. Prévia antiga sem o campo = desmarcado.
+>
+> Testes: `tests/test_proporcionalizar_fgts.py`.
 
 ## Regra obrigatória — FGTS e multa de 40% do contrato: só pela página FGTS, nunca como verba (20/12/2026) — NÃO REVERTER
 

@@ -1716,7 +1716,8 @@ function htmlHistorico(h, idx) {
       </div>
     </div>
     <div class="grid-2">
-      <div class="checkbox-row"><input type="checkbox"${h.incidencias?.fgts===true?' checked':''} onchange="previaData.historico_salarial[${idx}].incidencias=previaData.historico_salarial[${idx}].incidencias||{};previaData.historico_salarial[${idx}].incidencias.fgts=this.checked"> <label>FGTS</label></div>
+      <div class="checkbox-row"><input type="checkbox"${h.incidencias?.fgts===true?' checked':''} onchange="previaData.historico_salarial[${idx}].incidencias=previaData.historico_salarial[${idx}].incidencias||{};previaData.historico_salarial[${idx}].incidencias.fgts=this.checked; renderHistoricos()"> <label>FGTS</label></div>
+      ${h.incidencias?.fgts===true ? `<div class="checkbox-row"><input type="checkbox"${h.incidencias?.proporcionalizar_fgts===true?' checked':''} onchange="previaData.historico_salarial[${idx}].incidencias.proporcionalizar_fgts=this.checked"> <label>Proporcionalizar FGTS</label></div>` : ''}
       <div class="checkbox-row"><input type="checkbox"${h.incidencias?.cs_inss===true?' checked':''} onchange="previaData.historico_salarial[${idx}].incidencias=previaData.historico_salarial[${idx}].incidencias||{};previaData.historico_salarial[${idx}].incidencias.cs_inss=this.checked"> <label>CS/INSS</label></div>
     </div>
     ${h.tipo_valor !== 'CALCULADO' ? `

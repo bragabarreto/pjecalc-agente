@@ -175,6 +175,7 @@ def _historicos(root: ET.Element) -> list[dict]:
         ocs.sort(key=lambda t: t[0])
         out.append({"nome": (h.findtext("nome") or "").strip(),
                     "incidencias": {"fgts": _b(h.findtext("incidenciaFGTS")),
+                                    "proporcionalizar_fgts": _b(h.findtext("aplicarProporcionalidadeFGTS")),
                                     "cs_inss": _b(h.findtext("incidenciaINSS"))},
                     "ocorrencias": [o for _, o in ocs]})
     return out
@@ -625,12 +626,17 @@ def conferir_valores(previa: dict, res: dict) -> dict:
     if fg:
         hist_fgts = {_chave(h.get("nome")) for h in previa.get("historico_salarial") or []
                      if (h.get("incidencias") or {}).get("fgts")}
+        prop_fgts = {_chave(h.get("nome")) for h in previa.get("historico_salarial") or []
+                     if (h.get("incidencias") or {}).get("proporcionalizar_fgts")}
         esp_h: dict[str, float] = {}
         for h in res.get("historicos") or []:
             na_previa = _chave(h["nome"]) in hist_fgts
             if h["incidencias"]["fgts"] is not None and na_previa != bool(h["incidencias"]["fgts"]):
                 _p("fgts_historico", h["nome"], "incidência de FGTS do histórico",
                    na_previa, h["incidencias"]["fgts"])
+            prop = h["incidencias"].get("proporcionalizar_fgts")
+            if na_previa and prop is not None and prop != (_chave(h["nome"]) in prop_fgts):
+                _p("fgts_historico", h["nome"], "Proporcionalizar FGTS", not prop, prop)
             if na_previa:
                 for o in h["ocorrencias"]:
                     if o["fgts"] is not False:  # mês desmarcado na ocorrência não vai à base
@@ -657,8 +663,8 @@ def conferir_valores(previa: dict, res: dict) -> dict:
             m = o["competencia"]
             eh, ev = round(esp_h.get(m, 0.0), 2), round(max(esp_v.get(m, 0.0), 0.0), 2)
             t_eh, t_ev = t_eh + eh, t_ev + ev
-            # Histórico: o PJE-Calc proporcionaliza as pontas e soma o 13º em
-            # dezembro (medido nos PJCs de referência) — o valor mensal bruto
+            # Histórico: com "Proporcionalizar FGTS", o PJE-Calc reduz a base nas
+            # pontas, nas férias gozadas e nas faltas — o valor mensal bruto
             # não é o esperado. Só a PRESENÇA é conferida: mês com histórico
             # com FGTS e base zero, ou base sem histórico com FGTS.
             if (eh > TOLERANCIA) != (o["base_historico"] > TOLERANCIA):
@@ -677,8 +683,8 @@ def conferir_valores(previa: dict, res: dict) -> dict:
             "historicos_com_fgts": sorted(h["nome"] for h in res.get("historicos") or []
                                           if _chave(h["nome"]) in hist_fgts),
             "criterio": ("base das verbas esperada = (devido − pago) das ocorrências ativas das verbas com "
-                         "FGTS na prévia, na competência da ocorrência. Base do histórico: o PJE-Calc "
-                         "proporcionaliza o primeiro e o último mês e soma o 13º em dezembro, por isso a soma "
+                         "FGTS na prévia, na competência da ocorrência. Base do histórico: com Proporcionalizar "
+                         "FGTS o PJE-Calc reduz os meses incompletos, de férias gozadas e de faltas, por isso a soma "
                          "bruta dos valores mensais (historico_valor_mensal_bruto) é só referência; confira "
                          "mês a mês em pjecalc_ler_pjc (secao=fgts e secao=historicos)"),
         }
