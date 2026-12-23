@@ -194,12 +194,12 @@ def _fgts(root: ET.Element) -> dict | None:
         d = _data(o.findtext("ocorrencia"))
         bh, bv, dep = _z(o.findtext("baseHistorico")), _z(o.findtext("baseVerba")), _z(o.findtext("depositado"))
         aliq = _ALIQ_FGTS.get(o.findtext("aliquotaDoFgtsEnum") or "", 0.08)
-        valor = round((bh + bv) * aliq - dep, 2)
+        valor = round(max((bh + bv) * aliq - dep, 0.0), 2)  # o PJE-Calc não compensa mês a maior
         linhas.append((d or _dt.date.min, {
             "competencia": _comp(d), "base_historico": bh, "base_verbas": bv,
             "base": round(bh + bv, 2), "depositado": dep, "valor": valor}))
         rh, rv, rd = _f(o.findtext("baseHistorico")), _f(o.findtext("baseVerba")), _f(o.findtext("depositado"))
-        tb_h, tb_v, t_dep, t_val = tb_h + rh, tb_v + rv, t_dep + rd, t_val + (rh + rv) * aliq - rd
+        tb_h, tb_v, t_dep, t_val = tb_h + rh, tb_v + rv, t_dep + rd, t_val + max((rh + rv) * aliq - rd, 0.0)
     linhas.sort(key=lambda t: t[0])
     multa_on = f.findtext("multa") == "true"
     pct = _PCT_MULTA.get(f.findtext("multaDoFgts") or "")
@@ -217,7 +217,8 @@ def _fgts(root: ET.Element) -> dict | None:
                   "base": round(tb_h + tb_v, 2), "depositado": round(t_dep, 2),
                   "valor_nominal": round(t_val, 2)},
         "competencias": [l for _, l in linhas],
-        "nota": ("valor = (base do histórico + base das verbas) × alíquota − depositado, nominal "
+        "nota": ("valor = (base do histórico + base das verbas) × alíquota − depositado, "
+                 "nunca menor que zero no mês, nominal "
                  "(sem correção nem juros), calculado na leitura; o .PJC guarda as bases e o depositado."),
     }
     if multa_on and pct and f.findtext("tipoDoValorDaMulta") == "CALCULADA":
@@ -643,6 +644,14 @@ def conferir_valores(previa: dict, res: dict) -> dict:
                     esp_v[o["competencia"]] = esp_v.get(o["competencia"], 0.0) + o["diferenca"]
         meses = [o["competencia"] for o in fg["competencias"]]
         dentro = set(meses)
+        rec = {r.get("competencia"): float(r.get("valor_brl") or 0)
+               for r in (previa.get("fgts") or {}).get("recolhidos_mensais") or []}
+        if rec:
+            tem = {o["competencia"]: o["depositado"] for o in fg["competencias"]}
+            for m in list(rec) + [m for m in meses if m not in rec]:
+                if abs(rec.get(m, 0.0) - tem.get(m, 0.0)) > TOLERANCIA:
+                    _p("fgts_recolhido", "FGTS", "recolhido no mês", rec.get(m, 0.0),
+                       tem.get(m, "competência não existe no PJC"), m)
         por_mes, t_eh, t_ev = [], 0.0, 0.0
         for o in fg["competencias"]:
             m = o["competencia"]

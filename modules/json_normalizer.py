@@ -119,6 +119,45 @@ def _norm_multas_indenizacoes(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _norm_fgts_recolhidos_mensais(fgts: dict[str, Any], parametros: dict | None) -> None:
+    """Coluna "Recolhido" das Ocorrências do FGTS: competência em MM/AAAA, uma
+    linha por mês. O extrato separa o depósito do 13º ("13/AAAA"); o PJE-Calc o
+    apura em dezembro. Mês anterior ao início do cálculo (prescrito) não existe
+    na página e sai."""
+    itens = fgts.get("recolhidos_mensais")
+    if not isinstance(itens, list) or not itens:
+        return
+    import logging
+    log = logging.getLogger(__name__)
+    pc = parametros or {}
+    ini = None
+    for ch in ("data_inicio_calculo", "data_admissao"):
+        m = re.match(r"^\d{2}/(\d{2})/(\d{4})", str(pc.get(ch) or ""))
+        if m:
+            ini = max(ini or (0, 0), (int(m[2]), int(m[1])))
+    soma: dict[tuple[int, int], float] = {}
+    outros = []
+    for it in itens:
+        if not isinstance(it, dict):
+            continue
+        c = str(it.get("competencia") or it.get("mes") or "").strip()
+        m = re.match(r"^(\d{1,2})/(\d{4})$", c)
+        a, b = (m[2], m[1]) if m else (re.match(r"^(\d{4})-(\d{2})", c) or [None, None, None])[1:3]
+        v = it.get("valor_brl", it.get("valor"))
+        if not a or not 1 <= int(b) <= 13 or not isinstance(v, (int, float)):
+            outros.append(it)  # o schema aponta o erro
+            continue
+        k = (int(a), min(int(b), 12))
+        if ini and k < ini:
+            log.info("Normalizer: FGTS recolhido em %s é anterior ao início do cálculo — retirado", c)
+            continue
+        if v:
+            soma[k] = soma.get(k, 0.0) + float(v)
+    fgts["recolhidos_mensais"] = [
+        {"competencia": f"{m:02d}/{a}", "valor_brl": round(v, 2)} for (a, m), v in sorted(soma.items())
+    ] + outros
+
+
 def _norm_fgts(fgts: dict[str, Any], *, parametros: dict | None = None) -> dict[str, Any]:
     # compor_principal: projeto externo gera bool; Pydantic espera "SIM"/"NAO"
     cp = fgts.get("compor_principal")
@@ -145,6 +184,7 @@ def _norm_fgts(fgts: dict[str, Any], *, parametros: dict | None = None) -> dict[
         if multa.get("percentual") is None:
             multa["percentual"] = "QUARENTA_POR_CENTO"
 
+    _norm_fgts_recolhidos_mensais(fgts, parametros)
     recs = fgts.get("recolhimentos_existentes")
     if isinstance(recs, list):
         nrecs = []
@@ -4392,6 +4432,7 @@ def _norm_historico_incidencias(
         or fgts.get("saldos_a_deduzir")
         or fgts.get("deduzir_do_fgts")
         or fgts.get("recolhimentos_existentes")
+        or fgts.get("recolhidos_mensais")
         or (texto_ok and _sentenca_manda_fgts_do_contrato(sentenca_texto))
     )
     # Salário "por fora"/extrafolha com FGTS já decidido (#69): é condenação

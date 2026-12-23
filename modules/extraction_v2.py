@@ -2194,7 +2194,7 @@ descreva a dúvida em `comentarios` — sobra é conferível na prévia, falta n
     "multa_artigo_467": false,
     "multa_10_lc110": false,
     "contribuicao_social": false,
-    "recolhimentos_existentes": []
+    "recolhidos_mensais": []
   }
 }
 ```
@@ -2213,12 +2213,48 @@ FGTS — "Saldo e/ou Saque" — via:
 }
 ```
 
+- Se o extrato traz o depósito de cada competência e a sentença manda apurar o
+  FGTS do contrato, use `recolhidos_mensais` (próximo item) no lugar do saldo.
 - `data` = data do extrato (DD/MM/AAAA); `valor_brl` = saldo total do extrato.
-- **NUNCA** coloque o saldo do extrato em `recolhimentos_existentes` (essa é a
-  tabela de depósitos POR COMPETÊNCIA, raramente editada) — bug real: a IA
+- **NUNCA** coloque o saldo do extrato em `recolhimentos_existentes` — bug real: a IA
   emitiu o saldo lá e a dedução foi PERDIDA na automação.
 - **NUNCA** represente o saldo FGTS como verba "VALOR PAGO" (classificação
   incorreta já documentada).
+
+### Depósitos do FGTS MÊS A MÊS → `recolhidos_mensais`
+
+Quando a sentença manda apurar o FGTS do contrato (ou suas diferenças) **e**
+deduzir o que foi depositado, e os autos trazem o **extrato analítico** com o
+depósito de cada competência, lance mês a mês (coluna "Recolhido" das
+Ocorrências do FGTS):
+
+```json
+"fgts": {
+  ...,
+  "recolhidos_mensais": [{"competencia": "06/2024", "valor_brl": 112.96}, {"competencia": "07/2024", "valor_brl": 112.96}]
+}
+```
+
+- O PJE-Calc compara devido e recolhido em cada mês; depósito a maior num mês
+  não abate a falta de outro. Mês fora da lista = nada recolhido.
+- `competencia` = mês a que o depósito se refere (MM/AAAA), não a data do
+  pagamento. Depósito em atraso vai na competência dele.
+- Depósito do 13º salário: só entra (somado ao mês 12) se o histórico salarial
+  com FGTS incluir o 13º em dezembro. Senão deixe-o fora e diga isso no resumo:
+  sem o 13º na base, ele abateria o FGTS do salário de dezembro.
+- `valor_brl` = só o depósito. Não some crédito de JAM, juros nem multa por
+  atraso. **NÃO** inclua a multa de 40% já depositada nem saques.
+- Só os meses do período do cálculo. Não estime: mês ilegível ou ausente do
+  extrato não entra, e o fato vai ao resumo de validação.
+- **NUNCA** junto com `saldos_a_deduzir` + `deduzir_do_fgts: true` (abateria
+  duas vezes). Extrato só com o saldo total, sem os meses → `saldos_a_deduzir`.
+- Multa de 40% "sobre a totalidade" (depositado + diferenças):
+  `incidencia: "SOBRE_O_TOTAL_DEVIDO"`, que já inclui os meses recolhidos — não
+  repita os depósitos em `saldos_a_deduzir`. Multa só sobre as diferenças
+  deferidas → `"SOBRE_DIFERENCA"`.
+- Exige histórico salarial do salário praticado com `incidencias.fgts: true`.
+- Condenação só em FGTS como REFLEXO das verbas deferidas: não use (o depósito
+  era do salário, não das verbas).
 
 ### FGTS e multa de 40% SEMPRE na seção FGTS — INVARIANTE PERMANENTE — NÃO REVERTER (0001723-20, 20/12/2026)
 
@@ -2236,8 +2272,9 @@ depois. A validação recusa a prévia que tiver verba assim.
   `fgts.saldos_a_deduzir` (campo "Saldo e/ou Saque"), com
   `fgts.incidencia: "SOBRE_TOTAL_DEVIDO_MAIS_SAQUE_E_OU_SALDO"` (Base da Multa
   "Devido (+) Saldo") e `deduzir_do_fgts: false`. Não calcule os 40% à mão.
-- Depósitos que DEVEM ser abatidos do FGTS devido → `saldos_a_deduzir` com
-  `deduzir_do_fgts: true` (regra acima). Lance o depósito UMA vez: nunca em
+- Depósitos que DEVEM ser abatidos do FGTS devido → com o valor de cada mês,
+  `recolhidos_mensais`; só com o total, `saldos_a_deduzir` com
+  `deduzir_do_fgts: true` (regras acima). Lance o depósito UMA vez: nunca em
   `recolhimentos_existentes` e em `saldos_a_deduzir` ao mesmo tempo.
 
 **Única exceção — verba PÓS-CONTRATUAL** (período iniciado depois da dispensa:

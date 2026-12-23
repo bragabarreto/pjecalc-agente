@@ -14881,6 +14881,94 @@ class PlaywrightAutomatorV2:
             self._pendencias_fgts = []
         self._pendencias_fgts.extend(motivos)
 
+    def _abrir_ocorrencias_fgts(self) -> bool:
+        """Página "Ocorrências do FGTS" (parametrizar-fgts.xhtml), pelo botão
+        da página FGTS; confirmada pela coluna Recolhido (`:depositado`)."""
+        if "fgts.jsf" not in self._page.url or not self._page.locator(self._FGTS_SEL_TIPO_VERBA).count():
+            if not self._abrir_pagina_fgts():
+                return False
+        self._aguardar_servidor_ocioso(contexto="pré-Ocorrências do FGTS")
+        try:
+            self._page.locator("input[id='formulario:ocorrencias']").first.click(force=True, timeout=10000)
+            self._page.wait_for_selector("input[id$=':depositado']", state="attached", timeout=30000)
+            return True
+        except Exception as _e:
+            self.log(f"    ⚠ Ocorrências do FGTS não abriu: {str(_e)[:110]}")
+            return False
+
+    def _ler_recolhidos_fgts(self) -> dict[str, dict]:
+        """{MM/AAAA: {id, valor, tipo}} da grade de Ocorrências do FGTS."""
+        linhas = self._page.evaluate(
+            """() => [...document.querySelectorAll("input[id$=':depositado']")].map(el => {
+                const p = el.id.slice(0, -'depositado'.length);
+                const t = (s) => (document.getElementById(p + s)?.textContent || '').trim();
+                return {id: el.id, valor: el.value, mes: t('ocorrencia'), tipo: t('tipoDeDepositadoDoFgts')};
+            })"""
+        ) or []
+        return {r["mes"]: r for r in linhas}
+
+    def _aplicar_fgts_recolhidos_mensais(self) -> bool:
+        """Coluna "Recolhido" das Ocorrências do FGTS, mês a mês.
+
+        O blur do campo chama `depositadoAlterado`, que muda o Tipo (Recolhido)
+        para "Informado"; sem isso a liquidação recalcula o valor e o perde.
+        Só o "Regerar" da própria página recria a grade: gravar aqui, logo após
+        os parâmetros do FGTS, é definitivo."""
+        alvo = {r.competencia: float(r.valor_brl) for r in self.previa.fgts.recolhidos_mensais}
+        self.log(f"  → FGTS recolhido mês a mês: {len(alvo)} competência(s), total {_fmt_br(sum(alvo.values()))}")
+        motivo = "página Ocorrências do FGTS não abriu"
+        for tent in range(1, 5):  # até 3 gravações; a 4ª passada só relê
+            if tent > 1 and not self._abrir_pagina_fgts(tent):
+                if not self._fechar_e_reabrir_calculo(contexto=f"FGTS recolhido t{tent}"):
+                    continue
+            if not self._abrir_ocorrencias_fgts():
+                continue
+            grade = self._ler_recolhidos_fgts()
+            sem_linha = [m for m in alvo if m not in grade]
+            difs = [m for m, v in alvo.items() if m in grade and (
+                abs((self._num_br(grade[m]["valor"]) or 0.0) - v) > 0.005
+                or not grade[m]["tipo"].upper().startswith("INFORM"))]
+            if not difs:
+                self.log(f"    {'✓' if not sem_linha else '⚠'} FGTS recolhido conferido na grade: "
+                         f"{len(alvo) - len(sem_linha)} de {len(alvo)} competência(s)")
+                if sem_linha:
+                    self.log(f"    🛑 competência(s) sem linha nas Ocorrências do FGTS: {', '.join(sem_linha)}")
+                    self._registrar_pendencia_fgts(
+                        [f"recolhido de {m} não lançado: competência não existe na página" for m in sem_linha])
+                return not sem_linha
+            motivo = "valor não ficou gravado em " + ", ".join(difs[:12])
+            if tent == 4:
+                break
+            try:
+                for m in difs:
+                    # Um envio por mês: focar outro campo já tira o foco do
+                    # anterior. Disparar também um 'blur' sintético mandava dois
+                    # POSTs sobrepostos → 500 "row is unavailable" (como #80-ES).
+                    with self._page.expect_response(
+                            lambda r: "parametrizar-fgts" in r.url and r.request.method == "POST",
+                            timeout=15000) as resp:
+                        self._page.evaluate(
+                            """([id, valor]) => {
+                                const el = document.getElementById(id);
+                                el.focus();
+                                el.value = valor;
+                                el.blur();
+                            }""", [grade[m]["id"], _fmt_br(alvo[m])])
+                    if resp.value.status >= 500:
+                        raise RuntimeError(f"o PJE-Calc respondeu {resp.value.status} em {m}")
+                    self._page.wait_for_function(
+                        """(id) => (document.getElementById(id)?.textContent || '').trim().toUpperCase().startsWith('INFORM')""",
+                        arg=grade[m]["id"].replace(":depositado", ":tipoDeDepositadoDoFgts"), timeout=8000)
+                self._page.locator("input[id='formulario:salvar']").first.click(force=True, timeout=10000)
+                if not self._aguardar_operacao_sucesso(timeout_ms=20000, bloqueante=False):
+                    self.log("    ⚠ save das Ocorrências do FGTS sem confirmação — relendo")
+            except Exception as _e:
+                motivo = f"gravação interrompida: {str(_e)[:110]}"
+                self.log(f"    ⚠ Ocorrências do FGTS (gravação {tent}/3): {motivo}")
+        self.log(f"    🛑 FGTS RECOLHIDO MÊS A MÊS NÃO CONFIRMADO: {motivo}")
+        self._registrar_pendencia_fgts([f"recolhido mês a mês não lançado: {motivo}"])
+        return False
+
     def fase_fgts(self) -> None:
         self.log("Fase 8 — FGTS")
         # #80-DO (ver bloco de comentário acima de `_abrir_pagina_fgts`): a
@@ -15065,6 +15153,8 @@ class PlaywrightAutomatorV2:
                 break
 
         if confirmado:
+            if getattr(self.previa.fgts, "recolhidos_mensais", None):
+                self._aplicar_fgts_recolhidos_mensais()
             self.log("Fase 8 concluída")
         else:
             _motivos = divergencias or ["página FGTS não carregou em 3 tentativas — nada foi salvo"]

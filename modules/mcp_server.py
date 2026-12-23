@@ -1037,7 +1037,7 @@ Percorra, nesta ordem:
 4. Reflexos: só os que o dispositivo deferiu, na verba certa.
 5. Férias: períodos aquisitivos, situação (gozadas/indenizadas), gozo, dobra, e quais estão marcados como deferidos.
 6. Cartão de ponto e jornada, faltas, se a sentença os fixou.
-7. FGTS (depositar ou pagar, multa de 40%, saldos a deduzir), contribuição social, imposto de renda.
+7. FGTS (depositar ou pagar, multa de 40%, saldos a deduzir, recolhido mês a mês conforme o extrato), contribuição social, imposto de renda.
 8. Honorários (devedor, percentual, base, justiça gratuita), custas, correção monetária e juros.
 9. O que foi INDEFERIDO ou não pedido não pode estar na prévia.
 

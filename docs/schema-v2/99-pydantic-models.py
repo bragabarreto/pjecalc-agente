@@ -1209,6 +1209,13 @@ class SaldoFGTSADeduzir(BaseModel):
     valor_brl: float = Field(ge=0)  # saldo total a deduzir
 
 
+class FGTSRecolhidoMensal(BaseModel):
+    """Linha da página "Ocorrências do FGTS" (parametrizar-fgts.xhtml): o que o
+    empregador já depositou naquela competência (coluna "Recolhido")."""
+    competencia: str = Field(pattern=r"^(0[1-9]|1[0-2])/\d{4}$")  # MM/AAAA
+    valor_brl: float = Field(ge=0)
+
+
 class FGTS(BaseModel):
     model_config = ConfigDict(extra="allow")
     tipo_verba: Literal["PAGAR", "DEPOSITAR"] = "PAGAR"
@@ -1225,6 +1232,8 @@ class FGTS(BaseModel):
     # NÃO é uma verba Expresso "VALOR PAGO" (que é classificação incorreta).
     saldos_a_deduzir: list[SaldoFGTSADeduzir] = Field(default_factory=list)
     deduzir_do_fgts: bool = False  # marca o checkbox "Deduzir do FGTS"
+    # Coluna "Recolhido" das Ocorrências do FGTS. Mês fora da lista = nada recolhido.
+    recolhidos_mensais: list[FGTSRecolhidoMensal] = Field(default_factory=list)
 
 
 class VinculacaoHistoricoIntervalo(BaseModel):
@@ -2108,6 +2117,37 @@ class PreviaCalculoV2(BaseModel):
                     "Honorários devidos pelo reclamante sobre os pedidos improcedentes: falta o Valor Informado"
                     + (f" (sem valor da petição inicial: {', '.join(sem)})." if sem else "."))
                 self.meta.validacao.completude = "INCOMPLETO"
+        return self
+
+    @model_validator(mode="after")
+    def _verifica_fgts_recolhidos_mensais(self) -> "PreviaCalculoV2":
+        """Recolhido mês a mês (Ocorrências do FGTS): não deduz duas vezes, tem
+        base de salário no FGTS e só traz meses que existem no cálculo."""
+        rec = self.fgts.recolhidos_mensais
+        if not rec:
+            return self
+        val, falta = self.meta.validacao, []
+        if self.fgts.saldos_a_deduzir and self.fgts.deduzir_do_fgts:
+            falta.append(
+                "FGTS: os depósitos estão lançados mês a mês (Recolhido) e também em Saldo e/ou Saque "
+                "com \"Deduzir do FGTS\" — seriam abatidos duas vezes. Deixe só um dos dois.")
+        elif self.fgts.saldos_a_deduzir and "MAIS_SAQUE" in str(self.fgts.incidencia):
+            val.avisos.append(
+                "FGTS: a base da multa soma o Saldo e/ou Saque ao devido, e o devido já inclui os depósitos "
+                "lançados mês a mês. O saldo só pode trazer depósitos de meses fora do cálculo.")
+        if not any(h.incidencias.fgts for h in self.historico_salarial):
+            falta.append(
+                "FGTS: há depósitos lançados mês a mês (Recolhido), mas nenhum histórico salarial com "
+                "incidência de FGTS. Sem isso, o depósito do salário seria abatido do FGTS das verbas deferidas.")
+        pc = self.parametros_calculo
+        fins = [d for d in (pc.data_demissao, pc.data_termino_calculo) if d]
+        lim = max(((int(d[6:10]), int(d[3:5])) for d in fins), default=None)
+        fora = [r.competencia for r in rec if lim and (int(r.competencia[3:]), int(r.competencia[:2])) > lim]
+        if fora:
+            falta.append(f"FGTS: depósito em mês posterior ao fim do cálculo ({', '.join(fora)}).")
+        if falta:
+            val.campos_faltantes.extend(falta)
+            val.completude = "INCOMPLETO"
         return self
 
     @model_validator(mode="after")

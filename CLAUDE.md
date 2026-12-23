@@ -1154,6 +1154,51 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## FGTS já depositado, mês a mês: coluna "Recolhido" das Ocorrências do FGTS (23/12/2026)
+
+> **Quando usar:** a sentença manda apurar o FGTS do contrato (ou diferenças)
+> com dedução do que foi depositado, e há extrato analítico com o depósito de
+> cada competência. Só o saldo total → continua em "Saldo e/ou Saque". FGTS só
+> como reflexo das verbas → não usar (o depósito era do salário).
+>
+> **O que o PJE-Calc 2.16.0 faz (lido nas classes):** diferença = devido −
+> recolhido **por mês**, com piso zero (`OcorrenciaDeFgts.getDiferenca`):
+> depósito a maior num mês não abate outro. A multa "Sobre devido" incide sobre
+> o devido inteiro, já com os meses recolhidos; "Sobre diferença", só sobre o que
+> falta. O valor só sobrevive à liquidação com Tipo (Recolhido) = "Informado",
+> que é posto pelo blur do campo (`depositadoAlterado`); calculado, é refeito.
+> A grade só é recriada pelo "Regerar" da própria página.
+>
+> **Camadas:** campo `fgts.recolhidos_mensais[{competencia, valor_brl}]`
+> (`recolhimentos_existentes` ficou como estava); prompt (`Depósitos do FGTS MÊS
+> A MÊS`); normalizer `_norm_fgts_recolhidos_mensais` ("13/AAAA" soma em
+> dezembro, mês repetido soma, mês anterior ao início do cálculo sai); schema:
+> pendência se também houver saldo com "Deduzir", se nenhum histórico tiver
+> incidência de FGTS ou se o mês for posterior ao fim, e aviso quando a base da
+> multa também soma o saldo; prévia (tabela Ocorrência × Recolhido); bot
+> `_aplicar_fgts_recolhidos_mensais` (fim da Fase 8: abre pelo botão
+> Ocorrências, grava, relê valor E tipo, até 3 gravações; falha → 🛑 + pendência
+> `fgts_nao_aplicado`); conferência `fgts_recolhido` em `pjc_leitura`.
+>
+> **Um envio por mês:** focar o campo seguinte já dispara o blur do anterior;
+> somar um `blur` sintético mandava dois POSTs sobrepostos e a página caía com
+> 500 "row is unavailable" (como #80-ES). `el.blur()` + `expect_response`; se a
+> página morre, a tentativa seguinte reabre o cálculo.
+>
+> **Medido em 23/12/2026** no PJE-Calc 2.16.0 fora do servidor, caso fictício
+> (salário R$ 1.000,00, 26 meses recolhidos, R$ 2.170,50): 26 de 26 gravados,
+> liquidação sem erro, "Recolhido" no relatório, 130,50 contra 80,00 devidos =
+> diferença zero (sem abater outro mês), multa de 40% sobre o total devido,
+> conferência sem pendência. ⚠️ Sem execução no servidor nem com extrato real.
+>
+> **13º:** dezembro só tem o 13º na base se o histórico o trouxer; senão o
+> depósito do 13º fica fora (abateria o salário de dezembro).
+> ⚠️ "Proporcionalizar FGTS" do histórico nasce marcado no PJE-Calc e tira da
+> base os dias de férias gozadas (mês de férias: 66,67 em vez de 1.000,00). A
+> prévia não mostra esse campo; critério em aberto com o usuário.
+>
+> Testes: `tests/test_fgts_recolhido_mensal.py`.
+
 ## Regra obrigatória — FGTS e multa de 40% do contrato: só pela página FGTS, nunca como verba (20/12/2026) — NÃO REVERTER
 
 > **Regra do usuário:** *"salvo nas verbas pós-contrato, o FGTS e a multa de 40%
@@ -1214,7 +1259,8 @@ playwright_pjecalc.py (Automação)
 >   lista é convertida em saldo e esvaziada; de mesmo total que o saldo, sai; de
 >   total diferente → prévia INCOMPLETA para o revisor decidir. A tela não
 >   oferece mais acrescentar recolhimentos. O recolhido mês a mês (coluna
->   "Recolhido" das Ocorrências do FGTS) segue sem suporte.
+>   "Recolhido" das Ocorrências do FGTS) tem campo próprio desde 23/12/2026
+>   (`fgts.recolhidos_mensais`).
 >
 > Testes: `tests/test_anexos_aviso_recolhimentos.py`. ⚠️ Sem execução no PJE-Calc.
 
