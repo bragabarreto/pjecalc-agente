@@ -106,6 +106,27 @@ def test_a_devido_so_e_escrito_quando_informado():
     assert not any(i == 1 and s == "valorDevido" for i, s, _ in g.escritos)
 
 
+def test_a_devido_zero_da_previa_e_gravado_em_verba_calculada():
+    """Campo Devido vazio = calculado; `valor_devido: 0` manda zerar (21/12/2026).
+    Antes o vazio era lido como zero e a ordem nunca era gravada."""
+    g = _Grade([(f"01/{m:02d}/2025", "", "0,00", True) for m in range(1, 5)])
+    bot = _bot(g)
+    v = _verba("PRÊMIO", "CALCULADO", "MENSAL", "01/01/2025", "30/04/2025",
+               [("01/2025", 0, 0.0), ("02/2025", None, 0.0), ("03/2025", 150.0, 0.0)])
+    assert bot._aplicar_valores_mensais_principal(v) is True
+    assert sorted(g.escritos) == [(0, "valorDevido", "0,00"), (2, "valorDevido", "150,00")]
+    assert [r["valor"] for r in g.bean] == ["0,00", "", "150,00", ""]
+    assert g.saves == 1  # gravado e confirmado na releitura: não repete
+
+
+def test_a_devido_zero_que_nao_fixa_vira_pendencia():
+    g = _Grade([("01/01/2025", "", "0,00", True)], persiste=False)
+    bot = _bot(g)
+    v = _verba("PRÊMIO", "CALCULADO", "MENSAL", "01/01/2025", "31/01/2025", [("01/2025", 0, 0.0)])
+    assert bot._aplicar_valores_mensais_principal(v) is False
+    assert g.saves == 3 and "não fixou" in bot._pendencias_ocorrencias[0]["motivo"]
+
+
 # ── B. verba mensal: pago só nas competências listadas ──────────────────────
 
 def test_b_mensal_pago_so_nas_competencias_listadas():

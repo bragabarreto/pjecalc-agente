@@ -5365,6 +5365,10 @@ def normalize_v2_json(
     # Por último: nenhuma etapa acima deve voltar a alongar o comentário.
     _norm_ferias_terco_exato(data)
     _norm_competencias_ativas(data)
+    # Quantidades mensais do cartão de ponto: depois de fixados períodos, férias
+    # e cartões, dos quais dependem os dias reais de cada mês.
+    from modules.planilha_cartao import normalizar as _norm_planilha_cartao
+    _norm_planilha_cartao(data)
     _norm_multas_indenizacoes(data)
     data = _norm_limite_comentarios(data)
 

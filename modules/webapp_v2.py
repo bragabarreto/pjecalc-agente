@@ -568,6 +568,9 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
                             f"<p><b>{_ca['verba']}</b> — parcela periódica: sem valor no PJC nas "
                             f"competências devidas {', '.join(_ca['faltantes'][:12])}.</p>")
                 for _on in _esc.get("ocorrencias_nao_aplicadas", []):
+                    if _on.get("tipo") == "periodo":
+                        _eb.append(f"<p><b>{_on['verba']}</b> — {_on['competencia']}: {_on['motivo']}.</p>")
+                        continue
                     _eb.append(
                         f"<p><b>{_on['verba']}</b> — ocorrência {_on['competencia']}: a automação "
                         f"não lançou o devido/pago por competência ({_on['motivo']}).</p>")
@@ -578,6 +581,12 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
                         f"{_pd['motivo']}</p>")
                 # #80-DN: cartão de ponto sem apuração → verbas IMPORTADA_DO_CARTAO
                 # (HE, intervalos) liquidam a MENOR nesses meses.
+                _dpl = _esc.get("planilha_cartao_divergente", [])
+                if _dpl:
+                    _eb.append(
+                        "<p><b>Planilha do Cartão de Ponto</b> — o PJC está diferente da prévia: "
+                        + "; ".join(f"{_d['coluna']} {_d['competencia']} (prévia {_d['previa']}, PJC {_d['pjc']})"
+                                    for _d in _dpl[:12]) + ".</p>")
                 for _cz in _esc.get("cartao_meses_zerados", []):
                     _eb.append(
                         f"<p><b>Cartão de Ponto {_cz['cartao']}</b> — meses SEM "

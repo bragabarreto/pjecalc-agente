@@ -127,6 +127,8 @@ def _verbas(root: ET.Element) -> list[dict]:
             ativa = o.findtext("ativo") != "false"
             linha = {"data": _br(d), "competencia": _comp(d), "devido": devido, "pago": pago,
                      "diferenca": round((devido or 0.0) - (pago or 0.0), 2)}
+            if o.findtext("dataFinal"):
+                linha["ate"] = _br(_data(o.findtext("dataFinal")))
             if not ativa:
                 linha["ativa"] = False
             pa_i, pa_f = _data(o.findtext("dataInicialPeriodoAquisitivo")), _data(o.findtext("dataFinalPeriodoAquisitivo"))
@@ -583,6 +585,38 @@ def conferir_valores(previa: dict, res: dict) -> dict:
             sem_decisao.add(v["nome"])
             if v["incidencias"]["fgts"]:
                 com_fgts.add(v["nome"])
+
+    # 1b — ocorrências × período gravado na verba (só MENSAL comum: 13º, férias,
+    # DESLIGAMENTO e parcela periódica têm tratamento próprio)
+    for v in previa.get("verbas_principais") or []:
+        p = v.get("parametros") or {}
+        pv = _casar_verba(v.get("nome_pjecalc") or v.get("expresso_alvo") or "", verbas, False)
+        if (pv is None or not pv["ativa"] or _enum(p.get("ocorrencia_pagamento") or "MENSAL") != "MENSAL"
+                or pv.get("ocorrencia_de_pagamento") not in (None, "MENSAL")
+                or p.get("janela_ocorrencias_inicio") or p.get("competencias_ativas")
+                or _enum(p.get("caracteristica") or "COMUM") in ("FERIAS", "DECIMO_TERCEIRO_SALARIO")):
+            continue
+        ini, _, fim = pv["periodo"].partition(" a ")
+        try:
+            ini, fim = (_dt.datetime.strptime(x, "%d/%m/%Y").date() for x in (ini, fim))
+        except ValueError:
+            continue
+        com_linha = set()
+        for o in pv["ocorrencias"]:
+            com_linha.add(o["competencia"])
+            if o.get("ativa") is False or not o.get("data"):
+                continue
+            di = _dt.datetime.strptime(o["data"], "%d/%m/%Y").date()
+            df = _dt.datetime.strptime(o["ate"], "%d/%m/%Y").date() if o.get("ate") else di
+            if di < ini or df > fim:
+                _p("ocorrencia_periodo", pv["nome"], "ocorrência ativa",
+                   f"dentro de {pv['periodo']}", f"{o['data']}" + (f" a {o['ate']}" if o.get("ate") else ""),
+                   o["competencia"])
+        for m in range(ini.year * 12 + ini.month - 1, fim.year * 12 + fim.month):
+            comp = f"{m % 12 + 1:02d}/{m // 12}"
+            if comp not in com_linha:
+                _p("ocorrencia_periodo", pv["nome"], "ocorrência",
+                   f"uma por mês de {pv['periodo']}", "não existe no PJC", comp)
 
     # 2 — base do FGTS: esperada = históricos com FGTS (prévia) + verbas com FGTS (prévia)
     numeros: dict = {}

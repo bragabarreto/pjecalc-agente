@@ -658,6 +658,18 @@ details.fieldgroup[open] { border-color: #adb5bd; }
             <!-- renderizado por renderOcorrenciasOverride() -->
           </div>
         </div>
+
+        <!-- ── Visualizar Cartão > Importar (planilha de quantidades) ── -->
+        <div class="fieldgroup" style="margin-top:10px;">
+          <div class="fieldgroup-title">Importar - Gerar os Valores de Cartão de Ponto a Partir de Arquivo Externo</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <button type="button" style="font-size:0.8rem;" onclick="document.getElementById('pc-arquivo').click()">Adicionar arquivo CSV</button>
+            <input type="file" id="pc-arquivo" accept=".csv,.txt" style="display:none" onchange="pcCarregar(this)">
+            <button type="button" style="font-size:0.8rem;" onclick="pcAdicionarColuna()">+ Coluna</button>
+            <button type="button" style="font-size:0.8rem;" onclick="pcAdicionarMes()">+ Mês</button>
+          </div>
+          <div id="pc-tabela" style="overflow-x:auto;"><!-- renderPlanilhaCartao() --></div>
+        </div>
       </div>
     </div>
 
@@ -1338,6 +1350,7 @@ function carregarPrevia() {
   renderHistoricos();
   renderVerbas();
   renderFaltas();
+  renderPlanilhaCartao();
   renderFerias();
   renderRecolhimentosFGTS();
   renderSaldosFGTS();
@@ -2233,7 +2246,7 @@ function ocSet(idx, mes, k, campo, raw, ref) {
   while (mesmos.length <= k) { const n = {mes: mes, valor_devido: null, valor_pago: 0}; lst.push(n); mesmos.push(n); }
   const it = mesmos[k], num = (raw === '' || raw == null) ? null : parseFloat(raw);
   if (ref && !it.referencia) it.referencia = ref;
-  if (campo === 'valor_devido') it.valor_devido = (num === null || isNaN(num)) ? null : num;
+  if (campo === 'valor_devido' || campo === 'quantidade') it[campo] = (num === null || isNaN(num)) ? null : num;
   else it.valor_pago = (num === null || isNaN(num)) ? 0 : num;
   ocPodar(v);
   validarPrevia();
@@ -2324,10 +2337,11 @@ function htmlOcorrenciasVerba(v, idx) {
       <button type="button" style="font-size:0.8rem;" onclick="ocAdicionar(${idx})">+ Adicionar competência</button>
     </div>
     ${linhas.length ? `
-    <table style="width:100%; max-width:640px; font-size:0.85rem; border-collapse:collapse;">
+    <div style="overflow-x:auto;"><table style="width:100%; max-width:640px; font-size:0.85rem; border-collapse:collapse;">
       <thead><tr style="background:#fff3cd;">
         ${mensal ? '<th style="padding:4px 6px; text-align:left;">Ativa</th>' : ''}
         <th style="padding:4px 6px; text-align:left;">Competência</th>
+        ${mensal && !informada ? '<th style="padding:4px 6px; text-align:left;">Quantidade</th>' : ''}
         <th style="padding:4px 6px; text-align:left;">Devido (R$)</th>
         <th style="padding:4px 6px; text-align:left;">Pago (R$)</th>
       </tr></thead>
@@ -2336,15 +2350,17 @@ function htmlOcorrenciasVerba(v, idx) {
           <tr style="${l.fora ? 'background:#f8d7da;' : (mensal && !ocAtiva(v, l.mes) ? 'opacity:0.55;' : '')}">
             ${mensal ? `<td style="padding:3px 6px;">${l.extra ? '' : `<input type="checkbox"${ocAtiva(v, l.mes) ? ' checked' : ''} onchange="ocSetAtiva(${idx}, '${esc(l.mes)}', this.checked)">`}</td>` : ''}
             <td style="padding:3px 6px;">${l.mes}${l.rotulo ? ` <span style="color:#6c757d;">— ${l.rotulo}</span>` : ''}${l.fora ? ' <strong style="color:#c0392b;">fora do período da verba</strong>' : ''}</td>
-            <td style="padding:3px 6px;"><input type="number" step="0.01" style="width:130px;" value="${l.item?.valor_devido ?? ''}"
+            ${mensal && !informada ? `<td style="padding:3px 6px;"><input type="number" step="0.0001" style="width:85px;" value="${l.item?.quantidade ?? ''}"
+              onchange="ocSet(${idx}, '${esc(l.mes)}', ${l.k}, 'quantidade', this.value, '${esc(l.rotulo)}')"></td>` : ''}
+            <td style="padding:3px 6px;"><input type="number" step="0.01" style="width:105px;" value="${l.item?.valor_devido ?? ''}"
               placeholder="${informada ? '0,00' : 'calculado'}"
               onchange="ocSet(${idx}, '${esc(l.mes)}', ${l.k}, 'valor_devido', this.value, '${esc(l.rotulo)}')"></td>
-            <td style="padding:3px 6px;"><input type="number" step="0.01" style="width:130px;" value="${(l.item?.valor_pago || 0) > 0 ? l.item.valor_pago : ''}"
+            <td style="padding:3px 6px;"><input type="number" step="0.01" style="width:105px;" value="${(l.item?.valor_pago || 0) > 0 ? l.item.valor_pago : ''}"
               placeholder="0,00"${modo === 'global' ? ' disabled title="Dedução global: use o bloco Valor Pago"' : ''}
               onchange="ocSet(${idx}, '${esc(l.mes)}', ${l.k}, 'valor_pago', this.value, '${esc(l.rotulo)}')"></td>
           </tr>`).join('')}
       </tbody>
-    </table>` : `<div style="font-size:0.85rem; color:#6c757d;">${total ? 'Nenhuma competência preenchida.' : 'Sem competências: confira o período e a ocorrência de pagamento da verba' + (p.ocorrencia_pagamento === 'PERIODO_AQUISITIVO' ? ' e os períodos aquisitivos deferidos na seção Férias.' : '.')}</div>`}
+    </table></div>` : `<div style="font-size:0.85rem; color:#6c757d;">${total ? 'Nenhuma competência preenchida.' : 'Sem competências: confira o período e a ocorrência de pagamento da verba' + (p.ocorrencia_pagamento === 'PERIODO_AQUISITIVO' ? ' e os períodos aquisitivos deferidos na seção Férias.' : '.')}</div>`}
   </details>
   `;
 }
@@ -2898,6 +2914,121 @@ function mostrarErrosPrevia(h) {
 }
 
 // ─── Init ────────────────────────────────────────────────────────────
+// ─── Planilha do cartão de ponto (mês × coluna) ────────────────────────
+// Espelha a tabela da página Cartão de Ponto > Visualizar Cartão depois da
+// importação. Grava planilha_cartao_ponto.colunas[].valores[{mes, quantidade}].
+function _pcCols() { return previaData.planilha_cartao_ponto?.colunas || []; }
+function _pcMeses() {
+  const s = new Set();
+  _pcCols().forEach(c => (c.valores || []).forEach(x => s.add(String(x.mes))));
+  return [...s].sort((a, b) => (_ocYm(a) ?? 0) - (_ocYm(b) ?? 0));
+}
+function _pcEsc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+function renderPlanilhaCartao() {
+  const alvo = document.getElementById('pc-tabela');
+  if (!alvo) return;
+  const cols = _pcCols(), meses = _pcMeses();
+  if (!cols.length) { alvo.innerHTML = ''; return; }
+  const val = (c, m) => (c.valores || []).find(x => x.mes === m)?.quantidade;
+  const x = f => `<button type="button" onclick="${f}" style="color:#e74c3c;background:none;border:none;cursor:pointer;">✕</button>`;
+  alvo.innerHTML = `<table style="font-size:0.85rem; border-collapse:collapse;">
+    <thead><tr><th style="padding:4px 6px; text-align:left;">Mês/Ano</th>
+      ${cols.map((c, i) => `<th style="padding:4px 6px;"><input type="text" maxlength="120" value="${_pcEsc(c.nome)}" style="width:150px;" onchange="pcRenomear(${i}, this.value)">${x(`pcRemoverColuna(${i})`)}</th>`).join('')}
+      <th></th></tr></thead>
+    <tbody>${meses.map(m => `<tr><td style="padding:3px 6px;">${_pcEsc(m)}</td>
+      ${cols.map((c, i) => `<td style="padding:3px 6px;"><input type="number" min="0" step="0.0001" style="width:110px;" value="${val(c, m) ?? ''}" onchange="pcSet(${i}, '${_pcEsc(m)}', this.value)"></td>`).join('')}
+      <td>${x(`pcRemoverMes('${_pcEsc(m)}')`)}</td></tr>`).join('')}</tbody></table>`;
+}
+function _pcPronto() { renderPlanilhaCartao(); renderVerbas(); validarPrevia(); }
+function pcSet(i, mes, raw) {
+  const c = _pcCols()[i], n = raw === '' ? null : parseFloat(raw);
+  c.valores = c.valores || [];
+  const it = c.valores.find(x => x.mes === mes);
+  if (it) it.quantidade = n; else c.valores.push({mes, quantidade: n});
+  validarPrevia();
+}
+// As verbas ligadas à coluna acompanham o novo nome.
+function pcRenomear(i, novo) {
+  const c = _pcCols()[i], antigo = c.nome;
+  c.nome = novo.trim();
+  (previaData.verbas_principais || []).forEach(v => ['quantidade', 'divisor'].forEach(k => {
+    const q = v.parametros?.formula_calculado?.[k];
+    if (q && q.tipo === 'IMPORTADA_DO_CARTAO' && antigo && q.tipo_cartao_ponto === antigo) q.tipo_cartao_ponto = c.nome;
+  }));
+  _pcPronto();
+}
+function pcRemoverColuna(i) {
+  _pcCols().splice(i, 1);
+  if (!_pcCols().length) previaData.planilha_cartao_ponto = null;
+  _pcPronto();
+}
+function pcRemoverMes(mes) {
+  _pcCols().forEach(c => { c.valores = (c.valores || []).filter(x => x.mes !== mes); });
+  _pcPronto();
+}
+function pcAdicionarColuna() {
+  const nome = (prompt('Nome da coluna:') || '').trim();
+  if (!nome) return;
+  if (!previaData.planilha_cartao_ponto) previaData.planilha_cartao_ponto = {colunas: []};
+  let meses = _pcMeses();
+  if (!meses.length) {
+    const p = previaData.parametros_calculo || {};
+    meses = ocCompetencias({parametros: {periodo_inicio: p.data_inicio_calculo || p.data_admissao, periodo_fim: p.data_demissao || p.data_termino_calculo}}).map(g => g.mes);
+  }
+  _pcCols().push({nome, valores: meses.map(mes => ({mes, quantidade: null})), por_dia: []});
+  _pcPronto();
+}
+function pcAdicionarMes() {
+  if (!_pcCols().length) return;
+  const mes = (prompt('Mês/Ano (MM/AAAA):') || '').trim();
+  if (!mes) return;
+  if (_ocYm(mes) === null) { alert('Mês inválido — use MM/AAAA.'); return; }
+  if (_pcMeses().includes(mes)) return;
+  _pcCols().forEach(c => (c.valores = c.valores || []).push({mes, quantidade: null}));
+  _pcPronto();
+}
+// Modelo do PJE-Calc: 1ª linha = nomes; 1ª coluna = mês/ano; decimais com vírgula.
+function pcLerCsv(txt) {
+  const linhas = txt.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+  if (linhas.length < 2) throw 'o arquivo não tem linhas de dados';
+  const sep = linhas[0].includes(';') ? ';' : ',';
+  const partir = l => {               // aspas protegem a vírgula decimal
+    const out = ['']; let aspas = false;
+    for (const ch of l) {
+      if (ch === '"') aspas = !aspas;
+      else if (ch === sep && !aspas) out.push('');
+      else out[out.length - 1] += ch;
+    }
+    return out.map(s => s.trim());
+  };
+  const nomes = partir(linhas[0]).slice(1);
+  if (!nomes.length || nomes.some(n => !n)) throw 'há coluna sem nome na primeira linha';
+  const colunas = nomes.map(nome => ({nome, valores: [], por_dia: []}));
+  linhas.slice(1).forEach((l, k) => {
+    const c = partir(l), d = /(\d{1,2})[\/-](\d{4})$/.exec(c[0] || '');
+    if (!d || +d[1] < 1 || +d[1] > 12) throw `linha ${k + 2}: mês/ano inválido "${c[0]}"`;
+    nomes.forEach((n, i) => {
+      const s = String(c[i + 1] ?? '').trim();
+      if (!/^\d+(,\d+)?$|^\d{1,3}(\.\d{3})+,\d+$/.test(s)) throw `linha ${k + 2}, coluna ${n}: quantidade inválida "${s}" (decimais com vírgula)`;
+      colunas[i].valores.push({mes: d[1].padStart(2, '0') + '/' + d[2], quantidade: parseFloat(s.replace(/\./g, '').replace(',', '.'))});
+    });
+  });
+  return colunas;
+}
+async function pcCarregar(inp) {
+  const f = inp.files[0];
+  inp.value = '';
+  if (!f) return;
+  const b = await f.arrayBuffer();
+  let txt;
+  try { txt = new TextDecoder('utf-8', {fatal: true}).decode(b); } catch (e) { txt = new TextDecoder('iso-8859-1').decode(b); }
+  let cols;
+  try { cols = pcLerCsv(txt); } catch (e) { alert('Arquivo não carregado: ' + e); return; }
+  if (_pcCols().length && !confirm('As colunas atuais serão substituídas pelas do arquivo. Continuar?')) return;
+  previaData.planilha_cartao_ponto = {colunas: cols};
+  _pcPronto();
+}
+
 // ─── Faltas ────────────────────────────────────────────────────────────
 function renderFaltas() {
   const list = document.getElementById('lista-faltas');

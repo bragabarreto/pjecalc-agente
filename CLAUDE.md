@@ -217,6 +217,68 @@ playwright_pjecalc.py (Automação)
 > → totalErros=0 → PJC. Protegido por `test_inv62`. Relacionado: #80-M (base
 > histórico da verba via click nativo + verificação da tabela, `test_inv61`).
 
+## Regra obrigatória — Nenhuma ocorrência ATIVA fora do período da verba (21/12/2026) — NÃO REVERTER
+
+> **Bloqueio em 93%** (0001534-42, 0001784-40, 0000343-59, 0001718-95): *"Todas
+> as ocorrências da verba X devem estar contidas no período estabelecido na
+> página parâmetro da verba"*. O período gravado estava certo; a grade era
+> ainda a do contrato inteiro, criada pelo Expresso. **Nunca alargar o período
+> da verba para contornar.**
+>
+> **Causa (medida no PJE-Calc 2.16.0 fora do servidor e no access log):**
+> 1. o Regerar pós-parâmetros não rodava e o registro dizia "✓". O bot marcava
+>    as verbas clicando em `selecionarTodos`, que dispara um POST próprio: com
+>    ele em voo a modal não abre (reproduzido com atraso ≥ 0,6 s); logo depois
+>    de um save A4J só o cabeçalho fica marcado e o servidor responde "É
+>    necessário selecionar pelo menos uma Verba" (58 respostas no servidor com
+>    o tamanho dessa recusa). O helper devolvia True nos dois casos;
+> 2. depois do **clique em Verbas no menu lateral**, o Regerar responde
+>    "Operação realizada com sucesso" e a grade gravada não muda, mesmo que a
+>    listagem seja aberta pela URL em seguida; aberta **pela URL logo após
+>    reabrir** o cálculo, o mesmo Regerar refaz a grade, com Manter ou com
+>    Sobrescrever (banco lido após cada um: 10 de 10, em dois casos). O do fim
+>    da Fase 4 vem depois de muitos cliques e não tinha efeito; com os do meio
+>    recusados (item 1), sobrava só ele. Os casos que passavam tinham outros
+>    Regerar depois da reabertura (os das INFORMADAS, na Fase 5.5). O motivo
+>    interno (conversa Seam aberta pelo clique) é hipótese.
+>
+> **Regra:** antes de liquidar, nenhuma ocorrência ativa de verba principal
+> mensal fora do período gravado, e todo mês do período com ocorrência.
+>
+> - **Helper `_regerar_com_modal_confirmacao`**: marca as linhas direto (sem
+>   clicar em `selecionarTodos`), confere a seleção, espera a RESPOSTA do POST e
+>   só devolve True com "Operação realizada com sucesso". Repete até 3 vezes;
+>   se o POST saiu e a resposta não veio, não navega (#80-H). `somente=[nomes]`
+>   regera só essas verbas e os reflexos delas.
+> - **Etapa A** `_conferir_grades_apos_parametros` (Fase 5.4: cálculo
+>   recém-reaberto, antes das edições de ocorrência): (1) abre a listagem pela
+>   **URL** (`_navegar_menu`, NUNCA `_navegar_menu_via_click`) e regera TODAS as
+>   verbas em Manter, que preserva o que já foi digitado nas INFORMADAS; (2)
+>   relê a grade das verbas mensais de período menor que o cálculo; se alguma
+>   não confere, reabre e repete, no máximo 2 vezes, com Sobrescrever só nas
+>   CALCULADAS que não bateram. O Sobrescrever GLOBAL revertido no #72 (inv41)
+>   continua proibido.
+>   **O passo 1 não é só pelo período:** com a grade antiga a liquidação passa
+>   e o valor pago do 13º, das férias e do aviso sai 0, e a média dos reflexos
+>   sai errada (medido: R$ 4,2 mil a maior num caso, férias sobre
+>   periculosidade 5.767,49 em vez de 4.165,82 noutro). Regerar com o cálculo
+>   reaberto devolveu os valores certos nos dois.
+> - **Etapa B** `_barreira_periodo_ocorrencias` (14.0b, depois dos filtros e
+>   antes de competências ativas e valores mensais): ocorrência inteiramente
+>   fora → desativada, salva e relida pelo `:ativo` (#80-CK), com pendência para
+>   conferir os demais meses (vieram da grade antiga); parcialmente fora ou mês
+>   sem linha → pendência, sem desativar (perderia dias devidos). Não regera
+>   (#80-EG).
+> - **Etapa C**: se a liquidação ainda devolver a mensagem, a barreira roda só
+>   nas verbas citadas e liquida-se mais UMA vez (no lugar da 2ª tentativa
+>   cega). Reflexo, verba não mensal ou erro persistente → para sem .PJC e diz
+>   verba, período, meses a mais e meses faltando. É a única exceção a "uma
+>   liquidação só" (#80-CX), e não refaz o filtro de férias.
+> - **Conferência** (`pjc_leitura.conferir_valores`, `ocorrencia_periodo`):
+>   ocorrência ativa fora do período e mês sem ocorrência; inativa não é erro.
+>
+> Testes: `tests/test_ocorrencias_fora_do_periodo.py`; `test_inv138` ajustado.
+
 ## Regra obrigatória — Multas e Indenizações: formulário confirmado, save verificado, conferência no PJC (20/12/2026) — NÃO REVERTER
 
 > **0001097-98 (18–19/12/2026):** multa por litigância de má-fé na prévia e
@@ -681,6 +743,71 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Planilha do Cartão de Ponto — quantidades mensais importadas por CSV (22/12/2026)
+
+> **Regra do usuário:** quando a sentença fixa QUANTIDADES (e não jornada) que
+> variam de mês para mês, elas entram pela página Cartão de Ponto > Visualizar
+> Cartão > "Importar - Gerar os Valores de Cartão de Ponto a Partir de Arquivo
+> Externo" (manual §10.3). "X horas extras POR DIA" sem outro critério conta os
+> **dias reais** de cada mês, nunca X × 22.
+>
+> | a sentença traz | lançamento |
+> |---|---|
+> | horários, escala | jornada no cartão (como sempre) |
+> | quantidade igual todo mês | `quantidade` INFORMADA |
+> | quantidade por dia, por faixa ou mês a mês (laudo, contracheque) | `planilha_cartao_ponto` + `IMPORTADA_DO_CARTAO` com o nome da coluna |
+> | jornada E quantidade variável no mesmo cálculo | jornada no cartão; quantidades nas Ocorrências da verba |
+>
+> **Medido no PJE-Calc 2.16.0:** a importação APAGA jornada e critérios; a verba
+> usa a quantidade da competência sem proporcionalizar nem descontar férias e
+> faltas; mês ausente vale zero sem aviso; célula vazia recusa o arquivo;
+> `10.5` é lido como 105 (só vírgula); até 16 colunas; o leitor é ISO-8859-1; a
+> verba com duas colunas vinculadas SOMA as duas.
+>
+> **Camadas** (`modules/planilha_cartao.py`):
+> - prompt §5.B: a IA emite `por_dia` (horas, dias da semana, feriados, faixa) e
+>   não faz a conta; ou `valores` mês a mês;
+> - normalizer (`normalizar`, depois de períodos, férias e cartões): multiplica
+>   pelos dias reais, com os feriados da tabela do PRÓPRIO PJE-Calc
+>   (`knowledge/pje_calc_official/feriados.json`: nacionais, estaduais,
+>   municipais, Carnaval, Sexta-feira Santa, Corpus Christi), gozos, faltas,
+>   admissão e dispensa. `valores_da_regra` guarda o último resultado: coluna
+>   editada na revisão não é recalculada; a não editada acompanha férias e
+>   faltas. Com jornada no mesmo cálculo, passa as quantidades para
+>   `ocorrencias_override.valores_mensais[].quantidade` da verba;
+> - schema: coluna inexistente, nome repetido, mês faltante e negativo viram
+>   pendência em `campos_faltantes`;
+> - prévia: tabela mês × coluna na seção Cartão de Ponto (aceita o CSV do
+>   modelo) e coluna Quantidade na tabela de Ocorrências;
+> - bot: `_importar_planilha_do_cartao` sobe o CSV, confere `tabOcorrencias`
+>   célula a célula, retry ×3 com Fechar+Reabrir, pendência se falhar;
+>   `_aplicar_valores_mensais_principal` passou a gravar a quantidade por
+>   competência da PRINCIPAL (antes só os reflexos, #80-EF, e era ignorada em
+>   silêncio);
+> - conferência pós-PJC (`conferir_pjc`): quantidades e coluna de cada verba.
+>
+> **Defeito corrigido no vínculo da coluna:** em
+> `_vincular_cartao_ponto_quantidade`, com a coluna declarada na prévia, o retry
+> reselecionava pela heurística do nome e vinculava uma segunda coluna. Nos 99
+> .PJC do servidor com vínculo não houve caso; no teste a HE 50% saiu
+> R$ 14.338,75 em vez de 12.845,00.
+>
+> **Validado em 22/12/2026** no PJE-Calc 2.16.0 fora do servidor, com caso
+> fictício e o código do app: (A) planilha com 2 colunas × 22 meses, HE 50% com
+> `por_dia` e HE 100% mês a mês, todas as ocorrências iguais à planilha; (B)
+> jornada + planilha, HE 100% nas Ocorrências, 22 de 22 iguais (alerta esperado:
+> "Quantidade foi alterado após a geração das ocorrências"). A contagem de dias
+> reais do app bateu nos 22 meses com a apuração da jornada equivalente feita
+> pelo próprio PJE-Calc. **No servidor (0001718-95,
+> 22/12/2026):** importação e vínculo certos e HE em ZERO — a grade ficou a
+> antiga porque o Regerar não teve efeito, e a conferência não acusou. Com a
+> Etapa A ("Nenhuma ocorrência ATIVA fora do período da verba") a mesma prévia
+> deu 107,95 / 91,24 / 98,67 no PJE-Calc local; `conferir_pjc` passou a comparar
+> a quantidade de cada ocorrência com a planilha. A planilha DEPENDE da Etapa A.
+> ⚠️ Sem extração real pela IA com o prompt novo. Testes: `tests/test_planilha_cartao.py`.
+
+---
+
 ## Andamento da automação (0–100%) — barra na página e avisos pelo conector (06/12/2026)
 
 > `modules/progresso_automacao.py` deriva o percentual **do registro** da
@@ -913,6 +1040,10 @@ playwright_pjecalc.py (Automação)
 >   muda a ocorrência para valor informado. Releitura da grade após o save,
 >   até 3 gravações; competência sem linha, linha inativa ou valor que não
 >   fixou → pendência.
+> - **Devido 0 em verba CALCULADA (21/12/2026):** campo vazio = calculado;
+>   `valor_devido: 0` = zerar a ocorrência. O vazio era lido como zero e a ordem
+>   nunca era gravada. Conferido no PJE-Calc 2.16.0: depois do save o campo
+>   mostra "0,00" (não volta a vazio), então a releitura confirma sem repetir.
 > - **Gate pós-PJC** (`_verificar_escopo_deferido_pjc`): `ocorrencias_divergentes`
 >   (devido/pago da prévia × PJC, e pago em competência não listada) e
 >   `ocorrencias_nao_aplicadas` — aparecem na página do cálculo e no
@@ -1637,7 +1768,9 @@ SALÁRIO RETIDO (Expresso, CALCULADO+MENSAL, período 1 mês em contrato de 20
 meses): ocorrências do contrato inteiro ficavam fora do período após o ajuste
 ("descompasso"); Regerar Manter não as remove. Fix: no Regerar pós-parâmetros,
 `sobrescrever=True` SOMENTE quando `_verba_periodo_curto(v)` (subconjunto
-estrito do cálculo) E `_ocorrencias_editadas=False` (Regerar é global —
+estrito do cálculo) (⚠ corrigido em 21/12/2026: Manter também recria a grade
+pelo período; o que falhava era o Regerar não rodar ou não persistir na mesma
+conversa) E `_ocorrencias_editadas=False` (Regerar é global —
 apagaria valorDevido de INFORMADO já editado), com re-anchor da listagem
 pós-Sobrescrever (salvaguarda contra regressão `312839e` "listagem vazia
 mid-loop"). Log SSE agora persiste em `<store>/logs/<sessao>_automation.log`
@@ -2810,6 +2943,12 @@ remove a verba autônoma, injeta reflexos, exclui MULTA/INDENIZAÇÃO/DEDUÇÕES
 > porque é um modal HTML, não dialog nativo do browser. Bug histórico
 > documentado em commit `e9dd13f` (25/05/2026): bot anterior deixava o modal
 > aberto, bloqueando navegação subsequente (`linkOcorrencias` falhava).
+>
+> ⚠️ **21/12/2026:** sucesso do Regerar = resposta "Operação realizada com
+> sucesso" do servidor, e ainda assim não muda a grade se o menu Verbas foi
+> aberto por clique naquela conversa: reabrir, abrir pela URL e reler (ver
+> "Nenhuma ocorrência ATIVA fora do período da verba"). Os dois modos recriam a grade pelo período; Manter recopia os campos
+> editados das ocorrências de mesmas datas.
 >
 > **Sobrescrever vs Manter:**
 > - `sobrescrever=True` → descarta ocorrências antigas. Usar em PROATIVO antes

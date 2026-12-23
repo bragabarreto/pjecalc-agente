@@ -1777,6 +1777,36 @@ def eh_verba_de_fgts(*nomes: Optional[str]) -> bool:
 # ─── Modelo Top-Level ─────────────────────────────────────────────────────
 
 
+class QuantidadePorDia(BaseModel):
+    """Quantidade fixada POR DIA na sentença; o app multiplica pelos dias reais
+    de cada mês (modules/planilha_cartao.py)."""
+    inicio: Optional[str] = None                 # DD/MM/AAAA; vazio = período da verba
+    fim: Optional[str] = None
+    horas: float = Field(gt=0)
+    dias_semana: list[Literal["SEG", "TER", "QUA", "QUI", "SEX", "SAB", "DOM"]] = Field(default_factory=list)
+    feriados: Literal["EXCLUIR", "INCLUIR", "SOMENTE"] = "EXCLUIR"
+
+
+class QuantidadeDoMes(BaseModel):
+    mes: str                                     # MM/AAAA
+    quantidade: Optional[float] = None
+
+
+class ColunaPlanilhaCartao(BaseModel):
+    nome: str = ""
+    valores: list[QuantidadeDoMes] = Field(default_factory=list)
+    por_dia: list[QuantidadePorDia] = Field(default_factory=list)
+    # Último resultado da regra por dia: enquanto `valores` for igual a ele, a
+    # coluna é recalculada quando férias ou faltas mudam na revisão.
+    valores_da_regra: Optional[dict[str, float]] = None
+
+
+class PlanilhaCartaoPonto(BaseModel):
+    """Cartão de Ponto > Visualizar Cartão > Importar: quantidades mensais por
+    coluna, em vez da jornada. A importação APAGA a jornada lançada."""
+    colunas: list[ColunaPlanilhaCartao] = Field(default_factory=list)
+
+
 class PreviaCalculoV2(BaseModel):
     model_config = ConfigDict(extra="allow")  # tolera campos extras/futuros do Projeto Claude
 
@@ -1791,6 +1821,7 @@ class PreviaCalculoV2(BaseModel):
     """Cartão de ponto único (formato legacy). Use cartoes_de_ponto quando
     a sentença reconhece >1 período de jornada distintos. Normalizer
     migra singular para list[1] automaticamente."""
+    planilha_cartao_ponto: Optional[PlanilhaCartaoPonto] = None
     cartoes_de_ponto: list[CartaoDePonto] = Field(default_factory=list)
     """Lista de cartões de ponto (1+ cartões para múltiplos períodos de
     jornada distintos). Cada item tem seu próprio data_inicial/data_final
@@ -1895,7 +1926,7 @@ class PreviaCalculoV2(BaseModel):
                             self.meta.validacao.campos_faltantes.append(
                                 f"verbas_principais[{v.id}] '{v.nome_sentenca}': "
                                 f"quantidade.tipo=INFORMADA exige valor > 0. "
-                                f"Use a tabela de conversão (X HE/dia × 22 = mensal). "
+                                f"Quantidade por dia ou variável por mês vai em planilha_cartao_ponto. "
                                 f"Se a sentença NÃO fixar quantidade, use "
                                 f"quantidade.tipo=IMPORTADA_DO_CARTAO e preencha cartao_de_ponto."
                             )
@@ -1905,6 +1936,7 @@ class PreviaCalculoV2(BaseModel):
                             q.tipo == TipoQuantidade.IMPORTADA_DO_CARTAO
                             and self.cartao_de_ponto is None
                             and not self.cartoes_de_ponto
+                            and not (self.planilha_cartao_ponto and self.planilha_cartao_ponto.colunas)
                         ):
                             self.meta.validacao.campos_faltantes.append(
                                 f"verbas_principais[{v.id}] '{v.nome_sentenca}': "
@@ -1913,6 +1945,11 @@ class PreviaCalculoV2(BaseModel):
                                 f"(seção 5 do prompt). Sem o cartão, PJE-Calc não tem como "
                                 f"apurar HE mês a mês."
                             )
+
+        # 3b. Planilha do cartão de ponto (quantidades mensais importadas)
+        if self.planilha_cartao_ponto and self.planilha_cartao_ponto.colunas:
+            from modules.planilha_cartao import pendencias
+            self.meta.validacao.campos_faltantes.extend(pendencias(self.model_dump(mode="json")))
 
         # 4. Justa causa / pedido de demissão (Súmula 171) — FLAG de revisão
         # para FÉRIAS/13º standalone. NÃO removemos aqui (férias VENCIDAS são

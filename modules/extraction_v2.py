@@ -95,6 +95,7 @@ Sua tarefa é analisar uma sentença trabalhista e extrair TODOS os dados necess
   "historico_salarial": [ ... ],
   "verbas_principais": [ ... ],
   "cartao_de_ponto": null | { ... },
+  "planilha_cartao_ponto": null | { "colunas": [ ... ] },   // §5.B — quantidades mensais que variam
   "faltas": [],
   "ferias": { "periodos": [], "ferias_coletivas_inicio_primeiro_ano": null, "prazo_ferias_proporcionais": null },
   "fgts": { ... },
@@ -1053,31 +1054,24 @@ MUTUAMENTE EXCLUSIVAS**, escolhidas pela LEITURA da sentença:
 
 ---
 
-#### ⚖️ ÁRVORE DE DECISÃO — INFORMADA × IMPORTADA_DO_CARTAO
+#### ⚖️ ÁRVORE DE DECISÃO — INFORMADA × PLANILHA × JORNADA
 
 ```
-Leia a parte da sentença sobre HE. Pergunte:
+Leia a parte da sentença sobre HE (e intervalos, adicional noturno, sobreaviso). Pergunte:
 │
-├── A sentença FIXA explicitamente a quantidade de HE?
-│   (ex.: "2 HE diárias", "44ª semanal extrapolada", "10 HE/mês",
-│         valor calculado direto pelo juiz como "30 HE/mês durante o contrato")
-│   │
+├── A sentença descreve uma JORNADA (horários, escala, intervalos) e manda apurar?
+│   (ex.: "trabalhava das 7h às 19h de seg a sáb, com 1h intervalo", "escala 12x36")
+│   └── SIM → Opção B: `quantidade.tipo = "IMPORTADA_DO_CARTAO"` + `cartao_de_ponto` (§5)
+│
+├── A sentença FIXA a quantidade, e ela é A MESMA em todos os meses?
+│   (ex.: "30 HE por mês", "12 HE semanais")
 │   └── SIM → Opção A: `quantidade.tipo = "INFORMADA"` com `valor` MENSAL
-│             ❌ NÃO preencha `cartao_de_ponto` (deixe null)
 │
-└── A sentença descreve uma JORNADA (horários, escala, intervalos)
-    e cabe ao perito apurar as HE excedentes?
-    (ex.: "trabalhava das 7h às 19h de seg a sáb, com 1h intervalo",
-          "escala 12x36 noturna", "deveria ter intervalo de 1h e não tinha")
-    │
-    └── SIM → Opção B: `quantidade.tipo = "IMPORTADA_DO_CARTAO"`
-              ✅ PREENCHA `cartao_de_ponto` (seção 5) com a jornada da sentença
-              (mesmas datas data_inicial/data_final da verba HE)
+└── A sentença FIXA a quantidade, e ela MUDA de mês para mês?
+    (ex.: "2 HE POR DIA de trabalho", "40 HE/mês até 2023 e 20 depois",
+          "conforme a planilha/o laudo/os contracheques, mês a mês")
+    └── SIM → Opção C: `quantidade.tipo = "IMPORTADA_DO_CARTAO"` + `planilha_cartao_ponto` (§5.B)
 ```
-
-**Regra de ouro**: a Opção A é **mais simples e robusta** — use sempre que a sentença
-deixar a quantidade calculável. A Opção B é **necessária** quando há cartões a apurar,
-intervalos descumpridos, escalas complexas, etc.
 
 ---
 
@@ -1091,18 +1085,21 @@ intervalos descumpridos, escalas complexas, etc.
 
 | Como a sentença descreveu | Cálculo | Exemplo |
 |---|---|---|
-| `X horas extras DIÁRIAS` (jornada de 5d/sem) | `X × 22` | 2 HE/dia → 44 HE/mês |
+| `X horas extras DIÁRIAS` ou "por dia de trabalho" | **NÃO usar `X × 22`** → Opção C com `por_dia` (dias reais de cada mês) | 2 HE/dia → 46 em mês de 23 dias úteis |
 | `X horas extras SEMANAIS` (calendário civil) | `round(X × 4.33, 1)` | 12 HE/sem → 51,9 HE/mês |
 | `X horas extras MENSAIS` | `X` (uso direto) | 30 HE/mês → 30 |
 | `X horas extras ANUAIS` | `round(X / 12, 1)` | 360/ano → 30/mês |
 | Excedentes da **44ª semanal** com escala 6×1 (6h diárias + sáb) | escala já gera 4h sáb. Ajuste a divisor=44 e qtd=1 | — |
-| Excedentes da **8ª diária** (Súmula 264/TST) em jornada de 8h+1 (9h totais) | 1h excedente × 22 = `22` | excedente padrão CLT |
+| Excedentes da **8ª diária** (Súmula 264/TST) em jornada de 8h+1 (9h totais) | 1h excedente POR DIA → Opção C com `por_dia` `horas: 1` | — |
 | `excedentes da 220ª mensal` | sem extrapolação → **valor=0** ou usar Opção B | sem direito reconhecido |
 | Sentença manda **"calcular como na inicial"** ou refere petição | EXTRAIR da petição/laudo. Se inalcançável → Opção B + cartão | — |
 | Sentença dá **apenas a fórmula** sem qtd (ex.: divisor 220, mult. 50%) | quantidade ainda obrigatória → Opção B (mais seguro) | — |
 
 **⚠️ NUNCA preencha `valor: 0` ou `valor: null`** em Opção A. Se a sentença não fixar
 quantidade, use Opção B em vez de zerar (zero impede a apuração).
+
+Se a própria sentença fixar o número de dias ("2 HE por dia, 22 dias por mês"), a
+quantidade é a mesma todo mês: Opção A com o produto (44).
 
 ---
 
@@ -1143,6 +1140,18 @@ de ponto** — situações em que o PJE-Calc precisa apurar mensalmente a partir
 > véspera + o início do próprio dia (ex.: 00:00→06:00 e 17:00→23:59); a sobra
 > do último dia trabalhado cai na linha da folga. **NUNCA** emita turno com
 > saída `00:00`/`24:00` nem turno que cruze a meia-noite na mesma linha.
+
+---
+
+#### 🅲 Opção C — PLANILHA de quantidades (quantidade fixada que varia por mês)
+
+```json
+"quantidade": {"tipo": "IMPORTADA_DO_CARTAO", "tipo_cartao_ponto": "HE 50"}
+```
+
+`tipo_cartao_ponto` = o `nome` da coluna de `planilha_cartao_ponto` (§5.B). Uma coluna
+por quantidade distinta: HE 50% e HE 100% são duas colunas; duas verbas com a MESMA
+quantidade usam a mesma coluna.
 
 ---
 
@@ -1796,7 +1805,8 @@ Casos típicos de cartão `null`:
 - Indenizações por dano moral / material / arts. 9.029, 477, etc.
 
 Casos onde cartão é OBRIGATÓRIO (não-null):
-- HE com `quantidade.tipo = IMPORTADA_DO_CARTAO` (perito deve apurar)
+- HE com `quantidade.tipo = IMPORTADA_DO_CARTAO` apurada pela JORNADA (Opção B). Na
+  Opção C (quantidades mensais) o cartão fica `null` e vai `planilha_cartao_ponto` (§5.B)
 - RSR / Intervalo intrajornada com apuração pelo cartão
 - Adicional noturno com horários específicos a apurar
 
@@ -2061,6 +2071,42 @@ Liste TODOS os sábados (ou dias específicos) com a jornada exata. Apagar dia i
 | "seg-sex 7-18 + sáb ALTERNADOS 7-15" | PROGRAMACAO | programacao_semanal (sáb=[]) | ocorrencias_override (cada sáb trabalhado) |
 | "escala 12x36" | ESCALA | escala (DOZE_POR_TRINTA_E_SEIS) | — |
 | "jornada variável" (sem padrão) | LIVRE | — | ocorrencias_override (todos os dias) |
+
+
+## 5.B PLANILHA_CARTAO_PONTO — quantidades mensais (Opção C)
+
+> **⚠️ INVARIANTE PERMANENTE — QUANTIDADE POR DIA = DIAS REAIS — NÃO REVERTER**
+> "X horas extras por dia" sem outro critério conta os dias efetivamente trabalháveis
+> de cada mês (sem férias, faltas, feriados nem dias fora do contrato), nunca X × 22.
+> **NÃO faça essa conta**: emita `por_dia` e deixe `valores` vazio — o app calcula os
+> meses pelo calendário e pelas férias e faltas da prévia.
+
+```json
+"planilha_cartao_ponto": {
+  "colunas": [
+    {"nome": "HE 50", "valores": [],
+     "por_dia": [{"inicio": null, "fim": null, "horas": 2.0,
+                  "dias_semana": ["SEG","TER","QUA","QUI","SEX"], "feriados": "EXCLUIR"}]},
+    {"nome": "HE 100", "por_dia": [],
+     "valores": [{"mes": "01/2024", "quantidade": 8.0}, {"mes": "02/2024", "quantidade": 0}]}
+  ]
+}
+```
+
+- **`por_dia`**: `horas` em decimal (1h30 = 1.5). `dias_semana` = os dias em que a
+  sentença reconhece a sobrejornada; vazio = segunda a sexta (e sábado, se dia útil).
+  `feriados`: `EXCLUIR` (padrão) | `INCLUIR` (também trabalhava em feriados) | `SOMENTE`
+  (coluna só dos feriados). `inicio`/`fim` (DD/MM/AAAA) quando a quantidade muda no
+  curso do contrato: uma regra por faixa. Domingos: `dias_semana: ["DOM"]`.
+- **`valores`**: quando a fonte traz o número de cada mês (laudo, contracheques,
+  planilha) ou a quantidade mensal muda por faixa. Emita TODOS os meses do período da
+  verba, com `0` onde nada é devido: mês ausente vira zero sem aviso no PJE-Calc.
+  Meses de início e fim incompletos: quantidade já proporcional.
+- `nome` curto, único, sem `;` nem aspas. No máximo 15 colunas.
+- Os meses importados NÃO sofrem desconto de férias ou faltas pelo PJE-Calc.
+- Sem quantidade variável: `"planilha_cartao_ponto": null`.
+- Havendo no mesmo caso uma verba por JORNADA e outra por quantidade variável, emita
+  `cartao_de_ponto` E `planilha_cartao_ponto`: o app concilia os dois.
 
 # 6. FALTAS, FERIAS
 
