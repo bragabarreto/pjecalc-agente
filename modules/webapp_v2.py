@@ -611,12 +611,15 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
                         f"<ul>{_itens}</ul>")
                 for _pf in _esc.get("fgts_nao_aplicado", []):
                     _eb.append(f"<p><b>FGTS</b> — a automação não aplicou: {_pf}</p>")
+                for _pf in _esc.get("faltas_nao_lancadas", []):
+                    _eb.append(f"<p><b>Faltas</b> — não lançada no PJE-Calc: {_pf}. Férias e verbas "
+                               f"saem sem o desconto dela.</p>")
                 _esc_html = (
                     '<div style="background:#f8d7da;color:#842029;padding:10px 14px;'
                     'border-radius:6px;margin:0.8rem 0;font-size:0.88rem;">'
                     "🛑 <b>PJC diverge do deferido</b> — competências de 13º/férias "
                     "além da condenação, verba cujo período da prévia não "
-                    "chegou ao PJC, cartão de ponto sem apuração ou FGTS "
+                    "chegou ao PJC, cartão de ponto sem apuração, falta não lançada ou FGTS "
                     "diferente da prévia. A liquidação fecha sem erro, mas o "
                     "cálculo não obedece ao título executivo:" + "".join(_eb) +
                     '<span style="color:#6c757d;">Após zerar, Regerar '

@@ -808,6 +808,32 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## Regra obrigatória — Página Faltas: por clique no menu, conferida na listagem (24/12/2026) — NÃO REVERTER
+
+> As faltas da prévia não entravam no cálculo (`<faltas>` vazio no PJC, só ⚠ no
+> registro): férias e verbas saíam sem o desconto. Duas causas:
+> 1. `fase_faltas` abria `falta.jsf` pela URL; sem o `iniciar()` do apresentador
+>    o Salvar responde **500** (mesma classe do #80-CU em Férias);
+> 2. "Falta Justificada" tem envio A4J próprio; com ele em voo o clique em
+>    Salvar se perdia e a justificada não entrava.
+>
+> **Fix:** `_navegar_menu_via_click`; `expect_response` no checkbox e no Salvar;
+> sucesso = linha (início, fim, justificada, reinicia) na listagem; até 3
+> tentativas com reabertura, repetindo só as que faltam; o que não entrar vira
+> 🛑 + pendência `faltas_nao_lancadas` (gate pós-PJC, que também compara a
+> quantidade com `<faltas>`, e página do cálculo). A Data Final é escrita depois
+> da Inicial (o blur desta sugere aquela).
+>
+> **Medido** no PJE-Calc 2.16.0 fora do servidor, automação completa, caso
+> fictício: 5 de 5 faltas no PJC (justificadas com e sem texto); período
+> aquisitivo com 9 faltas injustificadas com prazo 24, sugerido pelo PJE-Calc.
+> Sem execução no servidor. ⚠️ O primeiro cálculo depois de ligar o PJE-Calc
+> falhou na Fase 1 em 2 de 3 inícios locais ("row is unavailable" em
+> `calculo.xhtml`) — não investigado.
+> Testes: `tests/test_fase_faltas.py`.
+
+---
+
 ## Andamento da automação (0–100%) — barra na página e avisos pelo conector (06/12/2026)
 
 > `modules/progresso_automacao.py` deriva o percentual **do registro** da
@@ -1231,10 +1257,6 @@ playwright_pjecalc.py (Automação)
 > com base cheia (marcada: 428,57 e 566,67). 6 de 6 valores (base + recolhido)
 > gravados e mantidos na liquidação; conferência sem pendência. Sem execução no
 > servidor.
-> ⚠️ **Página Faltas (defeito anterior, NÃO corrigido):** `fase_faltas` abre
-> `falta.jsf` pela URL; o "incluir" responde 500 e a falta não entra no cálculo
-> (só ⚠ no registro) — não reduz férias nem as verbas. Aberta por clique no
-> menu, incluiu as injustificadas; a justificada sem justificativa não entrou.
 >
 > **Camadas:** `historico_salarial[].incidencias.proporcionalizar_fgts` (schema,
 > padrão `false`; prompt só manda `true` com ordem da sentença); prévia mostra o

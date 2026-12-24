@@ -13982,19 +13982,88 @@ class PlaywrightAutomatorV2:
         else:
             self.log(f"  ✓ Overrides aplicados e CONFIRMADOS em {len(por_mes)} mês(es)")
 
+    def _ler_faltas_lancadas(self, esperar: tuple | None = None) -> list[tuple]:
+        """Linhas da listagem de `falta.jsf`: (início, fim, justificada,
+        reinicia). Com `esperar`, aguarda até 5 s essa linha aparecer."""
+        for t in range(10):
+            linhas = [tuple(x) for x in self._page.evaluate(
+                """() => [...document.querySelectorAll("[id^='formulario:listagem:'][id$=':inicio']")].map(el => {
+                    const p = el.id.slice(0, -'inicio'.length);
+                    const t = (s) => (document.getElementById(p + s)?.textContent || '').trim();
+                    return [t('inicio'), t('fim'), t('justificada') === 'Sim', t('reiniciaFerias') === 'Sim'];
+                })"""
+            ) or []]
+            if esperar is None or esperar in linhas:
+                break
+            self._page.wait_for_timeout(500)
+        return linhas
+
+    def _incluir_falta(self, f, chave: tuple) -> bool:
+        """Preenche e salva UMA falta; sucesso = linha na listagem."""
+        def _post(acao):
+            with self._page.expect_response(
+                    lambda r: "falta" in r.url and r.request.method == "POST", timeout=20000) as resp:
+                acao()
+            if resp.value.status >= 500:
+                raise RuntimeError(f"o PJE-Calc respondeu {resp.value.status}")
+            self._page.wait_for_timeout(300)
+
+        # A Data Inicial sugere a Final ao perder o foco: a Final vem depois.
+        self._preencher("dataInicioPeriodoFaltaInputDate", f.data_inicio)
+        self._preencher("dataTerminoPeriodoFaltaInputDate", f.data_fim)
+        # "Falta Justificada" tem envio próprio; clicar em Salvar com ele em voo
+        # perdia o clique e a falta não entrava.
+        cb = self._page.locator("input[type='checkbox'][id$=':faltaJustificada']").first
+        if cb.is_checked() != bool(f.justificada):
+            _post(lambda: cb.click(timeout=5000))
+        self._marcar_checkbox_se_diferente("reiniciaFerias", f.reinicia_ferias)
+        if f.justificativa:
+            self._preencher("justificativaDaFalta", f.justificativa[:200], obrigatorio=False)
+        lidas = (self._ler_valor_input("dataInicioPeriodoFaltaInputDate"),
+                 self._ler_valor_input("dataTerminoPeriodoFaltaInputDate"))
+        if lidas != (f.data_inicio, f.data_fim):
+            raise RuntimeError(f"datas não fixaram no formulário ({lidas[0]} a {lidas[1]})")
+        _post(lambda: self._page.locator("a[id$=':cmdIncluirFalta']").first.click(force=True, timeout=10000))
+        return chave in self._ler_faltas_lancadas(esperar=chave)
+
     def fase_faltas(self) -> None:
+        """Página Faltas, aberta por CLIQUE no menu: pela URL o `iniciar()` do
+        apresentador não roda e o Salvar responde 500 (como em Férias, #80-CU).
+        Cada falta é conferida na listagem; a que não entra vira pendência."""
         self.log("Fase 2a — Faltas")
-        self._navegar_menu("li_calculo_faltas")
-        for f in self.previa.faltas:
-            self._preencher("dataInicioPeriodoFaltaInputDate", f.data_inicio)
-            self._preencher("dataTerminoPeriodoFaltaInputDate", f.data_fim)
-            self._marcar_checkbox("faltaJustificada", f.justificada)
-            self._marcar_checkbox("reiniciaFerias", f.reinicia_ferias)
-            if f.justificativa:
-                self._preencher("justificativaDaFalta", f.justificativa, obrigatorio=False)
-            self._clicar("cmdIncluirFalta")
-            self._aguardar_ajax()
-        self.log("Fase 6 concluída")
+        pend = {(f.data_inicio, f.data_fim, bool(f.justificada), bool(f.reinicia_ferias)): f
+                for f in self.previa.faltas}
+        total, motivo = len(pend), "página Faltas não abriu"
+        for tent in range(1, 4):
+            try:
+                if tent > 1:
+                    self._fechar_e_reabrir_calculo(contexto=f"Faltas t{tent}")
+                self._aguardar_servidor_ocioso(contexto="pré-Faltas")
+                self._navegar_menu_via_click("li_calculo_faltas")
+                self._page.wait_for_selector("a[id$=':cmdIncluirFalta']", state="visible", timeout=20000)
+                ja = self._ler_faltas_lancadas()
+                for chave in [k for k in pend if k in ja]:
+                    pend.pop(chave)
+                for chave, f in list(pend.items()):
+                    if self._incluir_falta(f, chave):
+                        pend.pop(chave)
+                        self.log(f"  ✓ Falta {f.data_inicio} a {f.data_fim} na listagem")
+                        continue
+                    msgs = self._page.evaluate(
+                        """() => [...new Set([...document.querySelectorAll('.rich-messages, .rich-message, .rich-tool-tip')]
+                            .map(e => e.textContent.trim()).filter(t => /inv[aá]lid|obrigat|deve|n[aã]o pode|coincid|erro/i.test(t)))]"""
+                    ) or []
+                    motivo = "; ".join(msgs)[:200] or "não apareceu na listagem depois do Salvar"
+                    self.log(f"  ⚠ Falta {f.data_inicio} a {f.data_fim} não entrou ({tent}/3): {motivo}")
+            except Exception as e:
+                motivo = str(e).splitlines()[0][:160]
+                self.log(f"  ⚠ Faltas (tentativa {tent}/3): {motivo}")
+            if not pend:
+                self.log(f"Fase 2a concluída — {total} falta(s) conferida(s) na listagem")
+                return
+        self._pendencias_faltas = [f"{k[0]} a {k[1]}: {motivo}" for k in pend]
+        self.log("🛑 Fase 2a concluída COM PENDÊNCIA — falta(s) da prévia NÃO lançada(s) no PJE-Calc: "
+                 + "; ".join(self._pendencias_faltas))
 
     # ── #80-EL — gozo de férias escrito e VERIFICADO; recusa do save lida ──
     def _ler_valor_input(self, dom_id: str):
@@ -18654,6 +18723,19 @@ class PlaywrightAutomatorV2:
             res["ok"] = False
             res["multas_nao_lancadas"] = _pm
 
+        # ── Faltas da prévia que não estão no PJC ──
+        _pfa = list(getattr(self, "_pendencias_faltas", []) or [])
+        try:
+            _n_pjc = len(root.findall("faltas/Set/Falta"))
+            _n_prev = len({(f.data_inicio, f.data_fim) for f in self.previa.faltas})
+            if _n_pjc < _n_prev and not _pfa:
+                _pfa = [f"{_n_prev} falta(s) na prévia e {_n_pjc} no PJC"]
+        except Exception as _e:
+            self.log(f"  ⚠ guarda das faltas falhou: {str(_e)[:120]}")
+        if _pfa:
+            res["ok"] = False
+            res["faltas_nao_lancadas"] = _pfa
+
         # ── #80-CU: períodos aquisitivos que não chegaram ao PJE-Calc ──
         _pf = list(getattr(self, "_pendencias_ferias", []) or [])
         if _pf:
@@ -18706,6 +18788,8 @@ class PlaywrightAutomatorV2:
                 self.log(f"      • {pv_['verba']}: período da prévia {pv_['previa']} "
                          f"NÃO chegou ao PJC (lá está {pv_['pjc']}) — save de "
                          f"parâmetros dessa verba não persistiu")
+            for _m in res.get("faltas_nao_lancadas", []):
+                self.log(f"      • falta NÃO lançada no PJE-Calc ({_m}) — férias e verbas saem sem o desconto dela")
             for _m in res.get("ferias_save_recusado", []):
                 self.log(f"      • #80-EL aba Férias NÃO salva ({_m}) — situações e "
                          f"gozos da prévia não chegaram ao PJE-Calc; ocorrências de "
