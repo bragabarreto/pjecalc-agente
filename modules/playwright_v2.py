@@ -197,6 +197,11 @@ class PlaywrightAutomatorV2:
         # alguma página caia em window.confirm em vez do jConfirm modal.
         # Sem isso, o save fica pendente esperando interação humana.
         self._page.on("dialog", lambda d: d.accept())
+        # Envios (POST) ainda sem resposta — ver `_aguardar_envios`.
+        self._envios_em_voo = set()
+        self._page.on("request", lambda r: r.method == "POST" and self._envios_em_voo.add(r))
+        self._page.on("requestfinished", lambda r: self._envios_em_voo.discard(r))
+        self._page.on("requestfailed", lambda r: self._envios_em_voo.discard(r))
         self.log(f"✓ Browser Firefox iniciado (download dir: {self._download_dir})")
         return self
 
@@ -613,7 +618,9 @@ class PlaywrightAutomatorV2:
                 // Setar valor diretamente
                 el.value = valor;
                 // Disparar todos os eventos relevantes em sequência
-                ['focus','input','keyup','change','blur'].forEach(evt => {
+                // `blur` vai à parte: change e blur têm envio próprio (oninputchange
+                // e oninputblur) e não podem sair juntos.
+                ['focus','input','keyup','change'].forEach(evt => {
                     try {
                         el.dispatchEvent(new Event(evt, {bubbles: true, cancelable: true}));
                     } catch (e) {}
@@ -633,6 +640,11 @@ class PlaywrightAutomatorV2:
             }""",
             {"id": real_id, "valor": valor},
         )
+        self._aguardar_envios()
+        self._page.evaluate(
+            """id => document.getElementById(id)?.dispatchEvent(
+                new Event('blur', {bubbles: true, cancelable: true}))""", real_id)
+        self._aguardar_envios()
         # Aguardar AJAX a4j que o onchange dispara
         self._aguardar_ajax(3000)
         self._page.wait_for_timeout(500)
@@ -652,6 +664,7 @@ class PlaywrightAutomatorV2:
         try:
             locator.fill(valor)
             locator.press("Tab")
+            self._aguardar_envios()
             self._aguardar_ajax(3000)
             try:
                 _apos = locator.input_value(timeout=1000)
@@ -960,6 +973,22 @@ class PlaywrightAutomatorV2:
             self._page.wait_for_load_state("networkidle", timeout=timeout_ms)
         except Exception:
             pass
+
+    def _aguardar_envios(self, timeout_ms: int = 20000) -> None:
+        """Espera a resposta dos envios A4J já disparados pela página.
+
+        `_aguardar_ajax` (networkidle) volta na hora após um evento A4J. Dois
+        envios simultâneos na página Dados do Cálculo derrubam o segundo com
+        500 ("row is unavailable") e o cálculo nem chega a ser criado."""
+        self._page.wait_for_timeout(80)
+        voo = getattr(self, "_envios_em_voo", None)
+        passos = timeout_ms // 50
+        while voo and passos > 0:
+            self._page.wait_for_timeout(50)
+            passos -= 1
+        if voo:
+            self.log(f"  ⚠ envio sem resposta em {timeout_ms // 1000}s — prosseguindo")
+            voo.clear()
 
     def _aguardar_servidor_ocioso(self, contexto: str = "", ciclos: int = 14) -> None:
         """#80-H (GEOVANA 0000627-04, causa raiz comum — escolha do usuário
@@ -2240,8 +2269,9 @@ class PlaywrightAutomatorV2:
         pc = self.previa.parametros_calculo
         # Estado/Município
         self._selecionar("estado", pc.estado_uf)
-        self._aguardar_ajax(3000)
+        self._aguardar_envios()
         self._selecionar("municipio", pc.municipio)
+        self._aguardar_envios()
 
         # Datas
         self._preencher("dataAdmissaoInputDate", pc.data_admissao)
@@ -2255,6 +2285,7 @@ class PlaywrightAutomatorV2:
 
         # Prescrição
         self._marcar_checkbox("prescricaoQuinquenal", pc.prescricao_quinquenal)
+        self._aguardar_envios()
         self._marcar_checkbox("prescricaoFgts", pc.prescricao_fgts)
 
         # Remunerações
@@ -2264,6 +2295,7 @@ class PlaywrightAutomatorV2:
 
         # Aviso prévio
         self._selecionar("apuracaoPrazoDoAvisoPrevio", pc.apuracao_aviso_previo.value)
+        self._aguardar_envios()
         self._aguardar_ajax(3000)
         # Quando APURACAO_INFORMADA, o PJE-Calc renderiza o campo
         # 'prazoAvisoInformado' (Quantidade, obrigatório). Os dias vêm da prévia
@@ -14033,7 +14065,7 @@ class PlaywrightAutomatorV2:
         self.log("Fase 2a — Faltas")
         pend = {(f.data_inicio, f.data_fim, bool(f.justificada), bool(f.reinicia_ferias)): f
                 for f in self.previa.faltas}
-        total, motivo = len(pend), "página Faltas não abriu"
+        total, motivos = len(pend), {}
         for tent in range(1, 4):
             try:
                 if tent > 1:
@@ -14051,17 +14083,19 @@ class PlaywrightAutomatorV2:
                         continue
                     msgs = self._page.evaluate(
                         """() => [...new Set([...document.querySelectorAll('.rich-messages, .rich-message, .rich-tool-tip')]
-                            .map(e => e.textContent.trim()).filter(t => /inv[aá]lid|obrigat|deve|n[aã]o pode|coincid|erro/i.test(t)))]"""
+                            .map(e => e.textContent.split('//<![CDATA[')[0].replace(/\\s+/g, ' ').trim()).filter(t => /inv[aá]lid|obrigat|deve|n[aã]o pode|coincid|erro/i.test(t)))]"""
                     ) or []
-                    motivo = "; ".join(msgs)[:200] or "não apareceu na listagem depois do Salvar"
+                    motivo = motivos[chave] = "; ".join(msgs)[:200] or "não apareceu na listagem depois do Salvar"
                     self.log(f"  ⚠ Falta {f.data_inicio} a {f.data_fim} não entrou ({tent}/3): {motivo}")
             except Exception as e:
                 motivo = str(e).splitlines()[0][:160]
+                for chave in pend:
+                    motivos.setdefault(chave, motivo)
                 self.log(f"  ⚠ Faltas (tentativa {tent}/3): {motivo}")
             if not pend:
                 self.log(f"Fase 2a concluída — {total} falta(s) conferida(s) na listagem")
                 return
-        self._pendencias_faltas = [f"{k[0]} a {k[1]}: {motivo}" for k in pend]
+        self._pendencias_faltas = [f"{k[0]} a {k[1]}: {motivos[k]}" for k in pend]
         self.log("🛑 Fase 2a concluída COM PENDÊNCIA — falta(s) da prévia NÃO lançada(s) no PJE-Calc: "
                  + "; ".join(self._pendencias_faltas))
 

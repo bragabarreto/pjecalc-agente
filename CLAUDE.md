@@ -827,10 +827,30 @@ playwright_pjecalc.py (Automação)
 > **Medido** no PJE-Calc 2.16.0 fora do servidor, automação completa, caso
 > fictício: 5 de 5 faltas no PJC (justificadas com e sem texto); período
 > aquisitivo com 9 faltas injustificadas com prazo 24, sugerido pelo PJE-Calc.
-> Sem execução no servidor. ⚠️ O primeiro cálculo depois de ligar o PJE-Calc
-> falhou na Fase 1 em 2 de 3 inícios locais ("row is unavailable" em
-> `calculo.xhtml`) — não investigado.
+> Ensaios de 24/12/2026: 30 faltas; servidor com 1,5 s de atraso por envio;
+> justificativa longa; faltas no dia da admissão e da dispensa — todas gravadas
+> (listagem relida depois de reabrir). Fora do contrato ou coincidente com
+> outra: recusada pelo PJE-Calc, vira pendência com o motivo dela. Sem execução
+> no servidor.
 > Testes: `tests/test_fase_faltas.py`.
+
+---
+
+## Regra obrigatória — Datas: um envio A4J por vez (24/12/2026) — NÃO REVERTER
+
+> `_preencher_data_richfaces` disparava `change` e `blur` juntos. Na Data de
+> Demissão os dois têm envio próprio (`oninputchange`, `oninputblur`): o segundo
+> recebia **500** ("row is unavailable" em `ApresentadorCalculo`), a página
+> morria na Fase 2 e o cálculo nunca era criado (sem .PJC). Mesma classe do
+> #80-ES. Medido no PJE-Calc 2.16.0 local: 5 de 12 cálculos perdidos (4 de 6
+> logo depois de ligar, 1 de 6 no cálculo seguinte); com a correção, 0 de 12 e
+> nenhum envio simultâneo.
+>
+> **Fix:** `_aguardar_envios` conta os POST sem resposta (eventos `request` /
+> `requestfinished` do Playwright) e espera cada um antes do próximo evento:
+> entre `change` e `blur`, depois da data, e na Fase 2 depois de Estado,
+> Município, Prescrição e Aviso. `_aguardar_ajax` não serve: volta na hora.
+> Teste: `tests/test_envios_simultaneos.py` (Firefox real, página local).
 
 ---
 

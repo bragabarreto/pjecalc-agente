@@ -97,6 +97,16 @@ def test_erro_do_servidor_vira_pendencia():
     assert "500" in b._pendencias_faltas[0] and b.reabriu == 2
 
 
+def test_cada_falta_pendente_leva_o_proprio_motivo():
+    pg = _Pagina(recusa=["05/05/2021", "01/06/2021"])
+    b = _bot(pg, [F1, F2])
+    pg.evaluate = lambda js, arg=None: ([] if ":inicio" in js else
+                                        [f"Data inválida {pg.form['dataInicioPeriodoFaltaInputDate']}"])
+    b.fase_faltas()
+    assert b._pendencias_faltas == ["05/05/2021 a 07/05/2021: Data inválida 05/05/2021",
+                                    "01/06/2021 a 02/06/2021: Data inválida 01/06/2021"]
+
+
 def test_nao_abre_a_pagina_pela_url():
     src = inspect.getsource(PlaywrightAutomatorV2.fase_faltas)
     assert "_navegar_menu_via_click(" in src and "._navegar_menu(" not in src
