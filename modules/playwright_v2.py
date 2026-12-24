@@ -16328,8 +16328,10 @@ class PlaywrightAutomatorV2:
                 "dataVencimentoCustasDeLiquidacao",
                 "dataVencimentoCustasFixas",
             ]:
-                self._preencher(f"{_fid}InputDate", _dt_venc, obrigatorio=False)
-                self._preencher(_fid, _dt_venc, obrigatorio=False)
+                # Só o `…InputDate` é digitável; o id sem sufixo é a janela do
+                # calendário (tentar escrever nela custava 30 s).
+                if existem.get(f"{_fid}InputDate"):
+                    self._preencher(f"{_fid}InputDate", _dt_venc, obrigatorio=False)
             self.log(f"  ✓ dataVencimento custas = {_dt_venc}")
         self._clicar("salvar")
         self._aguardar_ajax(8000)
