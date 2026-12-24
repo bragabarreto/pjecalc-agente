@@ -88,6 +88,8 @@ def test_prompt_ensina_o_recolhido_mensal():
 class _Pagina:
     """Grade do FGTS: o valor só fica se o Tipo virar "Informado" e houver save."""
 
+    campo = "depositado"
+
     def __init__(self, meses, falha_saves=0):
         self.bean = {m: ("0,00", "Calculado") for m in meses}
         self.tela = dict(self.bean)
@@ -95,7 +97,7 @@ class _Pagina:
 
     def evaluate(self, js, arg=None):
         if arg is None:
-            return [{"id": f"formulario:listagem:{i}:depositado", "valor": v, "mes": m, "tipo": t}
+            return [{"id": f"formulario:listagem:{i}:{self.campo}", "campo": self.campo, "valor": v, "mes": m, "tipo": t}
                     for i, (m, (v, t)) in enumerate(self.tela.items())]
         mes = list(self.tela)[int(re.search(r":(\d+):", arg[0])[1])]
         self.tela[mes] = (arg[1], "Informado")
@@ -121,7 +123,7 @@ def _bot(pagina, rec):
     b._page, b.logs = pagina, []
     b.log = b.logs.append
     b.previa = SimpleNamespace(fgts=SimpleNamespace(
-        recolhidos_mensais=[SimpleNamespace(competencia=c, valor_brl=v) for c, v in rec]))
+        bases_historico_mensais=[], recolhidos_mensais=[SimpleNamespace(competencia=c, valor_brl=v) for c, v in rec]))
     b._abrir_pagina_fgts = lambda t=1: True
 
     def abrir():
@@ -135,7 +137,7 @@ def _bot(pagina, rec):
 def test_bot_grava_rele_e_repete_quando_o_save_nao_fica():
     pg = _Pagina(["01/2024", "02/2024", "03/2024"], falha_saves=1)
     b = _bot(pg, [("01/2024", 80.0), ("03/2024", 1040.5)])
-    assert b._aplicar_fgts_recolhidos_mensais() is True
+    assert b._aplicar_ocorrencias_fgts() is True
     assert pg.saves == 2
     assert pg.bean == {"01/2024": ("80,00", "Informado"), "02/2024": ("0,00", "Calculado"),
                        "03/2024": ("1.040,50", "Informado")}
@@ -144,10 +146,10 @@ def test_bot_grava_rele_e_repete_quando_o_save_nao_fica():
 
 def test_bot_registra_mes_sem_linha_e_valor_que_nao_ficou():
     b = _bot(_Pagina(["01/2024"]), [("01/2024", 80.0), ("02/2024", 80.0)])
-    assert b._aplicar_fgts_recolhidos_mensais() is False
+    assert b._aplicar_ocorrencias_fgts() is False
     assert "02/2024" in b._pendencias_fgts[0]
     b = _bot(_Pagina(["01/2024"], falha_saves=99), [("01/2024", 80.0)])
-    assert b._aplicar_fgts_recolhidos_mensais() is False
+    assert b._aplicar_ocorrencias_fgts() is False
     assert "01/2024" in b._pendencias_fgts[0] and any("🛑" in x for x in b.logs)
 
 
@@ -169,7 +171,7 @@ def test_conferencia_acusa_recolhido_diferente():
 def test_um_envio_por_mes():
     """Foco no campo seguinte + 'blur' sintético = dois POSTs sobrepostos → 500."""
     src = (RAIZ / "modules/playwright_v2.py").read_text(encoding="utf-8")
-    corpo = src.split("def _aplicar_fgts_recolhidos_mensais")[1].split("\n    def ")[0]
+    corpo = src.split("def _aplicar_ocorrencias_fgts")[1].split("\n    def ")[0]
     assert "el.blur();" in corpo and "dispatchEvent" not in corpo and "expect_response" in corpo
 
 

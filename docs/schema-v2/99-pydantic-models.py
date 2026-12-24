@@ -1220,6 +1220,14 @@ class FGTSRecolhidoMensal(BaseModel):
     valor_brl: float = Field(ge=0)
 
 
+class FGTSBaseMensal(BaseModel):
+    """Coluna "Base (Histórico)" das Ocorrências do FGTS. `automatico`: calculada
+    pelo app (modules/fgts_base_mensal.py) e refeita a cada normalização."""
+    competencia: str = Field(pattern=r"^(0[1-9]|1[0-2])/\d{4}$")  # MM/AAAA
+    valor_brl: Optional[float] = Field(default=None, ge=0)
+    automatico: bool = False
+
+
 class FGTS(BaseModel):
     model_config = ConfigDict(extra="allow")
     tipo_verba: Literal["PAGAR", "DEPOSITAR"] = "PAGAR"
@@ -1238,6 +1246,8 @@ class FGTS(BaseModel):
     deduzir_do_fgts: bool = False  # marca o checkbox "Deduzir do FGTS"
     # Coluna "Recolhido" das Ocorrências do FGTS. Mês fora da lista = nada recolhido.
     recolhidos_mensais: list[FGTSRecolhidoMensal] = Field(default_factory=list)
+    # Meses incompletos (admissão, dispensa, faltas). Mês fora da lista = salário do mês.
+    bases_historico_mensais: list[FGTSBaseMensal] = Field(default_factory=list)
 
 
 class VinculacaoHistoricoIntervalo(BaseModel):
@@ -2128,9 +2138,17 @@ class PreviaCalculoV2(BaseModel):
         """Recolhido mês a mês (Ocorrências do FGTS): não deduz duas vezes, tem
         base de salário no FGTS e só traz meses que existem no cálculo."""
         rec = self.fgts.recolhidos_mensais
+        val, falta = self.meta.validacao, []
+        sem = [b.competencia for b in self.fgts.bases_historico_mensais if b.valor_brl is None]
+        if sem:
+            falta.append(
+                f"FGTS: informe a Base (Histórico) de {', '.join(sem)} nas Ocorrências do FGTS — mês incompleto, "
+                f"e o salário depende de tabela que o aplicativo não tem.")
+            val.campos_faltantes.extend(falta)
+            val.completude = "INCOMPLETO"
+            falta = []
         if not rec:
             return self
-        val, falta = self.meta.validacao, []
         if self.fgts.saldos_a_deduzir and self.fgts.deduzir_do_fgts:
             falta.append(
                 "FGTS: os depósitos estão lançados mês a mês (Recolhido) e também em Saldo e/ou Saque "

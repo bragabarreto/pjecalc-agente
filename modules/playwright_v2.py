@@ -14922,52 +14922,65 @@ class PlaywrightAutomatorV2:
             self.log(f"    ⚠ Ocorrências do FGTS não abriu: {str(_e)[:110]}")
             return False
 
-    def _ler_recolhidos_fgts(self) -> dict[str, dict]:
-        """{MM/AAAA: {id, valor, tipo}} da grade de Ocorrências do FGTS."""
+    def _ler_ocorrencias_fgts(self) -> dict[tuple[str, str], dict]:
+        """{(MM/AAAA, coluna): {id, valor, tipo}} da grade de Ocorrências do FGTS."""
         linhas = self._page.evaluate(
-            """() => [...document.querySelectorAll("input[id$=':depositado']")].map(el => {
+            """() => [...document.querySelectorAll("input[id$=':depositado']")].flatMap(el => {
                 const p = el.id.slice(0, -'depositado'.length);
                 const t = (s) => (document.getElementById(p + s)?.textContent || '').trim();
-                return {id: el.id, valor: el.value, mes: t('ocorrencia'), tipo: t('tipoDeDepositadoDoFgts')};
+                const b = document.getElementById(p + 'baseHistorico');
+                const mes = t('ocorrencia');
+                return [{id: el.id, campo: 'depositado', valor: el.value, mes, tipo: t('tipoDeDepositadoDoFgts')},
+                        {id: b?.id, campo: 'baseHistorico', valor: b?.value, mes, tipo: t('tipoDeBaseDoFgts')}];
             })"""
         ) or []
-        return {r["mes"]: r for r in linhas}
+        return {(r["mes"], r["campo"]): r for r in linhas}
 
-    def _aplicar_fgts_recolhidos_mensais(self) -> bool:
-        """Coluna "Recolhido" das Ocorrências do FGTS, mês a mês.
+    _FGTS_TIPO_DA_COLUNA = {"depositado": "tipoDeDepositadoDoFgts", "baseHistorico": "tipoDeBaseDoFgts"}
 
-        O blur do campo chama `depositadoAlterado`, que muda o Tipo (Recolhido)
-        para "Informado"; sem isso a liquidação recalcula o valor e o perde.
-        Só o "Regerar" da própria página recria a grade: gravar aqui, logo após
-        os parâmetros do FGTS, é definitivo."""
-        alvo = {r.competencia: float(r.valor_brl) for r in self.previa.fgts.recolhidos_mensais}
-        self.log(f"  → FGTS recolhido mês a mês: {len(alvo)} competência(s), total {_fmt_br(sum(alvo.values()))}")
+    def _aplicar_ocorrencias_fgts(self) -> bool:
+        """Colunas "Base (Histórico)" (meses incompletos) e "Recolhido" das
+        Ocorrências do FGTS, mês a mês.
+
+        O blur do campo chama `baseHistoricoAlterada`/`depositadoAlterado`, que
+        muda o Tipo para "Informado"; sem isso a liquidação recalcula o valor e
+        o perde. Só o "Regerar" da própria página recria a grade: gravar aqui,
+        logo após os parâmetros do FGTS, é definitivo."""
+        nome = {"depositado": "Recolhido", "baseHistorico": "Base (Histórico)"}
+        alvo = {(r.competencia, "baseHistorico"): float(r.valor_brl)
+                for r in self.previa.fgts.bases_historico_mensais if r.valor_brl is not None}
+        alvo.update({(r.competencia, "depositado"): float(r.valor_brl) for r in self.previa.fgts.recolhidos_mensais})
+        rot = lambda k: f"{nome[k[1]]} de {k[0]}"  # noqa: E731
+        for c, n in nome.items():
+            vs = [v for k, v in alvo.items() if k[1] == c]
+            if vs:
+                self.log(f"  → Ocorrências do FGTS, {n}: {len(vs)} competência(s), total {_fmt_br(sum(vs))}")
         motivo = "página Ocorrências do FGTS não abriu"
         for tent in range(1, 5):  # até 3 gravações; a 4ª passada só relê
             if tent > 1 and not self._abrir_pagina_fgts(tent):
-                if not self._fechar_e_reabrir_calculo(contexto=f"FGTS recolhido t{tent}"):
+                if not self._fechar_e_reabrir_calculo(contexto=f"Ocorrências do FGTS t{tent}"):
                     continue
             if not self._abrir_ocorrencias_fgts():
                 continue
-            grade = self._ler_recolhidos_fgts()
-            sem_linha = [m for m in alvo if m not in grade]
-            difs = [m for m, v in alvo.items() if m in grade and (
-                abs((self._num_br(grade[m]["valor"]) or 0.0) - v) > 0.005
-                or not grade[m]["tipo"].upper().startswith("INFORM"))]
+            grade = self._ler_ocorrencias_fgts()
+            sem_linha = [k for k in alvo if k not in grade]
+            difs = [k for k, v in alvo.items() if k in grade and (
+                abs((self._num_br(grade[k]["valor"]) or 0.0) - v) > 0.005
+                or not grade[k]["tipo"].upper().startswith("INFORM"))]
             if not difs:
-                self.log(f"    {'✓' if not sem_linha else '⚠'} FGTS recolhido conferido na grade: "
-                         f"{len(alvo) - len(sem_linha)} de {len(alvo)} competência(s)")
+                self.log(f"    {'✓' if not sem_linha else '⚠'} Ocorrências do FGTS conferidas na grade: "
+                         f"{len(alvo) - len(sem_linha)} de {len(alvo)} valor(es)")
                 if sem_linha:
-                    self.log(f"    🛑 competência(s) sem linha nas Ocorrências do FGTS: {', '.join(sem_linha)}")
+                    self.log(f"    🛑 sem linha nas Ocorrências do FGTS: {', '.join(map(rot, sem_linha))}")
                     self._registrar_pendencia_fgts(
-                        [f"recolhido de {m} não lançado: competência não existe na página" for m in sem_linha])
+                        [f"{rot(k)} não lançado: competência não existe na página" for k in sem_linha])
                 return not sem_linha
-            motivo = "valor não ficou gravado em " + ", ".join(difs[:12])
+            motivo = "valor não ficou gravado em " + ", ".join(map(rot, difs[:12]))
             if tent == 4:
                 break
             try:
-                for m in difs:
-                    # Um envio por mês: focar outro campo já tira o foco do
+                for k in difs:
+                    # Um envio por campo: focar outro campo já tira o foco do
                     # anterior. Disparar também um 'blur' sintético mandava dois
                     # POSTs sobrepostos → 500 "row is unavailable" (como #80-ES).
                     with self._page.expect_response(
@@ -14979,20 +14992,20 @@ class PlaywrightAutomatorV2:
                                 el.focus();
                                 el.value = valor;
                                 el.blur();
-                            }""", [grade[m]["id"], _fmt_br(alvo[m])])
+                            }""", [grade[k]["id"], _fmt_br(alvo[k])])
                     if resp.value.status >= 500:
-                        raise RuntimeError(f"o PJE-Calc respondeu {resp.value.status} em {m}")
+                        raise RuntimeError(f"o PJE-Calc respondeu {resp.value.status} em {rot(k)}")
                     self._page.wait_for_function(
                         """(id) => (document.getElementById(id)?.textContent || '').trim().toUpperCase().startsWith('INFORM')""",
-                        arg=grade[m]["id"].replace(":depositado", ":tipoDeDepositadoDoFgts"), timeout=8000)
+                        arg=grade[k]["id"].replace(f":{k[1]}", f":{self._FGTS_TIPO_DA_COLUNA[k[1]]}"), timeout=8000)
                 self._page.locator("input[id='formulario:salvar']").first.click(force=True, timeout=10000)
                 if not self._aguardar_operacao_sucesso(timeout_ms=20000, bloqueante=False):
                     self.log("    ⚠ save das Ocorrências do FGTS sem confirmação — relendo")
             except Exception as _e:
                 motivo = f"gravação interrompida: {str(_e)[:110]}"
                 self.log(f"    ⚠ Ocorrências do FGTS (gravação {tent}/3): {motivo}")
-        self.log(f"    🛑 FGTS RECOLHIDO MÊS A MÊS NÃO CONFIRMADO: {motivo}")
-        self._registrar_pendencia_fgts([f"recolhido mês a mês não lançado: {motivo}"])
+        self.log(f"    🛑 OCORRÊNCIAS DO FGTS NÃO CONFIRMADAS: {motivo}")
+        self._registrar_pendencia_fgts([f"Ocorrências do FGTS não lançadas: {motivo}"])
         return False
 
     def fase_fgts(self) -> None:
@@ -15179,8 +15192,8 @@ class PlaywrightAutomatorV2:
                 break
 
         if confirmado:
-            if getattr(self.previa.fgts, "recolhidos_mensais", None):
-                self._aplicar_fgts_recolhidos_mensais()
+            if self.previa.fgts.recolhidos_mensais or self.previa.fgts.bases_historico_mensais:
+                self._aplicar_ocorrencias_fgts()
             self.log("Fase 8 concluída")
         else:
             _motivos = divergencias or ["página FGTS não carregou em 3 tentativas — nada foi salvo"]

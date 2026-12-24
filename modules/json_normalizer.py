@@ -5407,6 +5407,9 @@ def normalize_v2_json(
     # e cartões, dos quais dependem os dias reais de cada mês.
     from modules.planilha_cartao import normalizar as _norm_planilha_cartao
     _norm_planilha_cartao(data)
+    # Base do FGTS nos meses incompletos: depende de datas, faltas e históricos.
+    from modules.fgts_base_mensal import normalizar as _norm_fgts_base_mensal
+    _norm_fgts_base_mensal(data)
     _norm_multas_indenizacoes(data)
     data = _norm_limite_comentarios(data)
 

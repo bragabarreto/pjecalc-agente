@@ -1176,7 +1176,7 @@ playwright_pjecalc.py (Automação)
 > pendência se também houver saldo com "Deduzir", se nenhum histórico tiver
 > incidência de FGTS ou se o mês for posterior ao fim, e aviso quando a base da
 > multa também soma o saldo; prévia (tabela Ocorrência × Recolhido); bot
-> `_aplicar_fgts_recolhidos_mensais` (fim da Fase 8: abre pelo botão
+> `_aplicar_ocorrencias_fgts` (fim da Fase 8: abre pelo botão
 > Ocorrências, grava, relê valor E tipo, até 3 gravações; falha → 🛑 + pendência
 > `fgts_nao_aplicado`); conferência `fgts_recolhido` em `pjc_leitura`.
 >
@@ -1206,12 +1206,35 @@ playwright_pjecalc.py (Automação)
 > reduz a base do mês pelos dias de **férias gozadas**, de **faltas
 > injustificadas** e **fora do contrato** (admissão, dispensa). Desmarcada, usa o
 > salário cheio de todo mês — os três efeitos andam juntos.
-> **Medido** (caso fictício, PJE-Calc 2.16.0 fora do servidor, duas automações
-> completas; salário 1.000,00, 15/03/2020 a 10/01/2023, um gozo de 30 dias):
-> FGTS 2.800,00 desmarcada × 2.631,62 marcada. Da diferença, 80,38 são das
-> férias gozadas (devido) e **88,00 dos meses incompletos de admissão e dispensa
-> (cobrados a maior com a opção desmarcada)**. ⚠️ Ajuste desses dois meses em
-> aberto com o usuário. Sem execução no servidor.
+>
+> **Meses incompletos (regra do usuário):** *"é importante que a liquidação
+> observe os meses incompletos pra evitar enriquecimento sem causa"*. Com a
+> opção desmarcada, `modules/fgts_base_mensal.py` (última etapa do normalizer)
+> preenche `fgts.bases_historico_mensais[{competencia, valor_brl, automatico}]`
+> só nos meses de admissão, dispensa e falta INJUSTIFICADA, com a conta do
+> PJE-Calc (`CalculoDoProporcionalizar`): dias ÷ 30 (÷ 28/29 em fevereiro), mês
+> de 31 dias inteiro = 30. O início é o maior entre admissão e Data Inicial do
+> cálculo. Não reduz: férias gozadas, falta justificada, parcela VARIÁVEL
+> (já é o valor pago no mês) e salário que a evolução já trouxe proporcional.
+> Linha editada na revisão (`automatico=false`) prevalece; as demais são
+> refeitas a cada normalização. Base que depende de tabela que o app não tem
+> (piso) sai em branco e a prévia fica incompleta. Mês todo de faltas = 0,01
+> (com zero o PJE-Calc não muda o Tipo para "Informado" e usa o mês cheio).
+> Prévia: tabela "Ocorrências do FGTS — Base (Histórico)". Bot
+> `_aplicar_ocorrencias_fgts`: grava essa coluna e a "Recolhido" na mesma
+> passada. Conferência: `fgts_base` por mês.
+>
+> **Medido em 23/12/2026** (caso fictício, PJE-Calc 2.16.0 fora do servidor;
+> salário 1.000,00, 15/03/2020 a 10/01/2023, gozo de 30 dias, faltas
+> injustificadas em 10/02 e 05–07/05/2021): bases 566,67, 964,29, 900,00 e
+> 333,33, idênticas às do próprio PJE-Calc com a opção marcada; férias gozadas
+> com base cheia (marcada: 428,57 e 566,67). 6 de 6 valores (base + recolhido)
+> gravados e mantidos na liquidação; conferência sem pendência. Sem execução no
+> servidor.
+> ⚠️ **Página Faltas (defeito anterior, NÃO corrigido):** `fase_faltas` abre
+> `falta.jsf` pela URL; o "incluir" responde 500 e a falta não entra no cálculo
+> (só ⚠ no registro) — não reduz férias nem as verbas. Aberta por clique no
+> menu, incluiu as injustificadas; a justificada sem justificativa não entrou.
 >
 > **Camadas:** `historico_salarial[].incidencias.proporcionalizar_fgts` (schema,
 > padrão `false`; prompt só manda `true` com ordem da sentença); prévia mostra o
@@ -1220,7 +1243,7 @@ playwright_pjecalc.py (Automação)
 > de novo antes do save (falha → 🛑); conferência compara com
 > `aplicarProporcionalidadeFGTS` do PJC. Prévia antiga sem o campo = desmarcado.
 >
-> Testes: `tests/test_proporcionalizar_fgts.py`.
+> Testes: `tests/test_proporcionalizar_fgts.py`, `tests/test_fgts_base_mensal.py`.
 
 ## Regra obrigatória — FGTS e multa de 40% do contrato: só pela página FGTS, nunca como verba (20/12/2026) — NÃO REVERTER
 

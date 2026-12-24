@@ -658,6 +658,13 @@ def conferir_valores(previa: dict, res: dict) -> dict:
                 if abs(rec.get(m, 0.0) - tem.get(m, 0.0)) > TOLERANCIA:
                     _p("fgts_recolhido", "FGTS", "recolhido no mês", rec.get(m, 0.0),
                        tem.get(m, "competência não existe no PJC"), m)
+        bases = {b.get("competencia"): b.get("valor_brl")
+                 for b in (previa.get("fgts") or {}).get("bases_historico_mensais") or []}
+        for m, v in bases.items():
+            enc = next((o["base_historico"] for o in fg["competencias"] if o["competencia"] == m), None)
+            if v is not None and (enc is None or abs(enc - v) > TOLERANCIA):
+                _p("fgts_base", "FGTS", "base do histórico (mês incompleto)", v,
+                   enc if enc is not None else "competência não existe no PJC", m)
         por_mes, t_eh, t_ev = [], 0.0, 0.0
         for o in fg["competencias"]:
             m = o["competencia"]
@@ -667,7 +674,7 @@ def conferir_valores(previa: dict, res: dict) -> dict:
             # pontas, nas férias gozadas e nas faltas — o valor mensal bruto
             # não é o esperado. Só a PRESENÇA é conferida: mês com histórico
             # com FGTS e base zero, ou base sem histórico com FGTS.
-            if (eh > TOLERANCIA) != (o["base_historico"] > TOLERANCIA):
+            if m not in bases and (eh > TOLERANCIA) != (o["base_historico"] > TOLERANCIA):
                 _p("fgts_base", "FGTS", "base do histórico", eh, o["base_historico"], m)
             if abs(ev - o["base_verbas"]) > TOLERANCIA:
                 por_mes.append({"competencia": m, "esperada": ev, "encontrada": o["base_verbas"]})
