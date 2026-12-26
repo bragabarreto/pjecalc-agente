@@ -90,6 +90,10 @@ def _cnj_digito_esperado(cnj: dict) -> "str | None":
 # ─── Classe principal ──────────────────────────────────────────────────────
 
 
+class PrecisaLiquidarDeNovo(RuntimeError):
+    """O PJE-Calc recusou imprimir: considera o cálculo alterado depois de liquidado."""
+
+
 def credor_sucumbencial(devedor: str, nome: str | None, processo) -> str | None:
     """Credor dos honorários sucumbenciais: o advogado da parte contrária."""
     lado = {"RECLAMANTE": "reclamado", "RECLAMADO": "reclamante"}.get(devedor)
@@ -18278,9 +18282,18 @@ class PlaywrightAutomatorV2:
         try:
             with self._page.expect_download(timeout=180000) as _dl_info:
                 btn.click(force=True)
+                # A recusa vem na hora, em mensagem na página: sem esta leitura
+                # esperavam-se 3 min por um download que não viria.
+                while not _dl_info.is_done():
+                    if self._recusa_por_liquidar():
+                        raise PrecisaLiquidarDeNovo(
+                            "o PJE-Calc pede para liquidar de novo antes de imprimir")
+                    self._page.wait_for_timeout(500)
             _p = _dl_info.value.path()
             if _p:
                 return _pl.Path(_p).read_bytes()
+        except PrecisaLiquidarDeNovo:
+            raise
         except Exception as e:
             self.log(f"  ⚠ Relatório: download não veio do clique ({str(e)[:120]}) — tentando o link")
         # Fallback: o link de download já renderizado (s:span downloadConsolidadoDisponivel)
@@ -18301,6 +18314,35 @@ class PlaywrightAutomatorV2:
         )
         raise RuntimeError(f"PJE-Calc não devolveu o arquivo do relatório (mensagens: {msgs})")
 
+    def _recusa_por_liquidar(self) -> bool:
+        """MSG0075: "Foram realizadas alterações no cálculo. É necessário liquidar novamente"."""
+        return bool(self._page.evaluate(
+            """() => [...document.querySelectorAll('.rich-messages')]
+                .some(e => /necess[aá]rio liquidar novamente/i.test(e.textContent || ''))"""
+        ))
+
+    def _liquidar_de_novo_para_imprimir(self) -> None:
+        """Repete a liquidação, com os parâmetros da prévia, só para o relatório.
+
+        Com CPF/CNPJ do reclamante no cálculo, o Exportar monta o quadro de
+        totais (`gprec`) e o PJE-Calc passa a dar o cálculo como alterado,
+        recusando o Imprimir. O .PJC já está gravado e não é refeito. Imprimir
+        ANTES de exportar não serve: o .PJC sai sem o quadro de totais.
+        """
+        self.log("  ↻ Relatório PDF: liquidando de novo (o .PJC gravado não muda)")
+        self._navegar_menu_via_click("li_operacoes_liquidar")
+        self._page.wait_for_selector("[id$='dataDeLiquidacaoInputDate']", state="attached", timeout=30000)
+        self._aguardar_ajax(8000)
+        liq = self.previa.liquidacao
+        if liq.data_de_liquidacao:
+            self._preencher("dataDeLiquidacaoInputDate", liq.data_de_liquidacao, obrigatorio=False)
+        if liq.indices_acumulados:
+            self._marcar_radio("indicesAcumulados", liq.indices_acumulados)
+        self._clicar("liquidar")
+        self._aguardar_ajax(60000)
+        if not self._aguardar_operacao_sucesso(timeout_ms=60000, bloqueante=False):
+            raise RuntimeError("a nova liquidação para o relatório não confirmou sucesso")
+
     def _gerar_relatorio_pdf(self, dest: Path) -> str:
         """Gera o Relatório do Cálculo em PDF (manual §22.2) e grava em `dest`.
 
@@ -18309,6 +18351,7 @@ class PlaywrightAutomatorV2:
         """
         self.log("Fase 15 — Relatório do Cálculo (PDF)")
         ultimo_erro = "página Imprimir não abriu"
+        liquidar = False
         for tentativa in range(1, 4):
             if tentativa > 1:
                 self.log(f"  ↻ Relatório PDF: tentativa {tentativa}/3 com o cálculo reaberto")
@@ -18317,10 +18360,23 @@ class PlaywrightAutomatorV2:
                     ultimo_erro = "não reabriu o cálculo pelos Recentes"
                     continue
                 self._aguardar_ajax(8000)
+            if liquidar:
+                try:
+                    self._liquidar_de_novo_para_imprimir()
+                    liquidar = False
+                except Exception as e:
+                    ultimo_erro = str(e)[:200]
+                    self.log(f"  ⚠ Relatório PDF: {ultimo_erro}")
+                    continue
             if not self._abrir_pagina_relatorio():
                 continue
             try:
                 pdf = self._capturar_pdf_relatorio()
+            except PrecisaLiquidarDeNovo as e:
+                liquidar = True
+                ultimo_erro = str(e)
+                self.log(f"  ⚠ Relatório PDF: {ultimo_erro}")
+                continue
             except Exception as e:
                 ultimo_erro = str(e)[:200]
                 self.log(f"  ⚠ Relatório PDF: {ultimo_erro}")

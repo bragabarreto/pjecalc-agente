@@ -88,3 +88,28 @@ def test_progresso_mostra_a_etapa_do_relatorio():
     r = calcular_progresso(["Fase 14 — Liquidar + Exportar", "✓ PJC gerado: /x.pjc (1 bytes)",
                             "Fase 15 — Relatório do Cálculo (PDF)"])
     assert r == {"pct": 99, "etapa": "Relatório do cálculo em PDF"}
+
+
+def test_pjecalc_pede_nova_liquidacao_o_bot_liquida_e_imprime(tmp_path):
+    from modules.playwright_v2 import PrecisaLiquidarDeNovo
+    logs, passos = [], []
+    bot = _bot(logs)
+    respostas = [PrecisaLiquidarDeNovo("liquidar de novo"), b"%PDF-1.4"]
+
+    def captura():
+        passos.append("imprimir")
+        r = respostas.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    bot._capturar_pdf_relatorio = captura
+    bot._liquidar_de_novo_para_imprimir = lambda: passos.append("liquidar")
+    bot._gerar_relatorio_pdf(tmp_path / "C.pdf")
+    assert passos == ["imprimir", "liquidar", "imprimir"]
+
+
+def test_sem_recusa_nao_liquida_de_novo(tmp_path):
+    bot = _bot([])
+    bot._capturar_pdf_relatorio = lambda: b"%PDF-1.4"
+    bot._liquidar_de_novo_para_imprimir = lambda: pytest.fail("liquidou sem precisar")
+    bot._gerar_relatorio_pdf(tmp_path / "C.pdf")
