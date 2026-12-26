@@ -37,7 +37,8 @@ _MAX_LINHAS = 250
 # Campos que não são decisão de cálculo (metadados, texto livre de apoio)
 _IGNORAR = {"meta", "comentarios", "comentario", "observacoes", "observacao",
             "comentarios_jg", "confianca", "id", "_ocorrencias_editadas",
-            "padrao_pjecalc_aplicado", "nome_sentenca"}
+            "padrao_pjecalc_aplicado", "nome_sentenca",
+            "doc_fiscal"}      # CPF/CNPJ: dado pessoal, nunca vai à IA do aprendizado
 # Chaves que identificam um item dentro de uma lista
 _CHAVES_NOME = ("nome_pjecalc", "nome", "alvo", "descricao", "periodo_aquisitivo_inicio",
                 "competencia", "data_inicial", "data")

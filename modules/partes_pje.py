@@ -1,0 +1,133 @@
+"""CPF/CNPJ das partes vindos direto do conector de leitura do PJe (26/12/2026).
+
+A sentença raramente traz esses números, e o conector do PJe não os mostra ao
+assistente. O caminho é direto, de aplicativo para aplicativo:
+
+1. o assistente pede um BILHETE para a sessão (`pjecalc_receber_partes`);
+2. o conector do PJe, no computador do usuário, lê as partes no processo e as
+   envia por HTTPS a `POST /mcp/partes/<bilhete>`;
+3. a resposta diz só O QUE foi preenchido, nunca o número.
+
+O bilhete é de uso único, vale 10 minutos, serve a UMA sessão e só escreve
+`doc_fiscal` do reclamante e do reclamado: quem o tiver não lê nada com ele.
+Fica só na memória. Nenhum número vai ao registro.
+"""
+from __future__ import annotations
+
+import copy
+import re
+import secrets
+import threading
+import time
+import unicodedata
+
+from modules.previa_validator import _validar_cnpj, _validar_cpf
+
+TTL = 10 * 60
+MAX_CORPO = 64 * 1024
+RE_BILHETE = re.compile(r"[A-Za-z0-9_-]{43}")
+POLOS = (("reclamante", "ATIVO"), ("reclamado", "PASSIVO"))
+OCULTO = "(informado; oculto na conversa)"
+
+_bilhetes: dict[str, dict] = {}
+_trava = threading.Lock()
+
+
+def emitir(sid: str, reabrir: bool = False) -> str:
+    """Bilhete novo para a sessão; o anterior dela, se houver, deixa de valer."""
+    agora, codigo = time.time(), secrets.token_urlsafe(32)
+    with _trava:
+        for c in [c for c, b in _bilhetes.items() if b["sid"] == sid or b["expira"] < agora]:
+            del _bilhetes[c]
+        _bilhetes[codigo] = {"sid": sid, "expira": agora + TTL, "reabrir": bool(reabrir)}
+    return codigo
+
+
+def consumir(codigo: str) -> dict | None:
+    """Uso único: qualquer tentativa o queima, mesmo a que depois é recusada."""
+    if not RE_BILHETE.fullmatch(codigo or ""):
+        return None
+    with _trava:
+        b = _bilhetes.pop(codigo, None)
+    return b if b and b["expira"] > time.time() else None
+
+
+def _digitos(v) -> str:
+    return re.sub(r"\D", "", str(v or ""))
+
+
+def documento(v) -> dict | None:
+    """{tipo, numero} com pontuação, ou None se os dígitos não conferem."""
+    if not isinstance(v, str) or len(v) > 30:
+        return None
+    d = _digitos(v)
+    if _validar_cpf(d):
+        return {"tipo": "CPF", "numero": f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}"}
+    if _validar_cnpj(d):
+        return {"tipo": "CNPJ", "numero": f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"}
+    return None
+
+
+def _nome(s) -> str:
+    n = unicodedata.normalize("NFKD", str(s or ""))
+    n = "".join(c for c in n if not unicodedata.combining(c)).upper()
+    return " ".join(re.sub(r"[^A-Z0-9]+", " ", n).split())
+
+
+def _escolher(nome_previa: str, partes) -> tuple[dict | None, str]:
+    """A parte do polo que corresponde à da prévia. Com mais de uma no polo,
+    só o nome igual decide: na dúvida não se escolhe."""
+    partes = [p for p in (partes if isinstance(partes, list) else []) if isinstance(p, dict)]
+    if not partes:
+        return None, "parte_nao_encontrada"
+    iguais = [p for p in partes if _nome(p.get("nome")) == _nome(nome_previa)]
+    if len(iguais) == 1:
+        return iguais[0], ""
+    if len(partes) == 1:
+        return partes[0], "nome_diferente"
+    return None, "mais_de_uma_parte"
+
+
+def aplicar(previa: dict, partes: dict) -> tuple[dict, dict]:
+    """(prévia nova, situação de cada parte). Muda SÓ os dois `doc_fiscal`, e
+    só quando vazios: número já posto na prévia não é sobrescrito."""
+    nova, situacao = copy.deepcopy(previa), {}
+    proc = nova.get("processo") or {}
+    for lado, polo in POLOS:
+        alvo = proc.get(lado)
+        if not isinstance(alvo, dict):
+            situacao[lado] = "parte_nao_encontrada"
+            continue
+        parte, nota = _escolher(alvo.get("nome"), (partes or {}).get(polo))
+        if parte is None:
+            situacao[lado] = nota
+            continue
+        doc = documento(parte.get("documento"))
+        atual = _digitos((alvo.get("doc_fiscal") or {}).get("numero"))
+        if doc is None:
+            situacao[lado] = "sem_numero_valido_no_pje"
+        elif atual:
+            situacao[lado] = "ja_estava" if atual == _digitos(doc["numero"]) else "ja_havia_outro"
+        else:
+            alvo["doc_fiscal"] = doc
+            situacao[lado] = "preenchido_nome_diferente" if nota else "preenchido"
+    return nova, situacao
+
+
+# ── o número também não volta à conversa ─────────────────────────────────────
+
+_RE_DOC = re.compile(r"(?<![\d.])(?:\d{3}\.\d{3}\.\d{3}-\d{2}|\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2})(?!\d)")
+
+
+def ocultar_no_texto(texto: str) -> str:
+    return _RE_DOC.sub(OCULTO, texto)
+
+
+def ocultar_na_previa(previa: dict) -> dict:
+    """Cópia da prévia sem os números das partes (com ou sem pontuação)."""
+    nova = copy.deepcopy(previa)
+    for lado, _ in POLOS:
+        doc = ((nova.get("processo") or {}).get(lado) or {}).get("doc_fiscal")
+        if isinstance(doc, dict) and _digitos(doc.get("numero")):
+            doc["numero"] = OCULTO
+    return nova

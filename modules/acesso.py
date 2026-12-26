@@ -315,8 +315,10 @@ class AcessoMiddleware:
         # /mcp/arquivo/<...>/<assinatura>: link de download do .PJC/PDF gerado
         # pelo conector para a conversa — a assinatura HMAC com validade é a
         # credencial (abre com um clique, sem o login do site).
+        # /mcp/partes/<bilhete>: CPF/CNPJ das partes enviados pelo conector do
+        # PJe — o bilhete de uso único (10 min) é a credencial, e só escreve.
         if path in _MCP_ABERTAS or path.startswith(("/.well-known/oauth-", "/mcp/envio/",
-                                                     "/mcp/arquivo/")):
+                                                     "/mcp/arquivo/", "/mcp/partes/")):
             return await self.app(scope, receive, send)
         ck = _cookie(h, COOKIE)
         if hmac.compare_digest(ck, _token(cred)):

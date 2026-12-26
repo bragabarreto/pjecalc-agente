@@ -37,6 +37,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from modules import partes_pje
+
 logger = logging.getLogger(__name__)
 
 router_mcp = APIRouter()
@@ -331,6 +333,7 @@ MODO B — o app extrai (sempre nesta ordem):
 2. pjecalc_extrair_estado até a fase "resumo_pronto" (a extração leva de 1 a 3 minutos; consulte no máximo a cada 20 segundos). Mostre o resumo INTEIRO ao usuário, sem resumir.
 3. Se o usuário apontar erro ou trouxer documento novo, pjecalc_extrair_corrigir com as palavras dele (e o envio, se houver arquivo); volte ao passo 2. Quando ele aprovar, pjecalc_extrair_confirmar.
 4. pjecalc_extrair_estado até a fase "previa_pronta" e entregue o link da prévia. A prévia é revisada e CONFIRMADA PELO USUÁRIO — você não confirma por conta própria, e não deve dizer que o cálculo está pronto antes disso.
+4a. CPF/CNPJ das partes: a sentença quase nunca os traz. Se houver nesta conversa o conector de leitura do PJe com a ferramenta enviar_partes_ao_pjecalc, com a prévia pronta e ANTES da confirmação chame pjecalc_receber_partes e passe o bilhete àquela ferramenta: os números vão direto do PJe para a prévia, sem aparecer na conversa. Não os peça ao usuário nem os copie de peça do processo. Se a ferramenta não existir ou falhar, diga em uma frase que ficaram em branco e que podem ser digitados na tela da prévia (não mudam os valores).
 4b. Com a prévia pronta (em qualquer dos modos), faça a conferência de conformidade: pjecalc_conferir_previa devolve a prévia, a sentença e o roteiro. Apresente os achados (divergência, falta, sobra, dúvida) com o trecho da sentença e o campo a corrigir; as correções podem ser feitas pelo usuário na tela da prévia ou por você, com pjecalc_alterar_previa, DEPOIS de ele aprovar cada uma. Confira de novo após alterar.
 4c. Confirmação da prévia: é decisão do usuário. Ele pode confirmar no site ou pedir a você, aqui no chat. Antes de chamar pjecalc_confirmar_previa, mostre o que ficou em aberto na conferência (ou diga que não há pendências) e espere ele dizer, com as palavras dele, que confirma. Nunca confirme por iniciativa própria, nem por "ok" dado a outra pergunta.
 5. Depois de confirmada a prévia (no site ou por pjecalc_confirmar_previa) e de o usuário mandar executar, pjecalc_executar. O cálculo entra numa fila (um por vez) e leva de 10 a 40 minutos.
@@ -430,6 +433,15 @@ FERRAMENTAS = [
                          "required": ["caminho"]}},
                  "reabrir": {"type": "boolean", "description": "Só a pedido expresso do usuário: alterar uma prévia que ele já confirmou (a confirmação é desfeita)"}},
                 ["sessao", "alteracoes"]),
+    _ferramenta("pjecalc_receber_partes",
+                "Prepara a prévia para receber o CPF/CNPJ do reclamante e do reclamado direto do PJe. "
+                "Devolve um bilhete de uso único (10 minutos) para a ferramenta enviar_partes_ao_pjecalc "
+                "do conector de leitura do PJe, que envia os números de aplicativo para aplicativo: eles "
+                "não aparecem na conversa. Só preenche o que estiver vazio e nada mais altera na prévia. "
+                "Use com a prévia pronta, antes da confirmação, quando esses números faltarem.",
+                {**_SESSAO,
+                 "reabrir": {"type": "boolean", "description": "Só a pedido expresso do usuário: preencher uma prévia que ele já confirmou (a confirmação é desfeita)"}},
+                ["sessao"]),
     _ferramenta("pjecalc_confirmar_previa",
                 "Confirma a prévia do cálculo em nome do usuário, liberando a automação — o mesmo "
                 "que o botão Confirmar do site. SOMENTE a pedido expresso do usuário nesta conversa, "
@@ -447,10 +459,11 @@ FERRAMENTAS = [
                 "diz prevalece). A extração do site já faz esta consulta sozinha ao gerar a prévia; "
                 "use a ferramenta para conferir ou quando a prévia veio sem `empregador_cs`. Para "
                 "gravar, use pjecalc_alterar_previa no caminho `empregador_cs` depois de o usuário aprovar.",
-                {"cnpj": {"type": "string", "description": "CNPJ da reclamada empregadora (devedora principal), com ou sem pontuação"},
+                {"sessao": {"type": "string", "description": "Sessão do cálculo: usa o CNPJ que está na prévia, que não aparece na conversa. No lugar de cnpj"},
+                 "cnpj": {"type": "string", "description": "CNPJ da reclamada empregadora (devedora principal), com ou sem pontuação"},
                  "data_admissao": {"type": "string", "description": "DD/MM/AAAA (recorta o período do Simples ao contrato)"},
                  "data_demissao": {"type": "string", "description": "DD/MM/AAAA — use a data de término do cálculo (inclui a projeção do aviso)"}},
-                ["cnpj"]),
+                []),
     _ferramenta("pjecalc_preferencias",
                 "Mostra ou grava as PREFERÊNCIAS do usuário: o que usar quando a sentença é omissa "
                 "(tipo de SELIC, Súmula 439 nos danos morais, consultar o Simples da reclamada). "
@@ -1100,7 +1113,7 @@ def _t_conferir_previa(args: dict, base: str) -> str:
         partes.append("Documentos que o usuário enviou na extração (não reproduzidos aqui): "
                       + ", ".join(str(n) for n in outros))
     partes.append("--- PRÉVIA ATUAL (como está gravada, com as edições do usuário; campos vazios omitidos) ---\n"
-                  + json.dumps(_limpar(previa), ensure_ascii=False, separators=(",", ":")))
+                  + json.dumps(_limpar(partes_pje.ocultar_na_previa(previa)), ensure_ascii=False, separators=(",", ":")))
     return "\n\n".join(partes)
 
 
@@ -1286,6 +1299,83 @@ def _t_alterar_previa(args: dict, base: str) -> str:
             + ("A confirmação anterior foi DESFEITA. " if estava_confirmada else "")
             + f"A prévia segue NÃO confirmada. O usuário revisa em {base}/previa/v2/{sid} e confirma "
               "lá, ou pede a você (pjecalc_confirmar_previa).")
+
+
+# ── CPF/CNPJ das partes, direto do conector do PJe ───────────────────────────
+
+def _impede_partes(sid: str, previa: dict | None, reabrir: bool) -> str:
+    """Motivo para não mexer na prévia agora, ou ''."""
+    import webapp
+    if previa is None:
+        return "Este cálculo ainda não tem prévia."
+    runner = webapp._automacao_runners.get(sid)
+    if runner is not None and not runner.done:
+        return ("Este cálculo está na fila ou em execução no PJE-Calc. "
+                "A prévia só pode ser alterada depois que a execução terminar.")
+    if (previa.get("meta") or {}).get("confirmada") and not reabrir:
+        return ("Esta prévia já foi CONFIRMADA pelo usuário. Preencher o CPF/CNPJ desfaz a confirmação: "
+                "ele terá de confirmar de novo (e pedir a reexecução, para os números entrarem no .PJC). "
+                "Se for isso que o usuário quer, chame pjecalc_receber_partes com reabrir=true.")
+    return ""
+
+
+def _t_receber_partes(args: dict, base: str) -> str:
+    sid = _exigir_sessao(args)
+    previa, reabrir = _previa(sid), args.get("reabrir") is True
+    motivo = _impede_partes(sid, previa, reabrir)
+    if motivo:
+        raise ErroFerramenta(motivo)
+    numero = (previa.get("processo") or {}).get("numero_processo")
+    return (f"bilhete: {partes_pje.emitir(sid, reabrir)}\nprocesso: {numero}\n"
+            "Vale 10 minutos e uma tentativa. Chame enviar_partes_ao_pjecalc, do conector de leitura do "
+            "PJe, com este número e este bilhete. Nada foi alterado ainda.")
+
+
+def _gravar_partes(codigo: str, corpo: bytes) -> tuple[int, dict]:
+    """(status, resposta) — a resposta nunca traz número de documento."""
+    from modules.webapp_v2 import _save_previa
+    b = partes_pje.consumir(codigo)
+    if b is None:
+        return 404, {"erro": "bilhete inexistente, vencido ou já usado"}
+    try:
+        d = json.loads(corpo)
+        numero, partes = d["numero"], d["partes"]
+        if not isinstance(numero, str) or not isinstance(partes, dict):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        return 400, {"erro": "pedido inválido"}
+    sid = b["sid"]
+    previa = _previa(sid)
+    motivo = _impede_partes(sid, previa, b["reabrir"])
+    if motivo:
+        return 409, {"erro": motivo}
+    if numero != (previa.get("processo") or {}).get("numero_processo"):
+        return 409, {"erro": "o processo enviado não é o deste cálculo; nada foi alterado"}
+    nova, situacao = partes_pje.aplicar(previa, partes)
+    gravou = any(s.startswith("preenchido") for s in situacao.values())
+    desfeita = gravou and bool((previa.get("meta") or {}).get("confirmada"))
+    if gravou:
+        nova.setdefault("meta", {})["confirmada"] = False
+        _save_previa(sid, nova)
+    logger.info("mcp: partes da prévia %s recebidas do PJe: %s", sid, situacao)
+    return 200, {"situacao": situacao, "confirmacao_desfeita": desfeita,
+                 "sem_empregador_cs": not previa.get("empregador_cs")}
+
+
+@router_mcp.post("/mcp/partes/{codigo}")
+async def partes_receber(codigo: str, request: Request):
+    corpo = b""
+    async for pedaco in request.stream():
+        corpo += pedaco
+        if len(corpo) > partes_pje.MAX_CORPO:
+            return JSONResponse({"erro": "pedido grande demais"}, status_code=413)
+    try:
+        status, r = await run_in_threadpool(_gravar_partes, codigo, corpo)
+    except Exception as e:  # noqa: BLE001
+        # sem o traço da exceção: ele poderia levar o número ao registro
+        logger.error("mcp: recebimento das partes falhou (%s)", type(e).__name__)
+        status, r = 500, {"erro": "falha interna; confira a prévia antes de repetir"}
+    return JSONResponse(r, status_code=status, headers={"Cache-Control": "no-store"})
 
 
 def _contido(pedido, ficou) -> bool:
@@ -1788,7 +1878,13 @@ def _t_preferencias(args: dict, base: str) -> str:
 
 def _t_consultar_reclamada(args: dict, base: str) -> str:
     from modules.consulta_reclamada import consultar_reclamada
-    res = consultar_reclamada(str(args.get("cnpj") or ""), args.get("data_admissao"), args.get("data_demissao"))
+    cnpj = str(args.get("cnpj") or "")
+    if not cnpj and args.get("sessao"):
+        proc = (_previa(_exigir_sessao(args)) or {}).get("processo") or {}
+        cnpj = str(((proc.get("reclamado") or {}).get("doc_fiscal") or {}).get("numero") or "")
+        if not cnpj:
+            raise ErroFerramenta("A prévia ainda não tem o CNPJ da reclamada (pjecalc_receber_partes).")
+    res = consultar_reclamada(cnpj, args.get("data_admissao"), args.get("data_demissao"))
     if not res["ok"]:
         return f"Não foi possível consultar: {res['erro']}. Siga sem a consulta e diga isso ao usuário em uma frase."
     simples, linhas = res["simples"], []
@@ -2157,6 +2253,7 @@ _EXEC = {
     "pjecalc_criar_previa": _t_criar_previa,
     "pjecalc_conferir_previa": _t_conferir_previa,
     "pjecalc_alterar_previa": _t_alterar_previa,
+    "pjecalc_receber_partes": _t_receber_partes,
     "pjecalc_confirmar_previa": _t_confirmar_previa,
     "pjecalc_consultar_reclamada": _t_consultar_reclamada,
     "pjecalc_preferencias": _t_preferencias,
@@ -2173,6 +2270,11 @@ _EXEC = {
     "pjecalc_aprendizado": _t_aprendizado,
     "pjecalc_decidir_contradicao": _t_decidir_contradicao,
 }
+
+
+# O que foi lançado volta por estas: o CPF/CNPJ das partes não acompanha.
+_OCULTAM_DOCUMENTO = {"pjecalc_alterar_previa", "pjecalc_status", "pjecalc_acompanhar",
+                      "pjecalc_resultado", "pjecalc_ler_pjc", "pjecalc_ler_relatorio"}
 
 
 # ── protocolo (JSON-RPC sobre HTTP) ──────────────────────────────────────────
@@ -2211,6 +2313,8 @@ def _responder(msg: dict, base: str) -> dict | None:
         except Exception as e:  # noqa: BLE001
             logger.exception("mcp: ferramenta %s falhou", nome)
             texto, erro = f"Falha interna ao executar {nome}: {type(e).__name__}.", True
+        if nome in _OCULTAM_DOCUMENTO:
+            texto = partes_pje.ocultar_no_texto(texto)
         return ok({"content": [{"type": "text", "text": texto}], "isError": erro})
     return {"jsonrpc": "2.0", "id": mid,
             "error": {"code": -32601, "message": f"método não suportado: {metodo}"}}

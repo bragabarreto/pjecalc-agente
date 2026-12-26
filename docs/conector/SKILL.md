@@ -77,6 +77,12 @@ Se o usuário disser qual prefere, siga.
    até ele aprovar; então `pjecalc_extrair_confirmar`.
 5. **Prévia.** `pjecalc_extrair_estado` até a prévia ficar pronta. Entregue
    o link da prévia.
+   - **CPF/CNPJ das partes**: se o conector de leitura do PJe estiver na
+     conversa, chame `pjecalc_receber_partes` e passe o bilhete a
+     `enviar_partes_ao_pjecalc`, daquele conector. Os números vão direto do
+     PJe para a prévia, sem aparecer na conversa. Não os peça ao usuário nem
+     os copie de peça. Sem o conector, ou se falhar, diga em uma frase que
+     ficaram em branco (não mudam os valores; ele pode digitá-los na tela).
 6. **Conferência** (seção abaixo) — sempre, antes de falar em confirmar.
 7. **Confirmação.** Mostre o que ficou em aberto (ou diga que não há
    pendências). O usuário confirma no site ou pede a você:
@@ -124,7 +130,8 @@ SAT/RAT, o site consulta o CNPJ da reclamada na Receita ao gerar a prévia e
 preenche `empregador_cs` (atividade econômica e períodos do Simples). Diga
 ao usuário o que foi preenchido e pergunte se mantém o período do Simples
 (nele não há cota patronal). Para conferir ou refazer, use
-`pjecalc_consultar_reclamada`; a Receita informa só a última opção pelo
+`pjecalc_consultar_reclamada` (com `sessao`, usa o CNPJ que está na
+prévia); a Receita informa só a última opção pelo
 Simples, então repasse o aviso de período anterior desconhecido quando ele
 vier. O que a decisão diz prevalece.
 

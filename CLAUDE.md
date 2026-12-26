@@ -908,6 +908,22 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## CPF/CNPJ das partes direto do conector do PJe (26/12/2026)
+
+> `modules/partes_pje.py`. A sentença quase nunca traz esses números e o
+> conector de leitura do PJe não os mostra ao assistente. `pjecalc_receber_partes`
+> emite um bilhete (uso único, 10 min, uma sessão, só na memória) e o conector do
+> PJe envia as partes a `POST /mcp/partes/<bilhete>`.
+> - Só escreve `processo.{reclamante,reclamado}.doc_fiscal`, só quando vazio, com o
+>   número do processo igual ao da prévia e dígito verificador certo. Não passa pelo
+>   normalizer: nada mais pode mudar. Havendo mais de uma parte no polo, só o nome
+>   igual decide.
+> - Prévia confirmada exige `reabrir`; em execução, recusa.
+> - **O número não volta à conversa nem ao registro**: a resposta traz só a situação;
+>   `pjecalc_conferir_previa` e as ferramentas de `_OCULTAM_DOCUMENTO` o ocultam; o
+>   aprendizado ignora `doc_fiscal`. NÃO REVERTER.
+> - O endereço deste servidor está fixo no conector do PJe: se mudar aqui, mudar lá.
+
 ## Leitura do .PJC e do relatório pelo conector + conferência com VALORES (11/12/2026)
 
 > **Problema:** `pjecalc_resultado` só devolvia links; o assistente na nuvem não

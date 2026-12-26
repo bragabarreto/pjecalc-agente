@@ -1,0 +1,168 @@
+"""CPF/CNPJ das partes enviados pelo conector do PJe (números fictícios)."""
+import json
+import logging
+import types
+import uuid
+
+import pytest
+
+from modules import partes_pje as P
+from tests.test_webapp_mcp import SENHA, _autorizar, _chamar, _cli, amb  # noqa: F401
+
+CPF, CNPJ = "111.444.777-35", "11.222.333/0001-81"        # exemplos clássicos, de ninguém
+NUM = "0000001-11.2026.5.07.0003"
+PARTES = {"ATIVO": [{"nome": "Fulana de Tal", "documento": "11144477735"}],
+          "PASSIVO": [{"nome": "EMPRESA X LTDA", "documento": CNPJ}]}
+
+
+def _previa(**meta):
+    return {"meta": {"confirmada": False, **meta},
+            "processo": {"numero_processo": NUM,
+                         "reclamante": {"nome": "FULANA DE TAL", "doc_fiscal": {"tipo": "CPF", "numero": ""}},
+                         "reclamado": {"nome": "Empresa X Ltda.", "doc_fiscal": {"tipo": "CNPJ", "numero": ""}}},
+            "verbas_principais": [{"nome_pjecalc": "A"}]}
+
+
+@pytest.fixture
+def cen(amb, monkeypatch):  # noqa: F811
+    A, D, M, WE, app, _ = amb
+    import webapp
+    import modules.webapp_v2 as W2
+    P._bilhetes.clear()
+    monkeypatch.setattr(webapp, "_automacao_runners", {})
+    sid = str(uuid.uuid4())
+    A.registrar_dono(sid, 0)
+    loja = {sid: _previa()}
+    monkeypatch.setattr(M, "_previa", lambda s: loja.get(s))
+    monkeypatch.setattr(W2, "_save_previa", lambda s, d: loja.__setitem__(s, d))
+    nav = _cli(app)
+    nav.post("/login", data={"senha": SENHA})
+    ia, _, _, tk = _autorizar(app, nav)
+    c = types.SimpleNamespace(M=M, app=app, sid=sid, loja=loja, webapp=webapp, anon=_cli(app))
+    c.usa = lambda nome, **a: _chamar(ia, tk["access_token"], nome, **a)
+
+    def bilhete(**a):
+        txt, erro = c.usa("pjecalc_receber_partes", sessao=sid, **a)
+        assert not erro, txt
+        return txt.split("bilhete: ")[1].split()[0]
+    c.bilhete = bilhete
+    c.manda = lambda b, partes=PARTES, numero=NUM: c.anon.post(f"/mcp/partes/{b}", json={"numero": numero, "partes": partes})
+    return c
+
+
+def test_preenche_so_os_dois_campos_e_nao_mostra_numero(cen, caplog):
+    antes = _previa()
+    with caplog.at_level(logging.DEBUG):
+        r = cen.manda(cen.bilhete())
+    assert r.status_code == 200, r.text
+    assert r.json()["situacao"] == {"reclamante": "preenchido", "reclamado": "preenchido"}
+    g = cen.loja[cen.sid]
+    assert g["processo"]["reclamante"].pop("doc_fiscal") == {"tipo": "CPF", "numero": CPF}
+    assert g["processo"]["reclamado"].pop("doc_fiscal") == {"tipo": "CNPJ", "numero": CNPJ}
+    for lado in ("reclamante", "reclamado"):
+        antes["processo"][lado].pop("doc_fiscal")
+    assert g == antes
+    for n in (CPF, CNPJ, "11144477735", "11222333000181"):
+        assert n not in r.text and n not in caplog.text
+
+
+def test_bilhete_uso_unico_vencido_e_inventado(cen):
+    b = cen.bilhete()
+    assert cen.manda(b).status_code == 200 and cen.manda(b).status_code == 404
+    velho, novo = cen.bilhete(), cen.bilhete()
+    assert cen.manda(velho).status_code == 404          # só o último da sessão vale
+    P._bilhetes[novo]["expira"] = 0
+    assert cen.manda(novo).status_code == 404
+    assert cen.manda("x" * 43).status_code == 404 and cen.manda("curto").status_code == 404
+    assert cen.anon.get("/mcp/partes/" + "x" * 43).status_code == 405        # não lê nada
+
+
+def test_outro_processo_corpo_ruim_e_grande(cen):
+    assert cen.manda(cen.bilhete(), numero="0000002-22.2026.5.07.0003").status_code == 409
+    b = cen.bilhete()
+    assert cen.anon.post(f"/mcp/partes/{b}", content=b"nada").status_code == 400
+    for ruim in ([], {"numero": NUM}, {"numero": 1, "partes": {}}, {"numero": NUM, "partes": []}):
+        assert cen.anon.post(f"/mcp/partes/{cen.bilhete()}", json=ruim).status_code == 400
+    assert cen.anon.post(f"/mcp/partes/{cen.bilhete()}", content=b"x" * 70000).status_code == 413
+    assert cen.loja[cen.sid] == _previa()
+
+
+def test_sessao_alheia_nao_recebe_bilhete(cen):
+    assert cen.usa("pjecalc_receber_partes", sessao=str(uuid.uuid4()))[1]
+
+
+def test_confirmada_e_em_execucao(cen):
+    cen.loja[cen.sid] = _previa(confirmada=True)
+    txt, erro = cen.usa("pjecalc_receber_partes", sessao=cen.sid)
+    assert erro and "reabrir=true" in txt
+    r = cen.manda(cen.bilhete(reabrir=True)).json()
+    assert r["confirmacao_desfeita"] is True and cen.loja[cen.sid]["meta"]["confirmada"] is False
+    # nada a preencher: a confirmação não é desfeita à toa
+    cen.loja[cen.sid]["meta"]["confirmada"] = True
+    r = cen.manda(cen.bilhete(reabrir=True)).json()
+    assert r["confirmacao_desfeita"] is False and cen.loja[cen.sid]["meta"]["confirmada"] is True
+    # confirmada depois de emitido o bilhete
+    cen.loja[cen.sid] = _previa()
+    b = cen.bilhete()
+    cen.loja[cen.sid]["meta"]["confirmada"] = True
+    assert cen.manda(b).status_code == 409
+    # execução começou depois do bilhete
+    cen.loja[cen.sid] = _previa()
+    b = cen.bilhete()
+    cen.webapp._automacao_runners[cen.sid] = types.SimpleNamespace(done=False)
+    assert cen.manda(b).status_code == 409 and cen.usa("pjecalc_receber_partes", sessao=cen.sid)[1]
+    assert cen.loja[cen.sid] == _previa()
+
+
+def test_escolha_da_parte_e_digito():
+    duas = [{"nome": "Outra SA", "documento": "11444777000161"}, {"nome": "EMPRESA X  LTDA", "documento": CNPJ}]
+    g, s = P.aplicar(_previa(), {"ATIVO": [{"nome": "Espólio de Fulana", "documento": CPF}], "PASSIVO": duas})
+    assert s == {"reclamante": "preenchido_nome_diferente", "reclamado": "preenchido"}
+    assert g["processo"]["reclamado"]["doc_fiscal"]["numero"] == CNPJ
+    duas[1]["nome"] = "Empresa Y"
+    g, s = P.aplicar(_previa(), {"ATIVO": [{"nome": "Fulana de Tal", "documento": "111.444.777-36"}], "PASSIVO": duas})
+    assert s == {"reclamante": "sem_numero_valido_no_pje", "reclamado": "mais_de_uma_parte"} and g == _previa()
+    assert set(P.aplicar(_previa(), {})[1].values()) == {"parte_nao_encontrada"}
+    assert P.documento(None) is None and P.documento({"a": 1}) is None and P.documento("1" * 11) is None
+    # número já posto na prévia não é trocado
+    p = _previa()
+    p["processo"]["reclamante"]["doc_fiscal"]["numero"] = "529.982.247-25"
+    g, s = P.aplicar(p, PARTES)
+    assert s["reclamante"] == "ja_havia_outro" and g["processo"]["reclamante"] == p["processo"]["reclamante"]
+
+
+def test_numero_nao_volta_a_conversa(cen, monkeypatch):
+    cen.manda(cen.bilhete())
+    txt, erro = cen.usa("pjecalc_conferir_previa", sessao=cen.sid)
+    assert not erro and CPF not in txt and CNPJ not in txt and P.OCULTO in txt
+    cen.loja[cen.sid]["processo"]["reclamante"]["doc_fiscal"]["numero"] = "11144477735"   # digitado sem ponto
+    assert "11144477735" not in cen.usa("pjecalc_conferir_previa", sessao=cen.sid)[0]
+    for nome in cen.M._OCULTAM_DOCUMENTO:
+        assert nome in cen.M._EXEC
+        monkeypatch.setitem(cen.M._EXEC, nome, lambda a, b: f"x = {CPF}; {CNPJ}. R$ 1.234.567,89")
+        txt = cen.usa(nome, sessao=cen.sid)[0]
+        assert CPF not in txt and CNPJ not in txt and "1.234.567,89" in txt
+
+
+def test_consulta_da_reclamada_pela_sessao(cen, monkeypatch):
+    import modules.consulta_reclamada as C
+    vistos = []
+    monkeypatch.setattr(C, "consultar_reclamada", lambda c, *a: vistos.append(c) or {"ok": False, "erro": "x"})
+    assert cen.usa("pjecalc_consultar_reclamada", sessao=cen.sid)[1]
+    cen.manda(cen.bilhete())
+    assert not cen.usa("pjecalc_consultar_reclamada", sessao=cen.sid)[1] and vistos == [CNPJ]
+
+
+def test_aprendizado_nao_ve_o_numero():
+    from learning.revisao_aprendizado import diff_previa
+    assert diff_previa(_previa(), P.aplicar(_previa(), PARTES)[0]) == []
+
+
+def test_previa_continua_valida():
+    """O que é gravado passa na validação do esquema (tipo e número)."""
+    from modules.webapp_v2 import PreviaCalculoV2
+    parte = PreviaCalculoV2.model_fields["processo"].annotation.model_fields["reclamante"].annotation
+    g = P.aplicar(_previa(), PARTES)[0]["processo"]
+    assert parte.model_validate(g["reclamante"]).doc_fiscal.numero == CPF
+    assert parte.model_validate(g["reclamado"]).doc_fiscal.tipo.value == "CNPJ"
+    json.dumps(g)
