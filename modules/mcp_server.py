@@ -2156,6 +2156,7 @@ def _t_ler_pjc(args: dict, base: str) -> str:
             or "Nenhum valor mudou entre as duas execuções."
     elif modo == "integral":
         nome, corpo = L.xml_do_pjc(dados)
+        corpo = partes_pje.ocultar_no_texto(corpo)  # antes de dividir em partes: a marca não pode ser cortada
         cab += f"\nArquivo: {nome} — XML integral (ISO-8859-1 convertido), {len(corpo)} caracteres."
     else:
         secao = str(args.get("secao") or "").strip().lower()

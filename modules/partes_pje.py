@@ -127,8 +127,12 @@ def aplicar(previa: dict, partes: dict) -> tuple[dict, dict]:
 _RE_DOC = re.compile(r"(?<![\d.])(?:\d{3}\.\d{3}\.\d{3}-\d{2}|\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2})(?!\d)")
 
 
+# No XML do .PJC o número vai sem pontuação, e só a marca diz o que ele é.
+_RE_DOC_XML = re.compile(r"(<(\w*(?:documento|doc)Fiscal\w*)>)[^<]*\d[^<]*(?=</\2>)", re.I)
+
+
 def ocultar_no_texto(texto: str) -> str:
-    return _RE_DOC.sub(OCULTO, texto)
+    return _RE_DOC.sub(OCULTO, _RE_DOC_XML.sub(lambda m: m.group(1) + OCULTO, texto))
 
 
 def ocultar_na_previa(previa: dict) -> dict:

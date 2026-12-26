@@ -90,6 +90,18 @@ def _cnj_digito_esperado(cnj: dict) -> "str | None":
 # ─── Classe principal ──────────────────────────────────────────────────────
 
 
+def credor_sucumbencial(devedor: str, nome: str | None, processo) -> str | None:
+    """Credor dos honorários sucumbenciais: o advogado da parte contrária."""
+    lado = {"RECLAMANTE": "reclamado", "RECLAMADO": "reclamante"}.get(devedor)
+    if not lado:
+        return None
+    limpo = " ".join(str(nome or "").split())
+    advs = getattr(getattr(processo, lado, None), "advogados", None) or []
+    if limpo and limpo.casefold() in {" ".join(str(a.nome or "").split()).casefold() for a in advs}:
+        return limpo
+    return f"ADVOGADO DO {lado.upper()}"
+
+
 class FeriasPaginaMortaError(RuntimeError):
     """#80-ES (0001484-16, 06/12/2026): a página Férias virou "Erro Interno"
     no meio da edição (A4J da situação → 500 "row is unavailable"). A fase
@@ -16199,11 +16211,11 @@ class PlaywrightAutomatorV2:
 
             # Credor: para SUCUMBENCIAIS o credor é sempre o advogado da parte contrária
             credor_nome = h.credor.nome if h.credor else None
+            # — com o NOME, se a prévia o traz e ele está entre os advogados dela;
+            # senão, o genérico (26/12/2026: o nome posto pelo usuário
+            # na prévia era trocado pelo genérico em silêncio).
             if h.tipo_honorario == "SUCUMBENCIAIS":
-                if h.tipo_devedor == "RECLAMANTE":
-                    credor_nome = "ADVOGADO DO RECLAMADO"
-                elif h.tipo_devedor == "RECLAMADO":
-                    credor_nome = "ADVOGADO DO RECLAMANTE"
+                credor_nome = credor_sucumbencial(h.tipo_devedor, credor_nome, self.previa.processo) or credor_nome
             if credor_nome:
                 self._preencher("nomeCredor", credor_nome, obrigatorio=False)
             # ⚠ #80-P (orientação do usuário 27/06/2026): honorários NÃO

@@ -180,3 +180,24 @@ def test_varias_reclamadas_num_nome_so_vale_a_primeira():
     # um nome que o PJe não tem, ou repetido: não se escolhe
     assert P.aplicar(p, {"PASSIVO": tres[1:]})[1]["reclamado"] == "mais_de_uma_parte"
     assert P.aplicar(p, {"PASSIVO": tres + [tres[2]]})[1]["reclamado"] == "mais_de_uma_parte"
+
+
+def test_xml_do_pjc_sem_os_numeros():
+    xml = ("<numeroDocumentoFiscal>11144477735</numeroDocumentoFiscal><docFiscalDevedor>11222333000181</docFiscalDevedor>"
+           "<documentoFiscalBeneficiario>111.444.777-35</documentoFiscalBeneficiario>"
+           "<tipoDocumentoFiscal>CPF</tipoDocumentoFiscal><docFiscalCredor>null</docFiscalCredor><dataCalculo>11144477735</dataCalculo>")
+    t = P.ocultar_no_texto(xml)
+    assert t.count(P.OCULTO) == 3 and "11222333000181" not in t
+    assert "<tipoDocumentoFiscal>CPF<" in t and "<docFiscalCredor>null<" in t and "<dataCalculo>11144477735<" in t
+
+
+def test_credor_dos_sucumbenciais_com_nome():
+    from modules.playwright_v2 import credor_sucumbencial as c
+    adv = lambda n: types.SimpleNamespace(advogados=[types.SimpleNamespace(nome=n)])  # noqa: E731
+    proc = types.SimpleNamespace(reclamante=adv("ANA A"), reclamado=adv("BIA B"))
+    assert c("RECLAMADO", "Ana  A", proc) == "Ana A" and c("RECLAMANTE", "BIA B", proc) == "BIA B"
+    # nome do lado errado, desconhecido ou ausente: o genérico, como sempre foi
+    for n in ("BIA B", "OUTRO", "", None):
+        assert c("RECLAMADO", n, proc) == "ADVOGADO DO RECLAMANTE"
+    assert c("RECLAMANTE", None, types.SimpleNamespace()) == "ADVOGADO DO RECLAMADO"
+    assert c("RECLAMANTE_ARCADO_PELA_UNIAO", "X", proc) is None
