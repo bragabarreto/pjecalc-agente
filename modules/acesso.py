@@ -33,6 +33,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 logger = logging.getLogger(__name__)
 
 _ip_ctx: ContextVar[str | None] = ContextVar("origem_ip", default=None)
+_https_ctx: ContextVar[bool] = ContextVar("https", default=False)
 
 COOKIE = "pjecalc_auth"
 _ABERTAS = ("/login", "/logout", "/cadastro", "/static/")
@@ -269,10 +270,13 @@ def _headers(scope) -> dict[str, str]:
 
 
 def _ip_do_scope(h: dict[str, str], scope) -> str:
-    for nome in ("cf-connecting-ip", "x-forwarded-for", "x-real-ip"):
+    # O último endereço do X-Forwarded-For é o que o proxy viu; os anteriores, e
+    # os outros cabeçalhos, o visitante pode inventar (e furar o limite de
+    # tentativas de senha trocando de "IP" a cada uma).
+    for nome in ("x-forwarded-for", "cf-connecting-ip", "x-real-ip"):
         v = h.get(nome)
         if v:
-            return v.split(",")[0].strip()[:64]
+            return v.split(",")[-1].strip()[:64]
     cli = scope.get("client")
     return (cli[0] if cli else "")[:64]
 
@@ -298,6 +302,10 @@ class AcessoMiddleware:
         h = _headers(scope)
         ip = _ip_do_scope(h, scope)
         _ip_ctx.set(ip)
+        # Atrás do Caddy o esquema real vem no cabeçalho: o cookie do login só
+        # pode voltar por HTTPS quando foi emitido por HTTPS.
+        _https_ctx.set("https" in (scope.get("scheme"),
+                                   h.get("x-forwarded-proto", "").split(",")[-1].strip()))
 
         cred = _credenciais()
         path = scope.get("path", "")
@@ -397,7 +405,7 @@ def _erro(msg: str) -> str:
 
 def _cookie_resp(resp, cred: dict):
     resp.set_cookie(COOKIE, _token(cred), max_age=30 * 86400,
-                    httponly=True, samesite="lax")
+                    httponly=True, samesite="lax", secure=_https_ctx.get())
     return resp
 
 
@@ -431,7 +439,7 @@ async def login(senha: str = Form(""), next: str = Form("/"),
                 _falhas.pop(ip, None)
                 resp = RedirectResponse(_next_seguro(next), status_code=303)
                 resp.set_cookie(COOKIE, _token_usuario(u, cred), max_age=30 * 86400,
-                                httponly=True, samesite="lax")
+                                httponly=True, samesite="lax", secure=_https_ctx.get())
                 return resp
             if ok:
                 msg = ("Sua conta ainda não foi liberada pelo administrador."
@@ -531,7 +539,7 @@ async def senha_alterar(atual: str = Form(""), nova: str = Form(""),
             db.commit()
             resp = RedirectResponse("/", status_code=303)
             resp.set_cookie(COOKIE, _token_usuario(u, cred), max_age=30 * 86400,
-                            httponly=True, samesite="lax")
+                            httponly=True, samesite="lax", secure=_https_ctx.get())
             logger.info("acesso: senha alterada usuario=%s ip=%s", u.login, ip)
             return resp
         finally:

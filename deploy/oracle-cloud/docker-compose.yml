@@ -30,8 +30,13 @@ services:
     memswap_limit: 6144m
     shm_size: 256m
     ports:
-      - "8000:8000"
-      - "9257:9257"  # PJE-Calc Cidadão Tomcat — acesso direto para inspeção manual
+      # Só a própria VM alcança estas portas; de fora entra-se pelo Caddy, com
+      # HTTPS. APP_BIND=0.0.0.0 (no .env) reabre a 8000: o deploy faz isso
+      # sozinho se o endereço HTTPS não responder depois da publicação.
+      - "${APP_BIND:-127.0.0.1}:8000:8000"
+      # PJE-Calc (sem login próprio): inspeção manual só por túnel —
+      # ssh -L 9257:localhost:9257 opc@<IP>, e abrir http://localhost:9257/pjecalc
+      - "127.0.0.1:9257:9257"
     environment:
       # Chaves de API (obrigatórias)
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}

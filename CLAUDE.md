@@ -3362,8 +3362,8 @@ git push origin main
 # SSH into VM
 ssh -i ~/.ssh/oracle-pjecalc.pem opc@147.15.26.201
 
-# Production URL
-http://147.15.26.201:8000
+# Production URL (8000 e 9257 só respondem na própria VM; túnel: ssh -L 9257:localhost:9257)
+https://147.15.26.201.sslip.io
 
 # Diagnostic endpoints (produção)
 GET /api/logs/java      # stdout+stderr do processo Java (Lancador + Tomcat)
@@ -3474,7 +3474,7 @@ O gerador SSE em `executar_automacao_sse()` faz polling de Tomcat (até 600s) an
 
 ### Infraestrutura Docker / Oracle Cloud
 - **VM**: Oracle Cloud Free Tier ARM64, 5.5GB RAM, Oracle Linux 9
-- **IP**: `147.15.26.201` — porta 8000 (app) + opcionalmente Caddy nas 80/443
+- **IP**: `147.15.26.201` — Caddy nas 80/443; app (8000) e PJE-Calc (9257) só na própria VM
 - **Base**: `eclipse-temurin:8-jre-jammy` (Java 8 obrigatório para PJE-Calc).
 - **Sequência de inicialização** (`docker-entrypoint.sh`): PJE-Calc em background → uvicorn **imediatamente** → Tomcat inicializa em background (~3–5 min).
 - **PJE-Calc headless** (`iniciarPjeCalc.sh`): Xvfb `:99` + `xdotool` para auto-dismiss de dialogs Swing do Lancador. Java redireciona para `/opt/pjecalc/java.log`.
@@ -4621,7 +4621,7 @@ flushed. **Não afeta** o PJC final (cálculo principal já commitado antes).
 
 O Tomcat embarcado (`pjecalc.jar`) pode ter dificuldade para subir em ambientes headless. O Lancador Java (`Lancador.java:42`) executa validações de startup e pode mostrar `JOptionPane` dialogs (GUI Swing) que bloqueiam o thread principal. O Xvfb + xdotool tenta auto-dismissar, mas o Java pode não iniciar o Tomcat corretamente.
 
-**Diagnóstico**: acessar `http://147.15.26.201:8000/api/logs/java` após deploy para ver o stdout/stderr completo do Java (capturado em `/opt/pjecalc/java.log`).
+**Diagnóstico**: acessar `https://147.15.26.201.sslip.io/api/logs/java` após deploy para ver o stdout/stderr completo do Java (capturado em `/opt/pjecalc/java.log`).
 
 **Abordagens alternativas a considerar**:
 1. Iniciar Tomcat diretamente (bypassar Lancador) usando `org.apache.catalina.startup.Bootstrap` com as JARs de `bin/lib/`

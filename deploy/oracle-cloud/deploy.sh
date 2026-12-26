@@ -63,9 +63,9 @@ ssh -i "$KEY" "$USER@$HOST" bash -c "'
     echo "=== Status ==="
     docker compose ps
     echo ""
-    echo "Acesse: http://$HOST:8000"
+    echo "Acesse: https://$HOST.sslip.io (pelo Caddy)"
 '"
 
 echo ""
 echo "=== Deploy concluído ==="
-echo "URL: http://$HOST:8000"
+echo "URL: https://$HOST.sslip.io (pelo Caddy)"

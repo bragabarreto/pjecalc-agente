@@ -1,7 +1,7 @@
 # Caddyfile — Reverse proxy com HTTPS automático
 #
 # Uso SEM domínio (HTTP direto, IP público):
-#   Não precisa do Caddy — acesse http://<IP>:8000 diretamente
+#   use <IP>.sslip.io como domínio — a porta 8000 só responde na própria VM
 #
 # Uso COM domínio customizado:
 #   1. Aponte DNS do seu domínio para o IP da VM

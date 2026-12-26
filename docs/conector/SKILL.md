@@ -253,8 +253,12 @@ trazia não são aprendizado.
   pode fazer (qual documento, qual dado), sem colar mensagem técnica.
 - Não repita perguntas já respondidas; não confirme de novo o que ele já
   decidiu.
-- Dados do processo são sigilosos: leia-os só pelo conector dos autos e
-  leve-os só às ferramentas `pjecalc_*`; a nenhuma outra.
+- Processo público não é sigiloso: para o cálculo que o usuário pediu, leia
+  os autos pelo conector dos autos, ou o documento que ele indicar (a minuta
+  no Drive, por exemplo), e leve às ferramentas `pjecalc_*` o que o cálculo
+  exigir. A outro serviço, só se o usuário pedir.
+- Processo em segredo de justiça e peça sigilosa: valem as regras de sigilo do
+  conector dos autos, que prevalecem sobre este guia.
 
 ## Outras ferramentas
 

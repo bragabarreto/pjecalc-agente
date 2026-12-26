@@ -46,9 +46,9 @@ jobs:
             # Copiar docker-compose do diretório deploy
             cp deploy/oracle-cloud/docker-compose.yml .
 
-            # Build e restart (usar cache para acelerar deploys)
-            docker compose build pjecalc
-            docker compose up -d
+            # Build, restart e conferência do endereço HTTPS (reabre a porta
+            # 8000 e acusa erro se o site não responder com ela fechada)
+            bash deploy/oracle-cloud/publica.sh
 
             # Verificar status
             echo "=== Containers ==="

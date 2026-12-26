@@ -31,7 +31,7 @@ def test_auth_off_app_aberto_e_ip_capturado(monkeypatch, tmp_path):
     c = _cli(monkeypatch, tmp_path)
     monkeypatch.setenv("APP_AUTH", "off")
     r = c.get("/x", headers={"X-Forwarded-For": "1.2.3.4, 9.9.9.9"})
-    assert r.status_code == 200 and r.json()["ip"] == "1.2.3.4"
+    assert r.status_code == 200 and r.json()["ip"] == "9.9.9.9"
 
 
 def test_bloqueia_sem_login(monkeypatch, tmp_path):
@@ -116,3 +116,24 @@ def test_horario_brasilia_e_marcar_exportado(tmp_path):
     assert brt(datetime(2026, 10, 30, 17, 1, 27)) == "30/10/2026 14:01:27"   # UTC -> BRT
     assert brt(datetime(2026, 10, 30, 1, 0), "%d/%m %H:%M") == "29/10 22:00"  # vira o dia
     assert brt(None) == "—"
+
+
+def test_limite_de_tentativas_nao_se_fura_com_ip_inventado(monkeypatch, tmp_path):
+    c = _cli(monkeypatch, tmp_path)
+    codigos = [c.post("/login", data={"senha": "errada"}, headers={
+        "X-Forwarded-For": f"10.0.0.{i}, 9.9.9.9", "CF-Connecting-IP": f"10.0.1.{i}"}
+    ).status_code for i in range(6)]
+    assert codigos == [401] * 5 + [429]
+
+
+def test_cookie_do_login_so_volta_por_https_quando_emitido_por_https(monkeypatch, tmp_path):
+    c = _cli(monkeypatch, tmp_path)
+    r = c.post("/login", data={"senha": PROV}, headers={"X-Forwarded-Proto": "https"})
+    assert "secure" in r.headers["set-cookie"].lower()
+    r = c.post("/login", data={"senha": PROV})
+    assert "secure" not in r.headers["set-cookie"].lower()
+
+
+def test_portas_diretas_so_na_propria_maquina():
+    y = open("deploy/oracle-cloud/docker-compose.yml", encoding="utf-8").read()
+    assert '"${APP_BIND:-127.0.0.1}:8000:8000"' in y and '"127.0.0.1:9257:9257"' in y
