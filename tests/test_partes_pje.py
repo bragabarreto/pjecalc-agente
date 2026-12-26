@@ -166,3 +166,17 @@ def test_previa_continua_valida():
     assert parte.model_validate(g["reclamante"]).doc_fiscal.numero == CPF
     assert parte.model_validate(g["reclamado"]).doc_fiscal.tipo.value == "CNPJ"
     json.dumps(g)
+
+
+def test_varias_reclamadas_num_nome_so_vale_a_primeira():
+    p = _previa()
+    p["processo"]["reclamado"]["nome"] = "Empresa X Ltda / Outra S/A / Terceira Ltda"
+    tres = [{"nome": "OUTRA S/A", "documento": "11444777000161"}, {"nome": "TERCEIRA LTDA", "documento": None},
+            {"nome": "EMPRESA X LTDA", "documento": CNPJ}]
+    g, s = P.aplicar(p, {"PASSIVO": tres})
+    assert s["reclamado"] == "preenchido_nome_diferente"       # pede ao usuário que confira
+    assert g["processo"]["reclamado"]["doc_fiscal"]["numero"] == CNPJ
+    assert g["processo"]["reclamado"]["nome"] == p["processo"]["reclamado"]["nome"]
+    # um nome que o PJe não tem, ou repetido: não se escolhe
+    assert P.aplicar(p, {"PASSIVO": tres[1:]})[1]["reclamado"] == "mais_de_uma_parte"
+    assert P.aplicar(p, {"PASSIVO": tres + [tres[2]]})[1]["reclamado"] == "mais_de_uma_parte"

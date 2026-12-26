@@ -76,7 +76,9 @@ def _nome(s) -> str:
 
 def _escolher(nome_previa: str, partes) -> tuple[dict | None, str]:
     """A parte do polo que corresponde à da prévia. Com mais de uma no polo,
-    só o nome igual decide: na dúvida não se escolhe."""
+    só o nome igual decide: na dúvida não se escolhe. Quando a prévia junta as
+    reclamadas num nome só ("A / B / C"), vale a primeira, a que a sentença põe
+    à frente (o PJE-Calc aceita um número); e o usuário é chamado a conferir."""
     partes = [p for p in (partes if isinstance(partes, list) else []) if isinstance(p, dict)]
     if not partes:
         return None, "parte_nao_encontrada"
@@ -85,6 +87,12 @@ def _escolher(nome_previa: str, partes) -> tuple[dict | None, str]:
         return iguais[0], ""
     if len(partes) == 1:
         return partes[0], "nome_diferente"
+    nomes = [_nome(n) for n in re.split(r"\s+/\s+", str(nome_previa or "")) if _nome(n)]
+    if len(nomes) > 1:
+        achadas = [[p for p in partes if _nome(p.get("nome")) == n] for n in nomes]
+        # Todos os nomes têm de estar no PJe, um a um: senão a junção é outra coisa.
+        if all(len(a) == 1 for a in achadas):
+            return achadas[0][0], "nome_diferente"
     return None, "mais_de_uma_parte"
 
 
