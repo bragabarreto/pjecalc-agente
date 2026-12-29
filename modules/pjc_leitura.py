@@ -244,6 +244,8 @@ def _cs(root: ET.Element) -> dict | None:
         emp = round(_z(o.findtext("valorDevidoEmpresaFinal")) + _z(o.findtext("valorDevidoSAT"))
                     + _z(o.findtext("valorDevidoTerceiros")), 2)
         linha = {"competencia": _comp(d), "base_verbas": base, "segurado": seg, "empregador": emp}
+        if _z(o.findtext("valorBase")):  # salário pago no mês: só define a alíquota do segurado
+            linha["salario_pago"] = _z(o.findtext("valorBase"))
         if o.findtext("ocorrenciaDecimoTerceiro") == "true":
             linha["decimo_terceiro"] = True
         linhas.append((d or _dt.date.min, linha))
@@ -703,6 +705,17 @@ def conferir_valores(previa: dict, res: dict) -> dict:
             _p("fgts_base", "FGTS", "base das verbas (total)", t_ev, tot["base_verbas"])
         for d in por_mes[:60]:
             _p("fgts_base", "FGTS", "base das verbas", d["esperada"], d["encontrada"], d["competencia"])
+
+    # 3 — contribuição social: salário pago por mês (só define a alíquota do segurado)
+    pagos = {x.get("competencia"): x.get("valor_brl") for x in previa.get("salarios_pagos_cs") or []}
+    if pagos:
+        tem = {o["competencia"]: o.get("salario_pago", 0.0)
+               for o in (res.get("contribuicao_social") or {}).get("competencias") or []
+               if not o.get("decimo_terceiro")}
+        for m, v in pagos.items():
+            if m not in tem or abs(float(v or 0) - tem[m]) > TOLERANCIA:
+                _p("cs_salario_pago", "Contribuição social", "salário pago no mês", v,
+                   tem.get(m, "competência não existe no PJC"), m)
 
     # 4 — honorários e custas
     tt = res.get("totais") or {}

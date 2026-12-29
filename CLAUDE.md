@@ -981,6 +981,30 @@ playwright_pjecalc.py (Automação)
 
 ---
 
+## INSS do reclamante: alíquota com o salário já pago no mês (29/12/2026)
+
+> **Pedido do usuário (0001687-75):** a cota do reclamante saía só sobre as
+> parcelas da condenação (faixa de 7,5%), porque os históricos vão sem INSS
+> (#80-EI). Ele mandou somar o salário pago, sem cobrar INSS sobre ele.
+>
+> **O que o PJE-Calc faz** (`MaquinaDeCalculoDoInss`, 2.16.0): cota = parcelas ×
+> alíquota EFETIVA de (salário pago + parcelas), limitada ao teto menos a cota do
+> salário pago. Não é a diferença entre faixas.
+>
+> **Campo novo `salarios_pagos_cs[{competencia, valor_brl}]`** (topo da prévia, para
+> não tirar a Fase 9 do modo "só visitar"). Vazio = comportamento anterior. Bot
+> `_aplicar_salarios_pagos_cs`: coluna "Salários Pagos (Histórico)" das Ocorrências,
+> depois de salvar a página CS e do Regerar, pulando a linha do 13º
+> (`flag13Salario`), relida no DOM; falha → pendência
+> `contribuicao_social_nao_aplicada`. Conferência: `cs_salario_pago`.
+> #80-EI continua: histórico com `cs_inss=false`; ligá-lo contaminaria o 13º.
+> `vinculacao_historicos_devidos.manual_por_periodo` clica `aplicar`, que não existe
+> em parametrizar-inss.xhtml: não use para isto.
+>
+> Testes: `tests/test_salarios_pagos_cs.py`.
+
+---
+
 ## Simples Nacional e atividade econômica da reclamada pelo CNPJ (06/12/2026)
 
 > **Achado:** todo cálculo saía com Alíquota do Empregador **FIXA** (Empresa 20%

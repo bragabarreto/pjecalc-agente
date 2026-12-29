@@ -15332,7 +15332,7 @@ class PlaywrightAutomatorV2:
         for _tent_cs in range(1, 4):
             try:
                 self._fase_contribuicao_social_impl()
-                return
+                break
             except Exception as _e_cs:
                 self.log(f"  ⚠ Fase 9 CS (tentativa {_tent_cs}/3): {str(_e_cs)[:140]}")
                 try:
@@ -15341,7 +15341,117 @@ class PlaywrightAutomatorV2:
                     pass
                 self._aguardar_ajax(6000)
                 self._page.wait_for_timeout(2500)
-        self.log("  🛑 Fase 9 CS falhou após 3 tentativas — CS ficará com defaults do PJE-Calc")
+        else:
+            self.log("  🛑 Fase 9 CS falhou após 3 tentativas — CS ficará com defaults do PJE-Calc")
+        # Por último: salvar a página CS ou Regerar recria a grade.
+        if getattr(self.previa, "salarios_pagos_cs", None):
+            self._aplicar_salarios_pagos_cs()
+
+    def _abrir_ocorrencias_cs(self) -> bool:
+        """Ocorrências da Contribuição Social (parametrizar-inss.xhtml), aba
+        Salários Devidos, pelo botão da página Contribuição Social."""
+        try:
+            self._aguardar_servidor_ocioso(contexto="pré-Ocorrências da CS")
+            if not self._navegar_menu_via_click("li_calculo_inss"):
+                self._navegar_menu("li_calculo_inss")
+            self._page.wait_for_selector("input[id='formulario:ocorrencias']", state="attached", timeout=20000)
+            self._aguardar_ajax(8000)
+            self._page.locator("input[id='formulario:ocorrencias']").first.click(force=True, timeout=10000)
+            self._page.wait_for_selector("input[id$=':baseHistoricoDevido']", state="attached", timeout=30000)
+            return True
+        except Exception as _e:
+            self.log(f"    ⚠ Ocorrências da Contribuição Social não abriu: {str(_e)[:110]}")
+            return False
+
+    def _ler_ocorrencias_cs(self) -> dict[str, dict]:
+        """{MM/AAAA: {id, valor, tipo}} da aba Salários Devidos, sem a linha do 13º."""
+        linhas = self._page.evaluate(
+            """() => [...document.querySelectorAll("input[id$=':baseHistoricoDevido']")].map(el => {
+                const p = el.id.slice(0, -'baseHistoricoDevido'.length);
+                const o = document.getElementById(p + 'ocorrencia');
+                return {id: el.id, valor: el.value, mes: (o?.textContent || '').trim(),
+                        decimo: !!o?.classList.contains('flag13Salario'),
+                        tipo: (document.getElementById(p + 'tipoDeBaseDevido')?.textContent || '').trim()};
+            })"""
+        ) or []
+        return {r["mes"]: r for r in linhas if not r["decimo"]}
+
+    def _aplicar_salarios_pagos_cs(self) -> bool:
+        """Coluna "Salários Pagos (Histórico)" (Salários Devidos), mês a mês.
+
+        Com ela, o PJE-Calc aplica às parcelas da condenação a alíquota efetiva
+        de (salário pago + parcelas) e respeita o teto (`MaquinaDeCalculoDoInss`).
+        Não cobra INSS sobre o salário pago: isso só ocorre com "Apurar Salários
+        Pagos", que fica como está. O blur muda o Tipo para "Informado"; sem
+        isso a liquidação recalcula a base pelos históricos e perde o valor."""
+        alvo = {x.competencia: float(x.valor_brl) for x in self.previa.salarios_pagos_cs}
+        self.log(f"  → Contribuição Social, Salários Pagos (Histórico): {len(alvo)} mês(es), "
+                 f"total {_fmt_br(sum(alvo.values()))}")
+        motivo = "página Ocorrências da Contribuição Social não abriu"
+        for tent in range(1, 5):  # até 3 gravações; a 4ª passada só relê
+            if not self._abrir_ocorrencias_cs():
+                self._fechar_e_reabrir_calculo(contexto=f"Ocorrências da CS t{tent}")
+                continue
+            grade = self._ler_ocorrencias_cs()
+            sem_linha = [m for m in alvo if m not in grade]
+            difs = [m for m, v in alvo.items() if m in grade and (
+                abs((self._num_br(grade[m]["valor"]) or 0.0) - v) > 0.005
+                or not grade[m]["tipo"].upper().startswith("INFORM"))]
+            if not difs:
+                self.log(f"    {'✓' if not sem_linha else '⚠'} salário pago conferido na grade: "
+                         f"{len(alvo) - len(sem_linha)} de {len(alvo)} mês(es)")
+                if sem_linha:
+                    self._registrar_pendencia_cs(f"salário pago não lançado: {', '.join(sem_linha)} "
+                                                 "não existe(m) nas Ocorrências da Contribuição Social")
+                return not sem_linha
+            motivo = "salário pago não ficou gravado em " + ", ".join(difs)
+            if tent == 4:
+                break
+            try:
+                for m in difs:
+                    # Valor igual ao que o PJE-Calc gerou na criação da grade não
+                    # muda o Tipo (`baseHistoricoSalarioDevidoAlterada`, medido em
+                    # 29/12/2026): aí passa antes por um centavo a mais.
+                    if not self._digitar_salario_pago_cs(grade[m]["id"], alvo[m]) and not (
+                            self._digitar_salario_pago_cs(grade[m]["id"], alvo[m] + 0.01)
+                            and self._digitar_salario_pago_cs(grade[m]["id"], alvo[m])):
+                        raise RuntimeError(f"o Tipo de {m} não passou a Informado")
+                self._page.locator("input[id='formulario:salvar']").first.click(force=True, timeout=10000)
+                if not self._aguardar_operacao_sucesso(timeout_ms=20000, bloqueante=False):
+                    self.log("    ⚠ save das Ocorrências da CS sem confirmação — relendo")
+            except Exception as _e:
+                motivo = f"gravação interrompida: {str(_e)[:110]}"
+                self.log(f"    ⚠ Ocorrências da CS (gravação {tent}/3): {motivo}")
+        self._registrar_pendencia_cs(motivo)
+        return False
+
+    def _digitar_salario_pago_cs(self, id_campo: str, valor: float) -> bool:
+        """Digita uma célula e devolve se o Tipo (Base) ficou "Informado". Um
+        envio por campo, como nas Ocorrências do FGTS."""
+        with self._page.expect_response(
+                lambda r: "parametrizar-inss" in r.url and r.request.method == "POST", timeout=15000) as resp:
+            self._page.evaluate(
+                """([id, valor]) => {
+                    const el = document.getElementById(id);
+                    el.focus();
+                    el.value = valor;
+                    el.blur();
+                }""", [id_campo, _fmt_br(valor)])
+        if resp.value.status >= 500:
+            raise RuntimeError(f"o PJE-Calc respondeu {resp.value.status}")
+        try:
+            self._page.wait_for_function(
+                """(id) => (document.getElementById(id)?.textContent || '').trim().toUpperCase().startsWith('INFORM')""",
+                arg=id_campo.replace(":baseHistoricoDevido", ":tipoDeBaseDevido"), timeout=4000)
+            return True
+        except Exception:
+            return False
+
+    def _registrar_pendencia_cs(self, motivo: str) -> None:
+        self.log(f"    🛑 CONTRIBUIÇÃO SOCIAL: {motivo}")
+        if not hasattr(self, "_pendencias_cs"):
+            self._pendencias_cs = []
+        self._pendencias_cs.append(motivo)
 
     def _fase_contribuicao_social_impl(self) -> None:
         self.log("Fase 9 — Contribuição Social")
@@ -18813,6 +18923,11 @@ class PlaywrightAutomatorV2:
             res["ok"] = False
             res["fgts_nao_aplicado"] = _pfg
 
+        _pcs = list(getattr(self, "_pendencias_cs", []) or [])
+        if _pcs:
+            res["ok"] = False
+            res["contribuicao_social_nao_aplicada"] = _pcs
+
         # ── Multas e Indenizações: prévia × PJC (20/12/2026) ──
         _pm = list(getattr(self, "_pendencias_multas", []) or [])
         try:
@@ -18938,6 +19053,8 @@ class PlaywrightAutomatorV2:
                 self.log(f"      • #80-DO FGTS {_fd['campo']}: PJC={_fd['pjc']} ≠ prévia={_fd['previa']}")
             for _pf2 in res.get("fgts_nao_aplicado", []):
                 self.log(f"      • #80-DO FGTS não aplicado pela automação: {_pf2}")
+            for _pcs2 in res.get("contribuicao_social_nao_aplicada", []):
+                self.log(f"      • Contribuição social não aplicada pela automação: {_pcs2}")
             for _pm2 in res.get("multas_nao_lancadas", []):
                 self.log(f"      • Multa/indenização '{_pm2['multa']}' NÃO lançada: {_pm2['motivo']}")
             if res.get("periodos_divergentes"):

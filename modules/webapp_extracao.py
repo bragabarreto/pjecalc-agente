@@ -557,6 +557,7 @@ _NOMES_SECAO = {
     "ferias": "Férias",
     "fgts": "FGTS",
     "contribuicao_social": "Contribuição social",
+    "salarios_pagos_cs": "Contribuição social (salário pago)",
     "imposto_de_renda": "Imposto de renda",
     "honorarios": "Honorários",
     "custas_judiciais": "Custas judiciais",

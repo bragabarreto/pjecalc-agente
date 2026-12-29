@@ -1304,6 +1304,14 @@ class EmpregadorCS(BaseModel):
     periodos_simples: list[PeriodoSimples] = Field(default_factory=list)
 
 
+class SalarioPagoMensal(BaseModel):
+    """Coluna "Salários Pagos (Histórico)" das Ocorrências da Contribuição Social
+    sobre Salários Devidos (parametrizar-inss.xhtml). Serve só para o PJE-Calc
+    achar a alíquota e o teto do segurado no mês; não cobra INSS desse salário."""
+    competencia: str = Field(pattern=r"^(0[1-9]|1[0-2])/\d{4}$")  # MM/AAAA
+    valor_brl: float = Field(gt=0)
+
+
 class IRPFDeducoes(BaseModel):
     contribuicao_social: bool = True
     previdencia_privada: bool = False
@@ -1867,6 +1875,9 @@ class PreviaCalculoV2(BaseModel):
     contribuicao_social: Optional[ContribuicaoSocial] = None
     # Atividade econômica e períodos do Simples da reclamada (consulta ao CNPJ).
     empregador_cs: Optional[EmpregadorCS] = None
+    # Salário já pago em cada mês, só para a alíquota do segurado. Vazio = como
+    # antes (alíquota só sobre as parcelas da condenação). 13º fica de fora.
+    salarios_pagos_cs: list[SalarioPagoMensal] = Field(default_factory=list)
     limitacao_inicial: Optional[LimitacaoInicial] = None
     imposto_de_renda: Optional[ImpostoDeRenda] = None
     honorarios: list[Honorario] = Field(default_factory=list)
@@ -2131,6 +2142,28 @@ class PreviaCalculoV2(BaseModel):
                     "Honorários devidos pelo reclamante sobre os pedidos improcedentes: falta o Valor Informado"
                     + (f" (sem valor da petição inicial: {', '.join(sem)})." if sem else "."))
                 self.meta.validacao.completude = "INCOMPLETO"
+        return self
+
+    @model_validator(mode="after")
+    def _verifica_salarios_pagos_cs(self) -> "PreviaCalculoV2":
+        """Salário pago por mês da CS: um valor por mês, dentro do cálculo."""
+        linhas = self.salarios_pagos_cs
+        if not linhas:
+            return self
+        falta, comps = [], [x.competencia for x in linhas]
+        rep = sorted({c for c in comps if comps.count(c) > 1})
+        if rep:
+            falta.append(f"Contribuição social: salário pago repetido no mesmo mês ({', '.join(rep)}).")
+        pc = self.parametros_calculo
+        datas = lambda ds: [(int(d[6:10]), int(d[3:5])) for d in ds if d]  # noqa: E731
+        ini = max(datas((pc.data_admissao, pc.data_inicio_calculo)), default=None)
+        fim = max(datas((pc.data_demissao, pc.data_termino_calculo)), default=None)
+        fora = [c for c in comps for k in [(int(c[3:]), int(c[:2]))] if (ini and k < ini) or (fim and k > fim)]
+        if fora:
+            falta.append(f"Contribuição social: salário pago em mês fora do cálculo ({', '.join(fora)}).")
+        if falta:
+            self.meta.validacao.campos_faltantes.extend(falta)
+            self.meta.validacao.completude = "INCOMPLETO"
         return self
 
     @model_validator(mode="after")

@@ -611,6 +611,8 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
                         f"<ul>{_itens}</ul>")
                 for _pf in _esc.get("fgts_nao_aplicado", []):
                     _eb.append(f"<p><b>FGTS</b> — a automação não aplicou: {_pf}</p>")
+                for _pf in _esc.get("contribuicao_social_nao_aplicada", []):
+                    _eb.append(f"<p><b>Contribuição social</b> — a automação não aplicou: {_pf}</p>")
                 for _pf in _esc.get("faltas_nao_lancadas", []):
                     _eb.append(f"<p><b>Faltas</b> — não lançada no PJE-Calc: {_pf}. Férias e verbas "
                                f"saem sem o desconto dela.</p>")

@@ -978,6 +978,11 @@ details.fieldgroup[open] { border-color: #adb5bd; }
           <div id="lista-periodos-simples"></div>
           <button type="button" onclick="adicionarPeriodoSimples()">+ Adicionar</button>
         </div>
+        <div class="fieldgroup" style="margin-top:10px;">
+          <label>Salário já pago em cada mês (define só a alíquota e o teto do INSS do reclamante; não cobra INSS sobre esse salário)</label>
+          <div id="lista-salarios-pagos-cs"></div>
+          <button type="button" onclick="adicionarSalarioPagoCs()">+ Adicionar</button>
+        </div>
       </div>
     </div>
 
@@ -1371,6 +1376,7 @@ function carregarPrevia() {
   renderBasesFgts();
   renderSaldosFGTS();
   renderPeriodosSimples();
+  renderSalariosPagosCs();
   renderLimitacaoInicial();
   renderHonorarios();
   renderMultas();
@@ -3292,6 +3298,37 @@ function renderPeriodosSimples() {
       </div>`;
     list.appendChild(div);
   });
+}
+
+// ─── Salários Pagos (Histórico): Contribuição Social > Ocorrências > Salários Devidos ───
+function renderSalariosPagosCs() {
+  const list = document.getElementById('lista-salarios-pagos-cs');
+  if (!list) return;
+  list.innerHTML = '';
+  (previaData.salarios_pagos_cs || []).forEach((r, idx) => {
+    const p = `previaData.salarios_pagos_cs[${idx}]`;
+    const div = document.createElement('div');
+    div.className = 'grid-3';
+    div.style.cssText = 'align-items:end;margin-bottom:6px;';
+    div.innerHTML = `
+      <div class="campo"><label>Ocorrência</label>
+        <input type="text" placeholder="MM/AAAA" value="${r.competencia||''}"
+          onchange="${p}.competencia=this.value.trim();validarPrevia()"></div>
+      <div class="campo"><label>Salário pago (R$)</label>
+        <input type="number" step="0.01" min="0.01" value="${r.valor_brl??''}"
+          onchange="${p}.valor_brl=parseFloat(this.value)||0;validarPrevia()"></div>
+      <div style="padding-bottom:4px;">
+        <button type="button" onclick="previaData.salarios_pagos_cs.splice(${idx},1);renderSalariosPagosCs();validarPrevia()"
+          style="color:#e74c3c;background:none;border:1px solid #e74c3c;border-radius:4px;padding:4px 8px;cursor:pointer;">✕ Remover</button>
+      </div>`;
+    list.appendChild(div);
+  });
+}
+
+function adicionarSalarioPagoCs() {
+  if (!previaData.salarios_pagos_cs) previaData.salarios_pagos_cs = [];
+  previaData.salarios_pagos_cs.push({competencia: '', valor_brl: null});
+  renderSalariosPagosCs(); validarPrevia();
 }
 
 function limInicial() {

@@ -100,6 +100,7 @@ Sua tarefa é analisar uma sentença trabalhista e extrair TODOS os dados necess
   "ferias": { "periodos": [], "ferias_coletivas_inicio_primeiro_ano": null, "prazo_ferias_proporcionais": null },
   "fgts": { ... },
   "contribuicao_social": null,   // OMITIR (= null) se a sentença NÃO mencionar regras específicas; defaults do PJE-Calc valem
+  "salarios_pagos_cs": [],       // salário já pago por mês, só para a alíquota do INSS do reclamante (seção 7)
   "imposto_de_renda": null,      // OMITIR (= null) se a sentença NÃO mencionar regras específicas; defaults do PJE-Calc valem
   "honorarios": [],
   "custas_judiciais": { ... },
@@ -2374,6 +2375,21 @@ do Simples Nacional — o período é o do Simples dentro do cálculo (até `dat
 indicarem a atividade para o SAT/RAT. Sentença omissa: OMITA o campo; o sistema consulta o CNPJ da
 reclamada na Receita Federal ao gerar a prévia. Por isso, informe o CNPJ em `processo.reclamado.doc_fiscal`
 sempre que ele constar dos autos.
+
+**`salarios_pagos_cs` (salário já pago em cada mês, para a alíquota do INSS do reclamante)** — campo
+do topo do JSON, da tela Contribuição Social > Ocorrências > Salários Devidos:
+`[{"competencia": "MM/AAAA", "valor_brl": 2600.00}, ...]`.
+Com ele, o PJE-Calc soma o salário do mês às parcelas da condenação para achar a alíquota
+progressiva e respeitar o teto; NÃO cobra INSS sobre o salário pago (os históricos continuam com
+`cs_inss: false`). Emita sempre que a condenação tiver parcela MENSAL com incidência de INSS (horas
+extras, adicionais, diferenças) em mês no qual o reclamante recebeu salário:
+- uma linha para cada mês do contrato alcançado por essas parcelas, com o salário EFETIVAMENTE pago
+  no mês segundo a sentença ou os contracheques (proporcional nos meses incompletos);
+- mês sem salário pago: OMITA a linha (nunca zero);
+- NÃO some parcela da própria condenação (saldo de salário, salário retido, diferenças deferidas);
+- o 13º é apurado à parte: não lance linha para ele, nem para a projeção do aviso;
+- salário pago desconhecido: OMITA o campo e avise que a alíquota sairá só sobre a condenação;
+- se a sentença fixar outro critério para a cota do reclamante, siga a sentença.
 
 ⚠️ Para `contribuicao_social.vinculacao_historicos_devidos` (quando preencher CS), deixar `{"modo": "automatica", "intervalos": []}` por padrão. Só usar `manual_por_periodo` se a sentença determinar bases diferentes por período.
 
