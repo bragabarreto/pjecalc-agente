@@ -175,7 +175,8 @@ def sinais_automacao(sessao_id: str) -> list[str]:
         from modules.webapp_v2 import _STORE_DIR
         log = _STORE_DIR / "logs" / f"{sessao_id}_automation.log"
         if log.exists():
-            texto = log.read_text(encoding="utf-8", errors="replace")
+            from modules import cofre_sessao
+            texto = cofre_sessao.texto_de_linhas(log)
             ultima = texto.rsplit("===== RUN", 1)[-1]
             vistos = set()
             for l in ultima.splitlines():
@@ -185,7 +186,8 @@ def sinais_automacao(sessao_id: str) -> list[str]:
                     out.append(l[:300])
         fid = _STORE_DIR / f"{sessao_id}.fidelidade.json"
         if fid.exists():
-            d = json.loads(fid.read_text(encoding="utf-8"))
+            from modules import cofre_sessao
+            d = json.loads(cofre_sessao.le(fid))
             for k, v in (d.items() if isinstance(d, dict) else []):
                 if k in ("verbas_faltantes", "reflexos_faltantes", "reflexos_duplicados",
                          "reflexos_extras", "escopo_deferido") and v:

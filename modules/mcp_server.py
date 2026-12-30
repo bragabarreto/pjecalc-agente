@@ -2128,7 +2128,7 @@ def _t_resultado(args: dict, base: str) -> str:
                 partes.append("Registro do que impediu:\n" + "\n".join(erros))
     fid = {}
     try:
-        fid = json.loads((_STORE_DIR / f"{sid}.fidelidade.json").read_text(encoding="utf-8"))
+        fid = json.loads(cofre_sessao.le(_STORE_DIR / f"{sid}.fidelidade.json"))
     except Exception:
         pass
     cv = fid.pop("conferencia_valores", None)

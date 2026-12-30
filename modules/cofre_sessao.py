@@ -132,6 +132,25 @@ def le(caminho) -> str:
     return abre(Path(caminho).read_bytes()).decode("utf-8")
 
 
+def fecha_linha(sessao_id: str, linha: str) -> str:
+    """Para registro gravado linha a linha (o da execução): cada linha é cifrada sozinha."""
+    return fecha(sessao_id, linha.encode("utf-8")).decode("ascii")
+
+
+def texto_de_linhas(caminho) -> str:
+    """Registro gravado linha a linha, com as linhas cifradas abertas e as demais como estão.
+    Linha de cálculo encerrado (chave apagada) fica de fora."""
+    out = []
+    for linha in Path(caminho).read_text(encoding="utf-8", errors="replace").splitlines():
+        if linha.startswith(_MAGIA_TXT):
+            try:
+                linha = abre(linha.encode("ascii")).decode("utf-8")
+            except Exception:  # noqa: BLE001
+                continue
+        out.append(linha)
+    return "\n".join(out)
+
+
 def bytes_de(caminho) -> bytes:
     """Conteúdo do arquivo, decifrado se for de cálculo sob sigilo."""
     return abre(Path(caminho).read_bytes())

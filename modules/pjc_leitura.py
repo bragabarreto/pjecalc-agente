@@ -870,7 +870,7 @@ def execucoes_do_registro(caminho_log: Path) -> list[dict]:
     Só entram arquivos que ainda existem. O PDF é o do registro ou o vizinho
     do .PJC (mesmo nome, `.pdf`)."""
     try:
-        linhas = caminho_log.read_text(encoding="utf-8", errors="replace").splitlines()
+        linhas = _cofre.texto_de_linhas(caminho_log).splitlines()
     except OSError:
         return []
     out, inicio, atual = [], None, None

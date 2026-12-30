@@ -169,3 +169,22 @@ def test_pjc_e_pdf_cifrados_validam_e_baixam(cen, loja):
     comum.write_bytes(claro)
     assert webapp._validar_pjc_para_download(comum) == (True, "ok")
     assert type(C.resposta(comum, "comum.pjc", "application/zip")).__name__ == "FileResponse"
+
+
+def test_registro_da_execucao_cifrado_linha_a_linha(cen, loja):
+    from modules import pjc_leitura, progresso_automacao
+    W2, WE, tmp = loja
+    S.marcar(cen.sid, "segredo", "t")
+    log = tmp / "s_automation.log"
+    linhas = ["══ Automação v2 iniciada", "===== RUN 2026-12-30T10:00:00 =====", "Reclamante: FULANA DE TAL", "PJC_GERADO:/x/y.pjc"]
+    log.write_text("\n" + "\n".join(C.fecha_linha(cen.sid, l) for l in linhas) + "\n", encoding="utf-8")
+    assert "FULANA" not in log.read_text(encoding="utf-8") and "RUN" not in log.read_text(encoding="utf-8")
+    assert C.texto_de_linhas(log).split("\n")[1:] == linhas
+    assert progresso_automacao.linhas_da_ultima_execucao(log) == linhas
+    assert pjc_leitura.execucoes_do_registro(log) == []          # o arquivo citado não existe: nada a listar, sem erro
+    misto = tmp / "m.log"                                         # registro que nasceu em claro e seguiu cifrado
+    misto.write_text("linha antiga\n" + C.fecha_linha(cen.sid, "linha nova") + "\n", encoding="utf-8")
+    assert C.texto_de_linhas(misto) == "linha antiga\nlinha nova"
+    C.esquecer(cen.sid)
+    _reinicia(W2)
+    assert C.texto_de_linhas(misto) == "linha antiga"            # encerrado: a linha cifrada não volta

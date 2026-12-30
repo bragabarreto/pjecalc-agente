@@ -311,9 +311,9 @@ def _save_snapshot_extracao(sessao_id: str, previa: dict) -> None:
     try:
         from learning.estrategia_parametrizacao import snapshot_assinaturas
         snap = snapshot_assinaturas(previa)
-        (_STORE_DIR / f"{sessao_id}.extracao.json").write_text(
-            json.dumps(snap, ensure_ascii=False), encoding="utf-8"
-        )
+        from modules import cofre_sessao
+        cofre_sessao.grava(_STORE_DIR / f"{sessao_id}.extracao.json", sessao_id,
+                           json.dumps(snap, ensure_ascii=False))
     except Exception:
         pass
 
@@ -323,7 +323,8 @@ def _load_snapshot_extracao(sessao_id: str) -> dict | None:
     try:
         p = _STORE_DIR / f"{sessao_id}.extracao.json"
         if p.exists():
-            return json.loads(p.read_text(encoding="utf-8"))
+            from modules import cofre_sessao
+            return json.loads(cofre_sessao.le(p))
     except Exception:
         pass
     return None
@@ -458,7 +459,8 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
         import json as _json_fid
         _fid_file = _STORE_DIR / f"{sessao_id}.fidelidade.json"
         if _fid_file.exists():
-            _fid = _json_fid.loads(_fid_file.read_text(encoding="utf-8"))
+            from modules import cofre_sessao as _cofre_fid
+            _fid = _json_fid.loads(_cofre_fid.le(_fid_file))
             _cv = _fid.get("conferencia_valores") or {}
             if _cv:
                 from html import escape as _esc
@@ -1391,10 +1393,9 @@ def executar_v2_como_generator(sessao_id: str):
                             log_q.put(f"  ⚠ Conferência das tabelas de índices não realizada: {_e_tx}")
                         _fid_out["pjc"] = str(pjc) if pjc else None
                         _fid_out["quando"] = _dt_fid.now().isoformat(timespec="seconds")
-                        (_STORE_DIR / f"{sessao_id}.fidelidade.json").write_text(
-                            _json_fid.dumps(_fid_out, ensure_ascii=False, indent=1),
-                            encoding="utf-8",
-                        )
+                        from modules import cofre_sessao as _cofre_fid
+                        _cofre_fid.grava(_STORE_DIR / f"{sessao_id}.fidelidade.json", sessao_id,
+                                         _json_fid.dumps(_fid_out, ensure_ascii=False, indent=1))
                 except Exception as _e_fid:
                     log_q.put(f"  ⚠ #80-CB persistência da fidelidade: {_e_fid}")
         except AutomacaoInterrompida:
@@ -1417,13 +1418,19 @@ def executar_v2_como_generator(sessao_id: str):
         _logs_dir.mkdir(parents=True, exist_ok=True)
         _log_file = open(_logs_dir / f"{sessao_id}_automation.log", "a", encoding="utf-8")
         from datetime import datetime as _dt_log
-        _log_file.write(f"\n===== RUN {_dt_log.now().isoformat()} =====\n")
+        from modules import cofre_sessao as _cofre_log
+        # cálculo sob sigilo: o registro traz partes, verbas e valores; cada linha vai cifrada
+        _cifra_log = _cofre_log.ativa(sessao_id)
+        _log_file.write("\n" + (_cofre_log.fecha_linha(sessao_id, f"===== RUN {_dt_log.now().isoformat()} =====")
+                                if _cifra_log else f"===== RUN {_dt_log.now().isoformat()} =====") + "\n")
     except Exception:
         _log_file = None
 
     def _persist(linha: str) -> None:
         if _log_file is not None:
             try:
+                if _cifra_log:
+                    linha = "\n".join(_cofre_log.fecha_linha(sessao_id, l) for l in linha.split("\n"))
                 _log_file.write(linha + "\n")
                 _log_file.flush()
             except Exception:

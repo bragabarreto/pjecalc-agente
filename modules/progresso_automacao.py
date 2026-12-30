@@ -101,7 +101,8 @@ def calcular_progresso(linhas) -> dict:
 def linhas_da_ultima_execucao(caminho_log: Path) -> list[str]:
     """Linhas do registro persistido a partir do último início de execução."""
     try:
-        linhas = caminho_log.read_text(encoding="utf-8", errors="replace").splitlines()
+        from modules import cofre_sessao
+        linhas = cofre_sessao.texto_de_linhas(caminho_log).splitlines()
     except OSError:
         return []
     for i in range(len(linhas) - 1, -1, -1):
