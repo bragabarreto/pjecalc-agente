@@ -18286,6 +18286,8 @@ class PlaywrightAutomatorV2:
             )
 
         dest.write_bytes(pjc_bytes)
+        from modules import cofre_sessao as _cofre
+        _cofre.cifra_no_lugar(dest, getattr(self, "sessao_id", None) or "")     # cálculo sob sigilo: fica cifrado no disco
         self._pjc_path = str(dest)
         self.log(f"✓ PJC gerado: {self._pjc_path} ({len(pjc_bytes)} bytes)")
 
@@ -18511,6 +18513,8 @@ class PlaywrightAutomatorV2:
                 self.log(f"  ⚠ Relatório PDF: {ultimo_erro}")
                 continue
             dest.write_bytes(pdf)
+            from modules import cofre_sessao as _cofre
+            _cofre.cifra_no_lugar(dest, getattr(self, "sessao_id", None) or "")
             self._relatorio_pdf_path = str(dest)
             self.log(f"RELATORIO_PDF_GERADO:{dest}")
             self.log(f"✓ Relatório do Cálculo em PDF: {dest.name} ({len(pdf)} bytes)")

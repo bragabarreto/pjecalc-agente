@@ -86,6 +86,12 @@ if _STORE_DIR is None:
 logging.getLogger(__name__).info(f"webapp_v2: _STORE_DIR = {_STORE_DIR}")
 
 
+def _cofre_bytes(caminho) -> bytes:
+    """Conteúdo de arquivo do cálculo (.PJC, PDF), decifrado se for de sessão sob sigilo."""
+    from modules import cofre_sessao
+    return cofre_sessao.bytes_de(caminho)
+
+
 def _save_previa(sessao_id: str, data: dict) -> None:
     _PREVIA_STORE[sessao_id] = data
     from modules import cofre_sessao
@@ -1305,7 +1311,7 @@ def executar_v2_como_generator(sessao_id: str):
                             from modules import pjc_leitura as _pl
                             if pjc:
                                 _cv = _pl.conferir_valores(
-                                    _load_previa(sessao_id) or {}, _pl.resumo(Path(pjc).read_bytes()))
+                                    _load_previa(sessao_id) or {}, _pl.resumo(_cofre_bytes(pjc)))
                                 _fid_out["conferencia_valores"] = _cv
                                 if _cv["pendencias"]:
                                     log_q.put(f"  ⚠ CONFERÊNCIA DE VALORES prévia × PJC: "
@@ -1326,7 +1332,7 @@ def executar_v2_como_generator(sessao_id: str):
                         try:
                             from modules import limitacao_inicial as _lim
                             _pv = _load_previa(sessao_id) or {}
-                            _res = _lim.calcular(_pv, Path(pjc).read_bytes()) if pjc else None
+                            _res = _lim.calcular(_pv, _cofre_bytes(pjc)) if pjc else None
                             if _res:
                                 _feitas = _lim.aplicar_na_previa(_pv, _res)
                                 if _feitas:
@@ -1350,7 +1356,7 @@ def executar_v2_como_generator(sessao_id: str):
                             from modules import honorarios_sem_multa as _hsm
                             from modules import pjc_leitura as _pl2
                             _pv = _load_previa(sessao_id) or {}
-                            _rh = _hsm.calcular(_pv, _pl2.resumo(Path(pjc).read_bytes())) if pjc else None
+                            _rh = _hsm.calcular(_pv, _pl2.resumo(_cofre_bytes(pjc))) if pjc else None
                             if _rh:
                                 _fh = _hsm.aplicar_na_previa(_pv, _rh)
                                 if _fh:

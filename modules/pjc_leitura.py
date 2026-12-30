@@ -14,6 +14,7 @@ Datas do PJC são meia-noite BRT em milissegundos (#80-DT): lidas em UTC−3.
 """
 from __future__ import annotations
 
+from modules import cofre_sessao as _cofre
 import datetime as _dt
 import io
 import re
@@ -898,7 +899,7 @@ def execucoes_do_registro(caminho_log: Path) -> list[dict]:
             continue
         pdf = Path(e.get("pdf") or pjc.with_suffix(".pdf"))
         try:
-            e["pdf"] = str(pdf) if pdf.is_file() and pdf.open("rb").read(4) == b"%PDF" else None
+            e["pdf"] = str(pdf) if pdf.is_file() and _cofre.bytes_de(pdf)[:4] == b"%PDF" else None
         except OSError:
             e["pdf"] = None
         m = _TS_NOME.search(pjc.name)
@@ -960,7 +961,7 @@ def escolher_execucao(execs: list[dict], qual) -> dict | None:
 def texto_do_pdf(caminho: Path) -> list[str]:
     """Texto de cada página do relatório (pdfplumber, com layout de colunas)."""
     import pdfplumber
-    with pdfplumber.open(str(caminho)) as pdf:
+    with _cofre.aberto(caminho) as legivel, pdfplumber.open(str(legivel)) as pdf:
         return [(p.extract_text(layout=True) or p.extract_text() or "").rstrip() for p in pdf.pages]
 
 

@@ -132,6 +132,25 @@ def le(caminho) -> str:
     return abre(Path(caminho).read_bytes()).decode("utf-8")
 
 
+def bytes_de(caminho) -> bytes:
+    """Conteúdo do arquivo, decifrado se for de cálculo sob sigilo."""
+    return abre(Path(caminho).read_bytes())
+
+
+def resposta(caminho, filename: str, media_type: str):
+    """Entrega o arquivo para download: o próprio arquivo se está em claro, os bytes decifrados se não."""
+    from fastapi.responses import FileResponse, Response
+    caminho = Path(caminho)
+    with open(caminho, "rb") as h:
+        cifrado = h.read(len(MAGIA)) == MAGIA
+    if not cifrado:
+        return FileResponse(path=str(caminho), filename=filename, media_type=media_type)
+    from urllib.parse import quote
+    return Response(content=bytes_de(caminho), media_type=media_type,
+                    headers={"Content-Disposition": "attachment; filename*=utf-8''" + quote(filename),
+                             "Cache-Control": "no-store"})
+
+
 @contextlib.contextmanager
 def aberto(caminho):
     """Caminho de uma cópia legível do arquivo, para o que só sabe ler pelo caminho

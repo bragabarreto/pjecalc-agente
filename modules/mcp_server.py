@@ -821,7 +821,7 @@ def _arquivo_da_sessao(sid: str, tipo: str):
         return pjc if webapp._validar_pjc_para_download(pjc)[0] else None
     pdf = pjc.with_suffix(".pdf")
     try:
-        return pdf if pdf.exists() and pdf.read_bytes()[:4] == b"%PDF" else None
+        return pdf if pdf.exists() and cofre_sessao.bytes_de(pdf)[:4] == b"%PDF" else None
     except OSError:
         return None
 
@@ -844,7 +844,7 @@ async def arquivo_assinado(sid: str, tipo: str, exp: str, sig: str):
     if arq is None:
         return _ARQUIVO_INVALIDO
     media = "application/pdf" if tipo == "pdf" else "application/zip"
-    return FileResponse(path=str(arq), filename=arq.name, media_type=media)
+    return cofre_sessao.resposta(arq, arq.name, media)
 
 
 def _exigir_sessao(args: dict) -> str:
@@ -1670,7 +1670,7 @@ def _t_confirmar_sem_correcao(args: dict, base: str) -> str:
         if arq is None or not arq.exists():
             raise ErroFerramenta("Este cálculo ainda não tem .PJC gerado pela automação: não há o que incluir.")
         try:
-            webapp.registrar_pjc_definitivo(sid, arq.read_bytes(), arq.name, db, alterada, txt,
+            webapp.registrar_pjc_definitivo(sid, cofre_sessao.bytes_de(arq), arq.name, db, alterada, txt,
                                             origem if alterada else "não informada", part)
         except HTTPException as ex:
             raise ErroFerramenta("Não foi possível registrar: " + str(ex.detail))
@@ -2144,7 +2144,7 @@ def _t_resultado(args: dict, base: str) -> str:
             if cv is None or (fid.get("pjc") and fid.get("pjc") != execs[-1]["pjc"]):
                 from modules import pjc_leitura as L
                 cv = L.conferir_valores(_limpar(_previa(sid) or {}),
-                                        L.resumo(Path(execs[-1]["pjc"]).read_bytes()))
+                                        L.resumo(cofre_sessao.bytes_de(execs[-1]["pjc"])))
                 cv["nota"] = "calculada agora, com a prévia como está neste momento"
     except Exception:
         logger.exception("mcp: conferência de valores falhou")
@@ -2238,7 +2238,7 @@ def _t_ler_pjc(args: dict, base: str) -> str:
         raise ErroFerramenta('modo deve ser "resumo", "integral" ou "comparar".')
     e, execs = _execucao_pedida(sid, args.get("execucao"))
     cab = f"Execução {e['n']} de {len(execs)} — " + _linha_execucao(e)[3:]
-    dados = Path(e["pjc"]).read_bytes()
+    dados = cofre_sessao.bytes_de(e["pjc"])
     if modo == "comparar":
         if args.get("comparar_com"):
             ant, _ = _execucao_pedida(sid, args["comparar_com"], execs)
@@ -2249,7 +2249,7 @@ def _t_ler_pjc(args: dict, base: str) -> str:
                                      + "\n".join(_linha_execucao(x) for x in execs))
         if ant["n"] == e["n"]:
             raise ErroFerramenta("As duas execuções são a mesma.")
-        difs = L.comparar(L.resumo(Path(ant["pjc"]).read_bytes()), L.resumo(dados))
+        difs = L.comparar(L.resumo(cofre_sessao.bytes_de(ant["pjc"])), L.resumo(dados))
         cab = (f"ANTES: execução {ant['n']} ({ant.get('gerado')}) · DEPOIS: execução {e['n']} "
                f"({e.get('gerado')}) — {len(difs)} valor(es) mudaram. Valores nominais do .PJC; "
                "null = não existe ou ocorrência inativa.")

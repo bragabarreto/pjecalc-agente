@@ -2987,11 +2987,13 @@ def _validar_pjc_para_download(pjc_path: str | Path) -> tuple[bool, str]:
         p = Path(str(pjc_path))
         if not p.exists():
             return (False, "arquivo inexistente")
-        if p.stat().st_size < 1024:
-            return (False, f"tamanho suspeito ({p.stat().st_size} bytes)")
-        import zipfile as _zf, re as _re
+        from modules import cofre_sessao as _cofre
+        _dados = _cofre.bytes_de(p)          # cálculo sob sigilo: o arquivo está cifrado no disco
+        if len(_dados) < 1024:
+            return (False, f"tamanho suspeito ({len(_dados)} bytes)")
+        import zipfile as _zf, re as _re, io as _io
         try:
-            with _zf.ZipFile(str(p), 'r') as _z:
+            with _zf.ZipFile(_io.BytesIO(_dados), 'r') as _z:
                 names = _z.namelist()
                 # O PJE-Calc Cidadão exporta o XML com nome CALCULO_*_DATA_*_HORA_*.PJC
                 # dentro do ZIP. Suporta também "calculo.xml" (estrutura legada).
@@ -3108,11 +3110,8 @@ async def download_pjc(sessao_id: str, db: Session = Depends(get_db)):
                 "Liquidação com sucesso."
             ),
         )
-    return FileResponse(
-        path=str(caminho),
-        filename=caminho.name,
-        media_type="application/zip",
-    )
+    from modules import cofre_sessao as _cofre
+    return _cofre.resposta(caminho, caminho.name, "application/zip")
 
 
 def relatorio_pdf_da_sessao(calculo) -> Path | None:
@@ -3122,7 +3121,8 @@ def relatorio_pdf_da_sessao(calculo) -> Path | None:
         return None
     pdf = Path(calculo.arquivo_pjc).with_suffix(".pdf")
     try:
-        if pdf.exists() and pdf.read_bytes()[:4] == b"%PDF":
+        from modules import cofre_sessao as _cofre
+        if pdf.exists() and _cofre.bytes_de(pdf)[:4] == b"%PDF":
             return pdf
     except OSError:
         return None
@@ -3146,7 +3146,8 @@ async def download_relatorio_pdf(sessao_id: str, db: Session = Depends(get_db)):
                 "imprima no PJE-Calc (Operações > Imprimir)."
             ),
         )
-    return FileResponse(path=str(pdf), filename=pdf.name, media_type="application/pdf")
+    from modules import cofre_sessao as _cofre
+    return _cofre.resposta(pdf, pdf.name, "application/pdf")
 
 
 @app.get("/download/{sessao_id}/launcher")
@@ -4926,8 +4927,9 @@ def _cnj_pertence_ao_pjc(pjc_path: Path, numero_processo: str) -> bool:
         return True
     # 2. Conteúdo XML — leitura do ZIP
     try:
-        import zipfile as _zf, re as _re
-        with _zf.ZipFile(str(pjc_path), 'r') as _z:
+        import zipfile as _zf, re as _re, io as _io
+        from modules import cofre_sessao as _cofre
+        with _zf.ZipFile(_io.BytesIO(_cofre.bytes_de(pjc_path)), 'r') as _z:
             for entry in _z.namelist():
                 if not (entry.lower().endswith(".pjc") or entry.lower().endswith(".xml")):
                     continue
@@ -5101,7 +5103,8 @@ async def upload_pjc(
     pjc_path = dir_path / safe_name
 
     # Gravar bytes
-    pjc_path.write_bytes(await pjc.read())
+    from modules import cofre_sessao as _cofre
+    pjc_path.write_bytes(_cofre.fecha(sessao_id, await pjc.read()))     # cifrado se o cálculo é sob sigilo
 
     # Validação 1: pertence ao processo?
     if not _cnj_pertence_ao_pjc(pjc_path, numero):
@@ -5238,7 +5241,8 @@ def registrar_pjc_definitivo(sessao_id: str, dados: bytes, nome_arquivo: str, db
     # O próprio arquivo GERADO pela sessão (cálculo usado sem correção) pertence
     # a ela por definição — e o nome dele pode trazer outro número quando o
     # número do processo foi corrigido na prévia (0000123-45 × PJC 0000123-38).
-    _pertence = dados == Path(calculo.arquivo_pjc).read_bytes()
+    from modules import cofre_sessao as _cofre
+    _pertence = dados == _cofre.bytes_de(calculo.arquivo_pjc)
     _pertence = _pertence or (bool(nome_arquivo) and f"PROCESSO_{_cnj_limpo}" in nome_arquivo.upper())
     if not _pertence:
         try:

@@ -139,3 +139,33 @@ def test_anexo_de_sessao_comum_e_do_envio_ficam_como_antes(cen, loja):
     assert open(m["caminho"], "rb").read().startswith(C.MAGIA)
     C.cifra_no_lugar(m["caminho"], cen.sid)                    # duas vezes não cifra de novo
     assert C.abre(open(m["caminho"], "rb").read()) == b"texto"
+
+
+def _pjc_liquidado():
+    import io
+    import zipfile
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("CALCULO_1.PJC", "<calculo><numero>0000001</numero><hashCodeLiquidacao>abc</hashCodeLiquidacao>"
+                   "<dataDeLiquidacao>2026-12-30</dataDeLiquidacao>" + "<x>y</x>" * 300 + "</calculo>")
+    return b.getvalue()
+
+
+def test_pjc_e_pdf_cifrados_validam_e_baixam(cen, loja):
+    import webapp
+    W2, WE, tmp = loja
+    S.marcar(cen.sid, "segredo", "t")
+    claro = _pjc_liquidado()
+    pjc, pdf = tmp / "PROCESSO_X.pjc", tmp / "PROCESSO_X.pdf"
+    pjc.write_bytes(C.fecha(cen.sid, claro))
+    pdf.write_bytes(C.fecha(cen.sid, b"%PDF-1.4 relatorio"))
+    assert pjc.read_bytes().startswith(C.MAGIA) and b"PK" != pjc.read_bytes()[:2]
+    assert webapp._validar_pjc_para_download(pjc) == (True, "ok")
+    r = C.resposta(pjc, pjc.name, "application/zip")
+    assert r.body == claro and "PROCESSO_X.pjc" in r.headers["content-disposition"]
+    assert C.resposta(pdf, pdf.name, "application/pdf").body == b"%PDF-1.4 relatorio"
+    assert W2._cofre_bytes(pjc) == claro
+    comum = tmp / "comum.pjc"                                   # arquivo em claro: entrega como sempre
+    comum.write_bytes(claro)
+    assert webapp._validar_pjc_para_download(comum) == (True, "ok")
+    assert type(C.resposta(comum, "comum.pjc", "application/zip")).__name__ == "FileResponse"

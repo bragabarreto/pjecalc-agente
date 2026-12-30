@@ -602,13 +602,14 @@ def executar_diff_e_persistir(
     store = Path(store_dir)
     store.mkdir(parents=True, exist_ok=True)
 
-    pjc_gerado = Path(pjc_gerado_path).read_bytes()
+    from modules import cofre_sessao as _cofre
+    pjc_gerado = _cofre.bytes_de(pjc_gerado_path)
     rel = diff_pjc(pjc_gerado, pjc_definitivo_bytes)
     rel["sessao_id"] = sessao_id
     rel["pjc_gerado"] = {"arquivo": str(pjc_gerado_path), "bytes": len(pjc_gerado)}
 
     def_path = store / f"{sessao_id}_definitivo.pjc"
-    def_path.write_bytes(pjc_definitivo_bytes)
+    def_path.write_bytes(_cofre.fecha(sessao_id, pjc_definitivo_bytes))
     rel["pjc_definitivo"] = {"arquivo": str(def_path), "bytes": len(pjc_definitivo_bytes)}
 
     rel_path = store / f"{sessao_id}_diff.json"
@@ -645,7 +646,8 @@ def reprocessar_relatorio(sessao_id: str, store_dir,
         logger.warning("reprocessar_relatorio(%s): arquivo ausente (gerado=%s definitivo=%s)",
                        sessao_id, ger_path, def_path)
         return None
-    rel = diff_pjc(ger_path.read_bytes(), def_path.read_bytes())
+    from modules import cofre_sessao as _cofre
+    rel = diff_pjc(_cofre.bytes_de(ger_path), _cofre.bytes_de(def_path))
     for k in _CHAVES_PRESERVADAS:
         if k in rel_antigo:
             rel[k] = rel_antigo[k]
