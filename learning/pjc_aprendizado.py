@@ -21,6 +21,7 @@
 # quebrar upload/automação. Exceções são engolidas e logadas.
 
 from __future__ import annotations
+from modules import cofre_sessao as _cofre
 from learning import anonimo as _anonimo
 
 import json
@@ -285,7 +286,7 @@ def _sentenca_definitiva_txt(sessao_id: str, rel: dict) -> str:
     try:
         p = Path(meta.get("arquivo") or (_APRENDIZADO_DIR / f"{sessao_id}.sentenca_definitiva.txt"))
         if p.exists():
-            txt = p.read_text(encoding="utf-8", errors="replace").strip()
+            txt = _cofre.le(p).strip()
     except Exception as e:
         logger.warning("pjc_aprendizado: sentença definitiva ilegível (%s): %s", sessao_id, e)
     if not txt:
@@ -657,9 +658,9 @@ def _persistir_aprendizado_no_relatorio(sessao_id: str, aprendizado: dict) -> No
     """Anexa o resultado do aprendizado ao relatório de diff (visível no GET)."""
     try:
         p = _APRENDIZADO_DIR / f"{sessao_id}_diff.json"
-        rel = json.loads(p.read_text(encoding="utf-8"))
+        rel = json.loads(_cofre.le(p))
         rel["aprendizado"] = {**aprendizado, "analisado_em": datetime.utcnow().isoformat() + "Z"}
-        p.write_text(json.dumps(rel, ensure_ascii=False, indent=2), encoding="utf-8")
+        _cofre.grava(p, sessao_id, json.dumps(rel, ensure_ascii=False, indent=2))
     except Exception as e:
         logger.warning("persistir aprendizado no relatório: %s", e)
 

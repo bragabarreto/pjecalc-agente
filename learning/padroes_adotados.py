@@ -7,6 +7,7 @@ elaboração das próximas sentenças passar a fixá-lo. A lista é escolhida à
 a maioria das mensagens do normalizador é conserto de formato, e não entra.
 """
 from __future__ import annotations
+from modules import cofre_sessao as _cofre
 
 import json
 import logging
@@ -126,14 +127,14 @@ def guardar(sessao_id: str, itens: list) -> None:
     if not itens:
         return
     try:
-        _arquivo(sessao_id).write_text(json.dumps(itens[:_MAX], ensure_ascii=False), encoding="utf-8")
+        _cofre.grava(_arquivo(sessao_id), sessao_id, json.dumps(itens[:_MAX], ensure_ascii=False))
     except OSError:
         pass
 
 
 def linhas(sessao_id: str) -> list[str]:
     try:
-        itens = json.loads(_arquivo(sessao_id).read_text(encoding="utf-8"))
+        itens = json.loads(_cofre.le(_arquivo(sessao_id)))
     except (OSError, json.JSONDecodeError):
         return []
     return [f"{i['parametro']} — {i['detalhe']}" for i in itens if isinstance(i, dict) and i.get("parametro")]

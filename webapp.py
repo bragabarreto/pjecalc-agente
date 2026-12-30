@@ -5301,7 +5301,8 @@ def registrar_pjc_definitivo(sessao_id: str, dados: bytes, nome_arquivo: str, db
     if sentenca_alterada and _sent_txt:
         try:
             _sent_path = _APRENDIZADO_PJC_DIR / f"{sessao_id}.sentenca_definitiva.txt"
-            _sent_path.write_text(_sent_txt, encoding="utf-8")
+            from modules import cofre_sessao as _cofre
+            _cofre.grava(_sent_path, sessao_id, _sent_txt)
             rel["sentenca_definitiva"]["arquivo"] = str(_sent_path)
         except Exception as _e_s:
             logger.warning("pjc-definitivo: falha ao persistir sentença definitiva: %s", _e_s)
@@ -5324,9 +5325,9 @@ def registrar_pjc_definitivo(sessao_id: str, dados: bytes, nome_arquivo: str, db
             logger.warning("pjc-definitivo: falha ao registrar particularidades: %s", _e_p)
     try:
         # mesmo nome usado por executar_diff_e_persistir/carregar_relatorio
-        (_APRENDIZADO_PJC_DIR / f"{sessao_id}_diff.json").write_text(
-            json.dumps(rel, ensure_ascii=False, indent=2), encoding="utf-8",
-        )
+        from modules import cofre_sessao as _cofre
+        _cofre.grava(_APRENDIZADO_PJC_DIR / f"{sessao_id}_diff.json", sessao_id,
+                     json.dumps(rel, ensure_ascii=False, indent=2))
     except Exception as _e_r:
         logger.warning("pjc-definitivo: falha ao regravar relatório: %s", _e_r)
 

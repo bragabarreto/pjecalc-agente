@@ -1703,10 +1703,10 @@ def _t_confirmar_sem_correcao(args: dict, base: str) -> str:
         except HTTPException as ex:
             raise ErroFerramenta("Não foi possível registrar: " + str(ex.detail))
         p = _APRENDIZADO_DIR / f"{sid}_diff.json"
-        rel = json.loads(p.read_text(encoding="utf-8"))
+        rel = json.loads(cofre_sessao.le(p))
         rel["sem_correcao"] = {"confirmado_em": datetime.utcnow().isoformat() + "Z", "origem": "conector",
                                "particularidades": part, "sentenca_alterada": alterada}
-        p.write_text(json.dumps(rel, ensure_ascii=False, indent=2), encoding="utf-8")
+        cofre_sessao.grava(p, sid, json.dumps(rel, ensure_ascii=False, indent=2))
         out = analisar_diff(sid, db)
     finally:
         db.close()

@@ -248,13 +248,14 @@ def aprender_da_revisao(sessao_id: str, db, orchestrator=None,
         conflitos += _auditar_novas(db, novas_objs, orchestrator)
         out.update(regras_novas=novas, regras_reconfirmadas=reconf,
                    conflitos_abertos=conflitos)
-        arq.write_text(json.dumps(_anonimo.limpa_obj(sessao_id, {
+        from modules import cofre_sessao as _cofre
+        _cofre.grava(arq, sessao_id, json.dumps(_anonimo.limpa_obj(sessao_id, {
             "sessao_id": sessao_id, "marca": marca,
             "em": datetime.utcnow().isoformat() + "Z",
             "edicoes_previa": edicoes, "correcoes_resumo": correcoes,
             "registros_conector": registros,
             "resultado": out,
-        }), ensure_ascii=False, indent=2), encoding="utf-8")
+        }), ensure_ascii=False, indent=2))
         logger.info("Aprendizado da revisão (%s): %d linha(s) → %d regra(s) nova(s), "
                     "%d reconfirmada(s), %d contradição(ões)",
                     sessao_id, out["linhas"], novas, reconf, conflitos)

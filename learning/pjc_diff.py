@@ -23,6 +23,7 @@
 #   definições aninhadas por "ref:<nome>" (não duplica a árvore).
 
 from __future__ import annotations
+from modules import cofre_sessao as _cofre
 
 import json
 import logging
@@ -613,7 +614,7 @@ def executar_diff_e_persistir(
     rel["pjc_definitivo"] = {"arquivo": str(def_path), "bytes": len(pjc_definitivo_bytes)}
 
     rel_path = store / f"{sessao_id}_diff.json"
-    rel_path.write_text(json.dumps(rel, ensure_ascii=False, indent=2), encoding="utf-8")
+    _cofre.grava(rel_path, sessao_id, json.dumps(rel, ensure_ascii=False, indent=2))
     logger.info(
         "Plano 3 FATIA 1: diff PJC persistido p/ sessão %s — %d campo(s) alterado(s), "
         "%d entidade(s) add/rem",
@@ -652,8 +653,7 @@ def reprocessar_relatorio(sessao_id: str, store_dir,
         if k in rel_antigo:
             rel[k] = rel_antigo[k]
     rel["reprocessado_em"] = datetime.utcnow().isoformat() + "Z"
-    (store / f"{sessao_id}_diff.json").write_text(
-        json.dumps(rel, ensure_ascii=False, indent=2), encoding="utf-8")
+    _cofre.grava((store / f"{sessao_id}_diff.json"), sessao_id, json.dumps(rel, ensure_ascii=False, indent=2))
     return rel
 
 
@@ -663,6 +663,6 @@ def carregar_relatorio(sessao_id: str, store_dir) -> dict | None:
     if not p.exists():
         return None
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        return json.loads(_cofre.le(p))
     except (json.JSONDecodeError, OSError):
         return None

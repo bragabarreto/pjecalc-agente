@@ -14,6 +14,7 @@ automacao (o que o PJE-Calc recebeu) e arquivos (.PJC e relatório).
 Best-effort em tudo: falha aqui nunca interfere no cálculo.
 """
 from __future__ import annotations
+from modules import cofre_sessao as _cofre
 from learning import anonimo as _anonimo
 
 import json
@@ -40,7 +41,7 @@ def _arquivo(sessao_id: str) -> Path:
 
 def observacoes(sessao_id: str) -> list[dict]:
     try:
-        return json.loads(_arquivo(sessao_id).read_text(encoding="utf-8"))
+        return json.loads(_cofre.le(_arquivo(sessao_id)))
     except (OSError, json.JSONDecodeError):
         return []
 
@@ -77,8 +78,7 @@ def registrar(sessao_id: str, itens: list, origem: str = "assistente") -> int:
         atuais.append({**o, "origem": origem, "em": datetime.utcnow().isoformat() + "Z"})
         novas += 1
     if novas:
-        _arquivo(sessao_id).write_text(json.dumps(atuais, ensure_ascii=False, indent=1),
-                                       encoding="utf-8")
+        _cofre.grava(_arquivo(sessao_id), sessao_id, json.dumps(atuais, ensure_ascii=False, indent=1))
     return novas
 
 
@@ -276,8 +276,7 @@ def guardar_relatorio_corrigido(sessao_id: str, texto_corrigido: str,
            "tem_relatorio_gerado": bool((texto_gerado or "").strip()),
            "diff": diff_relatorios(texto_gerado, texto_corrigido) if (texto_gerado or "").strip() else [],
            "texto_corrigido": "" if (texto_gerado or "").strip() else (texto_corrigido or "")[:_MAX_TEXTO_PDF]}
-    _arq_relatorio(sessao_id).write_text(json.dumps(reg, ensure_ascii=False, indent=1),
-                                         encoding="utf-8")
+    _cofre.grava(_arq_relatorio(sessao_id), sessao_id, json.dumps(reg, ensure_ascii=False, indent=1))
     return reg
 
 
@@ -287,7 +286,7 @@ def analisar_relatorio(sessao_id: str, db, orchestrator=None) -> dict:
     out: dict = {"regras_novas": 0, "regras_reconfirmadas": 0, "conflitos_abertos": 0, "resumo": ""}
     arq = _arq_relatorio(sessao_id)
     try:
-        reg = json.loads(arq.read_text(encoding="utf-8"))
+        reg = json.loads(_cofre.le(arq))
         from core.llm_orchestrator import TaskType
         from learning.pjc_aprendizado import (
             _auditar_novas, _chamar_llm, _contexto_da_previa, _persistir_regras)
@@ -323,9 +322,9 @@ def analisar_relatorio(sessao_id: str, db, orchestrator=None) -> dict:
         out["erro"] = f"{type(e).__name__}: {e}"
         logger.warning("analisar_relatorio(%s): %s", sessao_id, e, exc_info=True)
     try:
-        reg = json.loads(arq.read_text(encoding="utf-8"))
+        reg = json.loads(_cofre.le(arq))
         reg["aprendizado"] = {**out, "analisado_em": datetime.utcnow().isoformat() + "Z"}
-        arq.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
+        _cofre.grava(arq, sessao_id, json.dumps(reg, ensure_ascii=False, indent=1))
     except Exception:  # noqa: BLE001
         pass
     return out
@@ -365,7 +364,7 @@ def situacao(sessao_id: str) -> dict:
     except Exception:  # noqa: BLE001
         pass
     try:
-        r = json.loads(_arq_relatorio(sessao_id).read_text(encoding="utf-8"))
+        r = json.loads(_cofre.le(_arq_relatorio(sessao_id)))
         out["relatorio_corrigido"] = {"linhas": len(r.get("diff") or []),
                                       "aprendizado": r.get("aprendizado")}
     except Exception:  # noqa: BLE001
