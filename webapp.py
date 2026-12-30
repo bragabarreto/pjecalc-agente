@@ -628,6 +628,21 @@ async def pagina_novo_calculo(request: Request):
     )
 
 
+def _pipeline_v1_ligado() -> bool:
+    """O caminho antigo de entrada e a automação antiga só rodam se religados
+    de propósito no ambiente (ver o comentário em /processar)."""
+    return os.environ.get("PIPELINE_V1_LIGADO") == "1"
+
+
+_AVISO_V1_DESATIVADO = {
+    "erro": "Este caminho de entrada foi desativado.",
+    "detalhe": ("Envie a sentença pela extração por IA (Novo cálculo com IA) ou "
+                "importe o JSON da prévia. O envio direto de PDF ou DOCX por "
+                "esta rota não é mais processado."),
+    "url": "/novo/ia",
+}
+
+
 @app.post("/processar")
 async def processar_sentenca(
     request: Request,
@@ -693,6 +708,17 @@ async def processar_sentenca(
             pass  # arquivo .json mal-formado — segue para o pipeline antigo
         except Exception as _e_route:
             logger.warning(f"[{sessao_id}] Falha no roteamento v2: {_e_route} — usando v1")
+
+    # ─── CAMINHO ANTIGO DESATIVADO (30/12/2026) ───────────────
+    # O pipeline v1 (PDF/DOCX direto, extraction.py, automação antiga) foi
+    # desativado SEM ser apagado, por decisão do dono. O formulário já só
+    # aceita .json, e nenhuma tela leva até aqui. Quem ainda enviar sentença
+    # por esta rota recebe o endereço da extração por IA. Para religar, sem
+    # mexer no código: PIPELINE_V1_LIGADO=1 no ambiente.
+    if not _pipeline_v1_ligado():
+        logger.warning(f"[{sessao_id}] caminho antigo recusado: /processar com {sufixo or 'arquivo'}")
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        return JSONResponse(status_code=410, content=_AVISO_V1_DESATIVADO)
 
     # Coletar documentos extras do form (doc_arquivo_N, doc_imagem_N, doc_texto_N, doc_contexto_N)
     form = await request.form()
@@ -4260,6 +4286,15 @@ async def executar_automacao_sse(
     SSE endpoint — transmite logs da automação Playwright em tempo real.
     Automação roda em thread desacoplada do SSE. Reconexões fazem "follow" do runner existente.
     """
+    # Automação antiga desativada junto com o pipeline v1 (30/12/2026): as
+    # telas chamam /api/executar/v2. Ver o comentário em /processar.
+    if not _pipeline_v1_ligado():
+        logger.warning(f"[{sessao_id}] rota antiga de execução recusada")
+        return JSONResponse(status_code=410, content=dict(
+            _AVISO_V1_DESATIVADO, detalhe="A execução é feita pela rota nova; "
+            "abra o cálculo pela página dele e execute de lá.",
+            url=f"/previa/v2/{sessao_id}"))
+
     from fastapi.responses import StreamingResponse as _SR
     import time as _time_mod
 
