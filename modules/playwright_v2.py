@@ -5886,12 +5886,24 @@ class PlaywrightAutomatorV2:
         except Exception as _e:
             self.log(f"    ⚠ Regerar pós-ocorrências: {_e}")
 
+    def _sob_sigilo(self) -> bool:
+        """Cálculo marcado (segredo de justiça ou documento sigiloso): sem fotos nem despejos de tela."""
+        if not self.sessao_id:
+            return False
+        try:
+            from modules import sigilo_sessao
+            return bool(sigilo_sessao.nivel(self.sessao_id))
+        except Exception:  # noqa: BLE001
+            return False
+
     def _dump_dom_indenizacao(self, verba_nome: str, fase: str) -> None:
         """Captura snapshot DOM completo da página de Ocorrências quando bot
         vê 0 inputs valorDevido. Salva JSON + screenshot em /tmp/pjecalc_snapshots/.
         Endpoint `/api/diag/list_dumps` permite recuperar.
         """
         import pathlib as _pl, os as _os, json as _json, re as _re
+        if self._sob_sigilo():          # o despejo leva o HTML e a foto da tela, com as partes
+            return
         sessao = self.sessao_id or _os.environ.get("PJECALC_SESSAO_ID") or "unknown"
         safe_nome = _re.sub(r"[^A-Za-z0-9]+", "_", verba_nome or "verba")[:40]
         snap_dir = _pl.Path("/tmp/pjecalc_snapshots")
@@ -17780,6 +17792,8 @@ class PlaywrightAutomatorV2:
                 # para diagnóstico humano. Path determinístico por sessão.
                 try:
                     import pathlib as _pl, os as _os
+                    if self._sob_sigilo():      # a tela traz as partes: não se fotografa
+                        raise RuntimeError("cálculo sob sigilo: sem captura de tela")
                     sessao_pre = self.sessao_id or _os.environ.get("PJECALC_SESSAO_ID") or getattr(
                         self.previa, "_sessao_id", None
                     ) or "unknown"

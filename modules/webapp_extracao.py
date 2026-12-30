@@ -789,11 +789,14 @@ def _worker_etapa2(sessao_id: str) -> None:
         # o que a normalização supre no silêncio da sentença fica anotado para
         # pjecalc_lacunas; a coleta só lê as mensagens, não muda o resultado
         from learning import padroes_adotados as _padroes
+        from modules import registro_sigilo as _rs
+        _rs.entra(sessao_id)
         _coleta = _padroes.inicia()
         payload = normalize_v2_json(
             payload, sentenca_texto=_texto_sentenca_para_normalizer(estado)
         )
         _padroes.guardar(sessao_id, _padroes.encerra(_coleta))
+        _rs.sai()
         # Simples Nacional e atividade econômica pelo CNPJ da reclamada, quando
         # a sentença não decide (best-effort: falha nunca impede a prévia).
         # Preferências do usuário: só onde a sentença é omissa.

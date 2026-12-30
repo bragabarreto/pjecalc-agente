@@ -70,6 +70,10 @@ def _instalar_log_stdout() -> None:
 
 _instalar_log_stdout()
 
+# cálculo sob sigilo: verba, datas e valores do normalizador não vão ao registro geral
+from modules import registro_sigilo as _registro_sigilo
+_registro_sigilo.instalar()
+
 import time as _time
 from config import OUTPUT_DIR, CLOUD_MODE, PJECALC_DIR, PJECALC_LOCAL_URL, PJECALC_TOMCAT_TIMEOUT
 
