@@ -1794,6 +1794,7 @@ def _valores_a_informar(no, caminho="") -> list:
 
 def _t_lacunas(args: dict, base: str) -> str:
     from learning import conector_aprendizado as CA
+    from learning import padroes_adotados as PA
     sid = _exigir_sessao(args)
     previa = _previa(sid)
     if previa is None:
@@ -1803,6 +1804,7 @@ def _t_lacunas(args: dict, base: str) -> str:
         ("FALTOU PARA A VALIDAÇÃO", [str(c) for c in val.get("campos_faltantes") or []]),
         ("AVISOS DA VALIDAÇÃO", [str(a) for a in val.get("avisos") or []]),
         ("VALORES QUE FICARAM PARA INFORMAR NA PRÉVIA", _valores_a_informar(previa)),
+        ("PADRÕES ADOTADOS PORQUE A SENTENÇA NÃO DISSE", PA.linhas(sid)),
         ("CORREÇÕES NA EXTRAÇÃO E NA PRÉVIA (com o motivo)", CA.linhas(sid, ("extracao", "previa"))),
         ("PENDÊNCIAS DA AUTOMAÇÃO", CA.sinais_automacao(sid)),
     ]

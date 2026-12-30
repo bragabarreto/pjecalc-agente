@@ -411,8 +411,11 @@ def test_lacunas_reune_o_que_o_calculo_precisou_e_a_sentenca_nao_deu(amb, monkey
         {"caminho": "verbas_principais[0].parametros.divisor", "valor": "180",
          "motivo": "A sentença fixou jornada de seis horas e não disse o divisor"}])
     assert not erro, txt
+    from learning import padroes_adotados as PA
+    PA.guardar(sid, [{"parametro": "época de pagamento do 13º: adotado o desligamento", "detalhe": "13º sem dezembro"}])
     txt, erro = _chamar(ia, t, "pjecalc_lacunas", sessao=sid)
     assert not erro, txt
+    assert "PADRÕES ADOTADOS PORQUE A SENTENÇA NÃO DISSE (1)" in txt and "adotado o desligamento" in txt
     assert "FALTOU PARA A VALIDAÇÃO (1)" in txt and "data_admissao" in txt
     assert "gozo de férias" in txt and "VALOR A INFORMAR" in txt
     assert "220 → 180" in txt and "não disse o divisor" in txt
