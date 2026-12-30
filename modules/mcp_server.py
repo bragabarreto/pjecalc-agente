@@ -527,6 +527,15 @@ FERRAMENTAS = [
                  "paginas": {"type": "string", "description": "Ex.: \"3\", \"2-5\", \"1,4-6\". Padrão: todas"},
                  "offset": {"type": "integer", "description": "next_offset da resposta anterior (0 na primeira)"}},
                 ["sessao"]),
+    _ferramenta("pjecalc_encerrar_sigiloso",
+                "Encerra um cálculo marcado como sigiloso: apaga do servidor a prévia, a sentença, os anexos, "
+                "o .PJC, o relatório e o registro da execução, e o cálculo deixa de abrir. NÃO TEM VOLTA. "
+                "Só chame quando o usuário pedir e disser que já baixou os arquivos; para retificar depois, "
+                "será preciso refazer o cálculo.",
+                {**_SESSAO,
+                 "baixei_os_arquivos": {"type": "boolean", "description": "O usuário disse, nesta conversa, que já baixou o .PJC e o relatório"},
+                 "confirmado_pelo_usuario": {"type": "boolean", "description": "O usuário pediu, nesta conversa, o encerramento deste cálculo"}},
+                ["sessao", "baixei_os_arquivos", "confirmado_pelo_usuario"]),
     _ferramenta("pjecalc_meus_calculos",
                 "Lista os cálculos da conta, do mais recente para o mais antigo.",
                 {"busca": {"type": "string", "description": "Número do processo ou nome da parte (opcional)"}},
@@ -1321,6 +1330,25 @@ def _t_alterar_previa(args: dict, base: str) -> str:
             + ("A confirmação anterior foi DESFEITA. " if estava_confirmada else "")
             + f"A prévia segue NÃO confirmada. O usuário revisa em {base}/previa/v2/{sid} e confirma "
               "lá, ou pede a você (pjecalc_confirmar_previa).")
+
+
+# ── Encerramento do cálculo sob sigilo ──────────────────────────────────────
+
+def _t_encerrar_sigiloso(args: dict, base: str) -> str:
+    from modules import encerramento
+    sid = _exigir_sessao(args)
+    if args.get("confirmado_pelo_usuario") is not True or args.get("baixei_os_arquivos") is not True:
+        raise ErroFerramenta("O encerramento apaga o cálculo do servidor e não tem volta. Só é feito quando o usuário pede "
+                             "e confirma que já baixou o .PJC e o relatório. Pergunte a ele e chame de novo com "
+                             "baixei_os_arquivos e confirmado_pelo_usuario verdadeiros.")
+    try:
+        r = encerramento.encerrar(sid)
+    except encerramento.NaoPode as e:
+        raise ErroFerramenta(str(e))
+    return (f"Cálculo encerrado: {r['arquivos_apagados']} arquivo(s) apagado(s) do servidor e a chave descartada. "
+            "A prévia, a sentença, os anexos, o .PJC e o relatório não abrem mais por aqui. "
+            "Limite: o cálculo ainda existe dentro do PJE-Calc do servidor até o serviço reiniciar, "
+            "e as regras de aprendizado já gravadas (sem nomes) permanecem.")
 
 
 # ── Marca de sigilo da sessão ───────────────────────────────────────────────
@@ -2366,6 +2394,7 @@ _EXEC = {
     "pjecalc_ler_pjc": _t_ler_pjc,
     "pjecalc_ler_relatorio": _t_ler_relatorio,
     "pjecalc_meus_calculos": _t_meus_calculos,
+    "pjecalc_encerrar_sigiloso": _t_encerrar_sigiloso,
     "pjecalc_registrar_aprendizado": _t_registrar_aprendizado,
     "pjecalc_enviar_calculo_corrigido": _t_enviar_calculo_corrigido,
     "pjecalc_confirmar_sem_correcao": _t_confirmar_sem_correcao,

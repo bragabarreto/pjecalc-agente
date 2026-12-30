@@ -546,6 +546,7 @@ class SessaoSigilo(Base):
     sessao_id = Column(String(36), primary_key=True)
     nivel = Column(String(12), nullable=False)
     origem = Column(String(40))
+    encerrado_em = Column(DateTime)   # cálculo encerrado: chave e arquivos apagados (modules/encerramento.py)
     chave = Column(Text)        # chave da sessão, cifrada pelo segredo do servidor (modules/cofre_sessao.py)
     criado_em = Column(DateTime, default=datetime.utcnow)
 
@@ -608,9 +609,11 @@ def criar_tabelas() -> None:
     # create_all não acrescenta colunas a tabela existente.
     try:
         from sqlalchemy import inspect, text
-        if "chave" not in {c["name"] for c in inspect(engine).get_columns("sessao_sigilo")}:
-            with engine.begin() as conn:
-                conn.execute(text("ALTER TABLE sessao_sigilo ADD COLUMN chave TEXT"))
+        _tem = {c["name"] for c in inspect(engine).get_columns("sessao_sigilo")}
+        for nome, tipo in (("chave", "TEXT"), ("encerrado_em", "TIMESTAMP")):
+            if nome not in _tem:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE sessao_sigilo ADD COLUMN {nome} {tipo}"))
         existentes = {c["name"] for c in inspect(engine).get_columns("calculos")}
         novas = (("origem_ip", "VARCHAR(64)"), ("iniciado_em", "TIMESTAMP"),
                  ("finalizado_em", "TIMESTAMP"))
