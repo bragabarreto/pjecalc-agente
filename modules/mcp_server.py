@@ -38,6 +38,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from starlette.concurrency import run_in_threadpool
 
 from modules import partes_pje
+from modules import sigilo_sessao
 
 logger = logging.getLogger(__name__)
 
@@ -355,6 +356,8 @@ def _ferramenta(nome: str, descricao: str, props: dict, obrig: list[str]) -> dic
 _SESSAO = {"sessao": {"type": "string", "description": "Identificador da sessão devolvido por pjecalc_extrair_iniciar"}}
 _ENVIO = {"envio": {"type": "string", "description": "Código devolvido por pjecalc_enviar_arquivo, depois que o usuário enviou os arquivos pelo link (opcional)"}}
 
+_SIGILO = {"sigilo": {"type": "string", "enum": ["segredo", "documento"], "description": "Só quando o conector de leitura do PJe disser: 'segredo' se o processo corre em segredo de justiça; 'documento' se é processo público e o cálculo usa documento sigiloso. Omitir nos demais."}}
+
 _SECOES_PJC = ("totais", "verbas", "historicos", "fgts", "contribuicao_social",
                "imposto_de_renda", "honorarios", "custas")
 
@@ -364,13 +367,13 @@ FERRAMENTAS = [
                 "ponto, TRCT, CCT) estão em ARQUIVO anexado ao chat: você não consegue repassar o "
                 "arquivo, então esta ferramenta devolve um link pessoal (30 minutos) em que o "
                 "próprio usuário escolhe os arquivos no navegador.",
-                {}, []),
+                {**_SIGILO}, []),
     _ferramenta("pjecalc_extrair_iniciar",
                 "Envia uma sentença trabalhista para extração: o texto integral, e/ou os arquivos "
                 "que o usuário enviou pelo link de pjecalc_enviar_arquivo. "
                 "Devolve a sessão; o resumo de validação fica pronto em 1 a 3 minutos.",
                 {"texto_sentenca": {"type": "string", "description": "Texto integral da sentença (e de decisões de embargos, se houver). Dispensável se a sentença foi enviada em arquivo."},
-                 **_ENVIO},
+                 **_ENVIO, **_SIGILO},
                 []),
     _ferramenta("pjecalc_extrair_estado",
                 "Consulta a extração: fase atual, resumo de validação, erro explicado ou link da prévia.",
@@ -404,7 +407,8 @@ FERRAMENTAS = [
                 "Modo A: grava a prévia do cálculo a partir do JSON validado e devolve o link "
                 "para o usuário revisar e confirmar no site.",
                 {"dados": {"type": "object", "description": "JSON completo do cálculo, já validado"},
-                 "texto_sentenca": {"type": "string", "description": "Texto da sentença (opcional)"}},
+                 "texto_sentenca": {"type": "string", "description": "Texto da sentença (opcional)"},
+                 **_SIGILO},
                 ["dados"]),
     _ferramenta("pjecalc_conferir_previa",
                 "Conferência de conformidade: devolve a prévia atual do cálculo, o texto da sentença "
@@ -767,7 +771,8 @@ def _t_enviar_arquivo(args: dict, base: str) -> str:
     codigo = secrets.token_urlsafe(32)
     (_envios_dir() / codigo / "files").mkdir(parents=True)
     _envio_gravar(codigo, {"usuario_id": (usuario_atual() or {"id": 0})["id"],
-                           "expira_ts": time.time() + _TTL_ENVIO, "arquivos": []})
+                           "expira_ts": time.time() + _TTL_ENVIO, "arquivos": [],
+                           "sigilo": _sigilo_pedido(args)})
     return (f"Link pessoal para o usuário enviar os arquivos (vale 30 minutos):\n"
             f"{base}/mcp/envio/{codigo}\n\n"
             f"envio: {codigo}\n"
@@ -866,10 +871,12 @@ def _t_extrair_iniciar(args: dict, base: str) -> str:
     if not tem_envio and len(texto) < 500:
         raise ErroFerramenta("O texto está curto demais para ser uma sentença. Envie o texto "
                              "integral da decisão — ou, se ela está em arquivo, use pjecalc_enviar_arquivo.")
+    marca = _sigilo_pedido(args) or _sigilo_do_envio(args)
     sid = str(uuid.uuid4())
+    registrar_dono(sid, (usuario_atual() or {"id": 0})["id"])
+    sigilo_sessao.marcar(sid, marca, "mcp:extrair")      # antes da primeira gravação
     arquivos = _envio_consumir(args, sid)
     WE._sessao_dir(sid)
-    registrar_dono(sid, (usuario_atual() or {"id": 0})["id"])
     WE._save_estado(sid, {
         "fase": "etapa1_processando",
         "criado_em": time.strftime("%Y-%m-%d %H:%M:%S"), "criado_ts": time.time(),
@@ -877,6 +884,7 @@ def _t_extrair_iniciar(args: dict, base: str) -> str:
     })
     WE._disparar(WE._worker_etapa1, sid)
     return (f"Extração iniciada{f' com {len(arquivos)} arquivo(s)' if arquivos else ''}. sessao: {sid}\n"
+            + _linha_sigilo(sid) +
             "O resumo de validação fica pronto em 1 a 3 minutos — consulte com "
             "pjecalc_extrair_estado.\n"
             f"Acompanhar no site: {base}/resumo/ia/{sid}")
@@ -1027,8 +1035,10 @@ def _t_criar_previa(args: dict, base: str) -> str:
     from modules.acesso import registrar_dono, usuario_atual
     from modules.webapp_v2 import _save_previa, registrar_calculo_db, salvar_previa_original
     previa = _normalizar_e_validar(args)
+    marca = _sigilo_pedido(args)
     sid = str(uuid.uuid4())
     registrar_dono(sid, (usuario_atual() or {"id": 0})["id"])
+    sigilo_sessao.marcar(sid, marca, "mcp:previa")       # antes da primeira gravação
     dump = previa.model_dump()
     from modules import preferencias as _pref
     _pref.aplicar_na_previa(dump, _pref.da_sessao(sid), str(args.get("texto_sentenca") or ""))
@@ -1037,7 +1047,7 @@ def _t_criar_previa(args: dict, base: str) -> str:
     from modules.webapp_v2 import texto_sentenca_da_sessao
     texto_sentenca_da_sessao(sid, str(args.get("texto_sentenca") or ""))
     registrar_calculo_db(sid, dump, status="previa_gerada")
-    return (f"Prévia gravada. sessao: {sid}\n{_avisos(previa)}\n"
+    return (f"Prévia gravada. sessao: {sid}\n{_linha_sigilo(sid)}{_avisos(previa)}\n"
             f"Revisão e confirmação NO SITE: {base}/previa/v2/{sid}\n"
             "O usuário revisa os campos e clica em Confirmar. Só depois use pjecalc_executar.")
 
@@ -1311,6 +1321,26 @@ def _t_alterar_previa(args: dict, base: str) -> str:
               "lá, ou pede a você (pjecalc_confirmar_previa).")
 
 
+# ── Marca de sigilo da sessão ───────────────────────────────────────────────
+
+def _sigilo_pedido(args: dict) -> str:
+    try:
+        return sigilo_sessao.valida(args.get("sigilo"))
+    except ValueError as e:
+        raise ErroFerramenta(str(e))
+
+
+def _sigilo_do_envio(args: dict) -> str:
+    """A marca posta ao gerar o link de envio acompanha os arquivos até a sessão."""
+    e = _envio_ler(str(args.get("envio") or "").strip())
+    return str((e or {}).get("sigilo") or "")
+
+
+def _linha_sigilo(sid: str) -> str:
+    a = sigilo_sessao.aviso(sid)
+    return a + "\n" if a else ""
+
+
 # ── CPF/CNPJ das partes, direto do conector do PJe ───────────────────────────
 
 def _impede_partes(sid: str, previa: dict | None, reabrir: bool) -> str:
@@ -1355,12 +1385,18 @@ def _gravar_partes(codigo: str, corpo: bytes) -> tuple[int, dict]:
     except (ValueError, KeyError, TypeError):
         return 400, {"erro": "pedido inválido"}
     sid = b["sid"]
+    try:
+        marca = sigilo_sessao.valida(d.get("sigilo"))
+    except ValueError:
+        return 400, {"erro": "pedido inválido"}
     previa = _previa(sid)
     motivo = _impede_partes(sid, previa, b["reabrir"])
     if motivo:
         return 409, {"erro": motivo}
     if numero != (previa.get("processo") or {}).get("numero_processo"):
         return 409, {"erro": "o processo enviado não é o deste cálculo; nada foi alterado"}
+    # o conector do PJe é quem sabe do sigilo: a marca dele vale mesmo que o assistente a tenha omitido
+    vigente = sigilo_sessao.marcar(sid, marca, "pje:partes")
     nova, situacao = partes_pje.aplicar(previa, partes)
     gravou = any(s.startswith("preenchido") for s in situacao.values())
     desfeita = gravou and bool((previa.get("meta") or {}).get("confirmada"))
@@ -1369,7 +1405,7 @@ def _gravar_partes(codigo: str, corpo: bytes) -> tuple[int, dict]:
         _save_previa(sid, nova)
     logger.info("mcp: partes da prévia %s recebidas do PJe: %s", sid, situacao)
     return 200, {"situacao": situacao, "confirmacao_desfeita": desfeita,
-                 "sem_empregador_cs": not previa.get("empregador_cs")}
+                 "sem_empregador_cs": not previa.get("empregador_cs"), "sigilo": vigente}
 
 
 @router_mcp.post("/mcp/partes/{codigo}")

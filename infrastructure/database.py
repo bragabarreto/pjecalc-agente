@@ -538,6 +538,16 @@ class SessaoDono(Base):
     criado_em = Column(DateTime, default=datetime.utcnow)
 
 
+class SessaoSigilo(Base):
+    """Marca de sigilo da sessão (modules/sigilo_sessao.py): 'segredo' ou 'documento'."""
+    __tablename__ = "sessao_sigilo"
+
+    sessao_id = Column(String(36), primary_key=True)
+    nivel = Column(String(12), nullable=False)
+    origem = Column(String(40))
+    criado_em = Column(DateTime, default=datetime.utcnow)
+
+
 class McpCliente(Base):
     """Aplicativo (Claude, ChatGPT, Gemini…) registrado para usar o conector."""
     __tablename__ = "mcp_clientes"
