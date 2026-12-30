@@ -107,7 +107,7 @@ def test_etapa_1_resumo_consolida_verbas_recorrentes():
 def test_prescricao_quinquenal_apenas_se_5_anos():
     """prescricao_quinquenal=true SÓ com contrato (admissão→ajuizamento) ≥5 anos.
 
-    Causa raiz histórica (Scarlette 22/05/2026): JSON marcava quinquenal=true
+    Causa raiz histórica (proc. 0000296-85.2026 22/05/2026): JSON marcava quinquenal=true
     em contrato de 8 meses → JSF rejeita save Fase 2 → cálculo nunca commita
     no DB → cascata de falhas em TODAS as fases pós-Fase 2.
     """
@@ -135,7 +135,7 @@ def test_diferenca_salarial_dois_historicos():
 def test_historico_salario_minimo_calculado_consolidado():
     """Salário = SM (ou múltiplo) → 1 entrada CALCULADO/SALARIO_MINIMO, NUNCA segmentar por ano.
 
-    Causa raiz histórica (Mikaely 28/05/2026): IA gerava "SALARIO MINIMO 2024"
+    Causa raiz histórica (proc. 0001849-07.2025 28/05/2026): IA gerava "SALARIO MINIMO 2024"
     R$ 1.412 + "SALARIO MINIMO 2025" R$ 1.518 (dois históricos INFORMADO).
     Correto: UMA entrada CALCULADO com quantidade_pct=1.0 + base=SALARIO_MINIMO
     cobrindo o período inteiro — PJE-Calc resolve o valor por competência via
@@ -217,7 +217,7 @@ def test_regressao_nao_aparece(regra_ressuscitada: str, texto: str):
         ), f"Regressão detectada: {regra_ressuscitada} aparece sem contexto de erro"
 
 
-# ─── Caso REGINALDO 0000725-37 (03/10/2026) — #80-EA..EE ───────────────────
+# ─── Caso proc. 0000725-37 (03/10/2026) — #80-EA..EE ───────────────────
 
 
 def test_valor_pago_gerar_diferenca():

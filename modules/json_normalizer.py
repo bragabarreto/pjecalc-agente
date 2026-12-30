@@ -385,7 +385,7 @@ def _norm_correcao_caso_a_vs_b(data: dict[str, Any]) -> None:
     """Salvaguarda contra confusão da IA entre Caso A (cálculo TODO pós-Lei
     14.905) e Caso B (cálculo CRUZA 30/08/2024).
 
-    Bug histórico (ALINE 02/06/2026): IA emitiu Caso A (sem combinações,
+    Bug histórico (proc. 0000533-22.2026 02/06/2026): IA emitiu Caso A (sem combinações,
     IPCA + TAXA_LEGAL) para cálculo com data_inicio_calculo=14/04/2021
     (anterior a 30/08/2024) e data_ajuizamento=14/04/2026. Resultado: para
     o período 14/04/2021–29/08/2024 (~3 anos) o PJE-Calc aplicava IPCA +
@@ -427,7 +427,7 @@ def _norm_correcao_caso_a_vs_b(data: dict[str, Any]) -> None:
             aju = None
 
     # ── 1) CORREÇÃO — combinação IPCA a partir de 30/08/2024 quando o
-    # cálculo CRUZA a data-corte (Lei 14.905). Bug ALINE 02/06/2026.
+    # cálculo CRUZA a data-corte (Lei 14.905). Bug proc. 0000533-22.2026 02/06/2026.
     cruza_corte = ini < corte <= fim
     if cruza_corte and not bool(cjm.get("combinar_outro_indice")):
         cjm["indice_trabalhista"] = "IPCAE"
@@ -435,12 +435,12 @@ def _norm_correcao_caso_a_vs_b(data: dict[str, Any]) -> None:
         cjm["indice_combinado"] = "IPCA"
         cjm["data_inicio_combinacao"] = "30/08/2024"
 
-    # ── 2) JUROS — modelo TST E-ED-RR-20407 (validado contra sentença THAÍS
+    # ── 2) JUROS — modelo TST E-ED-RR-20407 (validado contra sentença proc. 0000183-68.2025
     # 0000183-68, 10/06/2026): a FASE 1 (pré-judicial) usa juros do art. 39
     # caput da Lei 8.177/91 = TRD_SIMPLES; a TAXA_LEGAL entra como COMBINAÇÃO
     # a partir do AJUIZAMENTO (ou SELIC→TAXA_LEGAL se ajuizamento pré-corte).
     #
-    # Bug histórico THAÍS (10/06/2026): regra anterior (commit 587f862) emitia
+    # Bug histórico proc. 0000183-68.2025 (10/06/2026): regra anterior (commit 587f862) emitia
     # juros=TAXA_LEGAL SEM combinações quando ajuizamento >= 30/08/2024 —
     # aplicava taxa legal DESDE O VENCIMENTO de cada verba (fase pré-judicial),
     # quando o devido era TRD (≈0) até o ajuizamento. Usuário corrigia à mão.
@@ -448,7 +448,7 @@ def _norm_correcao_caso_a_vs_b(data: dict[str, Any]) -> None:
     # Nota sobre 587f862: aquele fix evitava o PJE-Calc auto-converter para
     # SEM_JUROS a combinação TAXA_LEGAL@ajuizamento REDUNDANTE com fase 1
     # TAXA_LEGAL. Com fase 1 = TRD_SIMPLES a combinação NÃO é redundante e
-    # persiste corretamente (comprovado no PJC THAÍS: <juros>TRD_SIMPLES</juros>
+    # persiste corretamente (comprovado no PJC proc. 0000183-68.2025: <juros>TRD_SIMPLES</juros>
     # + combinarOutroJuros TAXA_LEGAL@11/02/2025).
     #
     # Salvaguarda conservadora: só corrige quando a IA emitiu o padrão antigo
@@ -651,7 +651,7 @@ def _norm_multa_467_como_reflexo(data: dict[str, Any]) -> None:
 
     INVARIANTE PERMANENTE — NÃO REVERTER.
 
-    Bug histórico (RODRIGO 0000447-51, 11/06/2026): IA emitiu MULTA 467 como
+    Bug histórico (proc. 0000447-51, 11/06/2026): IA emitiu MULTA 467 como
     verba principal (expresso_alvo=MULTA DO ARTIGO 477 + multiplicador 0.5).
     O Expresso não cria 2ª verba do mesmo alvo; os reflexos candidatos
     "MULTA DO ARTIGO 467 DA CLT SOBRE X" ficaram todos ativo=false e a multa
@@ -716,7 +716,7 @@ def _norm_multa_467_como_reflexo(data: dict[str, Any]) -> None:
     logging.getLogger(__name__).warning(
         "Normalizer: MULTA 467 emitida como verba autônoma — convertida em "
         "%d reflexo(s) checkbox_painel + fgts.multa_artigo_467=true "
-        "(invariante RODRIGO 11/06/2026)",
+        "(invariante proc. 0000447-51.2026 11/06/2026)",
         n_reflexos,
     )
 
@@ -797,7 +797,7 @@ def _norm_rsr_comissionista_como_reflexo(data: dict[str, Any]) -> None:
 
 
 def _norm_fgts_por_fora(data: dict[str, Any]) -> None:
-    """Salário por fora (#69 — caso Ariane): a condenação de FGTS recai SÓ sobre
+    """Salário por fora (#69 — caso proc. 0000566-12.2026): a condenação de FGTS recai SÓ sobre
     a parcela extrafolha; o FGTS do salário registrado já foi depositado e está
     FORA da lide. Quando há histórico cujo nome indica 'por fora'/'extrafolha',
     força a incidência FGTS APENAS nele:
@@ -841,7 +841,7 @@ def _norm_fgts_por_fora(data: dict[str, Any]) -> None:
         logging.getLogger(__name__).warning(
             "Normalizer: salário por fora — incidência FGTS ajustada em %d "
             "histórico(s) (só a parcela extrafolha incide; registrado já "
-            "depositado) — #69 Ariane", alterou,
+            "depositado) — #69, proc. 0000566-12.2026", alterou,
         )
 
 
@@ -2257,7 +2257,7 @@ def _norm_justa_causa_exclui_rescisorias(data: dict[str, Any]) -> None:
     Só atua quando `modalidade_rescisao` foi extraída (campo opcional) — sem
     ela, nenhuma exclusão é aplicada (retrocompatível).
 
-    Motivo (Ariane 0000566-12, 15/06/2026): a extração alucina rescisórias
+    Motivo (proc. 0000566-12, 15/06/2026): a extração alucina rescisórias
     indevidas em ~25% das vezes nessa modalidade; o prompt sozinho não zera.
     """
     pc = data.get("parametros_calculo")
@@ -2673,7 +2673,7 @@ def _norm_aviso_previo_divisor_30(data: dict[str, Any]) -> None:
     ano completo). No PJE-Calc isso se traduz em fórmula de base DIÁRIA:
     `valor = base × quantidade(dias) / 30`. A IA às vezes emite
     `divisor=1, quantidade=1` ("1 mês") → só 30 dias, PERDENDO os dias
-    proporcionais (ex.: REGINALDO tinha 33 dias mas saiu 30).
+    proporcionais (ex.: proc. 0001876-87.2025 tinha 33 dias mas saiu 30).
 
     Regra estrutural: para AVISO PRÉVIO, divisor SEMPRE = 30. Quando divisor≠30,
     força 30 PRESERVANDO o valor — converte a quantidade da unidade antiga
@@ -2910,7 +2910,7 @@ def _norm_divisor_cartao_para_carga_horaria(data: dict[str, Any]) -> None:
 def _norm_reflexos_pos_contratuais_manual(data: dict[str, Any]) -> None:
     """#80-AG — reflexos de verba PÓS-CONTRATUAL viram estrategia "manual".
 
-    Caso JANIELLY 0000706-46 (estabilidade gestante): a IA emitiu os 3 reflexos
+    Caso proc. 0000706-46 (estabilidade gestante): a IA emitiu os 3 reflexos
     (13º, Férias+1/3, FGTS) com `estrategia_reflexa=checkbox_painel`. Mas o
     PJE-Calc NÃO pré-cadastra candidatos de reflexo no painel "Exibir" para
     verba adaptada pós-contratual — o bot tentava o checkbox ×3, caía no
@@ -2953,7 +2953,7 @@ def _norm_reflexos_pos_contratuais_manual(data: dict[str, Any]) -> None:
         return False
 
     def _caracteristica_por_nome(nome_r: str) -> str:
-        # #80-AG-11 (empírico, run 11 JANIELLY): característica FERIAS/
+        # #80-AG-11 (empírico, run 11 proc. 0000706-46.2026): característica FERIAS/
         # DECIMO_TERCEIRO TRAVA o radio de ocorrência (disabled) em DEZEMBRO/
         # PERÍODO AQUISITIVO — e o PJE-Calc REJEITA período pós-demissão p/
         # ocorrências ≠ Mensal. Beco sem saída p/ reflexo pós-contratual.
@@ -3008,7 +3008,7 @@ def _norm_reflexos_expresso_saneados(data: dict[str, Any]) -> None:
     sanear o `expresso_reflex_alvo` p/ casar com o rótulo real do checkbox
     e REMOVER reflexos "FGTS SOBRE X" (que não existem como checkbox).
 
-    Caso RODRIGO ROCHA 0000905-05 (02/07/2026): dos 5 reflexos da HORAS
+    Caso proc. 0000905-05 (02/07/2026): dos 5 reflexos da HORAS
     EXTRAS 50%, só 3 (Aviso/Férias/13º) casaram o checkbox no painel "Exibir";
     RSR e FGTS caíram no fallback MANUAL (indevido — reflexo de HE deve ser
     SEMPRE Expresso; o manual é EXCEÇÃO reservada a verba pós-contratual).
@@ -3030,7 +3030,7 @@ def _norm_reflexos_expresso_saneados(data: dict[str, Any]) -> None:
 
     ⚠ Só toca reflexos `checkbox_painel` (in-contrato). Reflexos `manual` já
     foram coagidos por `_norm_reflexos_pos_contratuais_manual` (estabilidade)
-    e são preservados — inclusive o FGTS SOBRE INDENIZAÇÃO manual do JANIELLY.
+    e são preservados — inclusive o FGTS SOBRE INDENIZAÇÃO manual do proc. 0000706-46.2026.
     Por isso DEVE rodar DEPOIS daquele.
     """
     if not isinstance(data, dict):
@@ -3096,7 +3096,7 @@ def _norm_reflexos_expresso_saneados(data: dict[str, Any]) -> None:
 def _norm_gerar_diferenca_com_valor_pago(data: dict[str, Any]) -> None:
     """#80-EA — verba com VALOR PAGO ⇒ `gerar_principal`/`gerar_reflexa` = DIFERENCA.
 
-    **0000725-37 (REGINALDO, 02/10/2026):** a IA emitiu as duas DIFERENÇAS
+    **0000725-37 (02/10/2026):** a IA emitiu as duas DIFERENÇAS
     SALARIAIS (piso CCT × salário pago, `valor_pago.tipo=CALCULADO` sobre o
     histórico SALARIO BASE) com `gerar_reflexa="DEVIDO"` e
     `gerar_principal="DEVIDO"`. No PJE-Calc "Gerar Reflexa: Devido" faz os
@@ -3324,7 +3324,7 @@ def _norm_ferias_situacao_coerente_com_contrato(
 ) -> None:
     """#80-EB — PA cujo concessivo terminou ANTES da dispensa é GOZADAS.
 
-    **0000725-37 (REGINALDO, 02/10/2026) — reflexo de férias ZERADO.** A
+    **0000725-37 (02/10/2026) — reflexo de férias ZERADO.** A
     sentença deferiu reflexos da diferença salarial em "férias + 1/3 dos PAs
     2020/2021, 2021/2022 e 2022/2023". A IA marcou os três como
     `situacao=INDENIZADAS` (usou a situação como sinônimo de "deferido" —
@@ -3636,7 +3636,7 @@ def _norm_oj_394(data: dict[str, Any], sentenca_texto: str | None = None) -> Non
 def _norm_reflexos_sem_checkbox_viram_manual(data: dict[str, Any]) -> None:
     """#80-EC — reflexo cujo TIPO não é candidato Expresso ⇒ `manual` COM fórmula.
 
-    **0000725-37 (REGINALDO, 02/10/2026):** a sentença deferiu reflexos da
+    **0000725-37 (02/10/2026):** a sentença deferiu reflexos da
     diferença salarial em ADICIONAL DE PERICULOSIDADE 30% e em HORAS EXTRAS
     pagas. A IA emitiu ambos como `checkbox_painel`
     (`expresso_reflex_alvo="ADICIONAL DE PERICULOSIDADE 30% SOBRE DIFERENCA
@@ -3746,7 +3746,7 @@ def _norm_ocorrencias_calculada_devido_zero(data: dict[str, Any]) -> None:
 def _norm_informado_ocorrencia_unica_periodo_mes(data: dict[str, Any]) -> None:
     """#80-EE — verba INFORMADA de ocorrência ÚNICA ⇒ período = o próprio mês.
 
-    **0000725-37 (REGINALDO, 02/10/2026):** as 4 MULTAS NORMATIVAS (uma por
+    **0000725-37 (02/10/2026):** as 4 MULTAS NORMATIVAS (uma por
     instrumento coletivo) vieram com período = vigência do instrumento
     (13/05/2021→28/02/2022…) e `ocorrencias_override.valores_mensais` com UM
     mês. O PJE-Calc gerou uma ocorrência por mês do período com o valor
@@ -4783,7 +4783,7 @@ def normalize_v2_json(
     # IN-CONTRATO — sanear alvo do checkbox (remover qualificador entre
     # parênteses tipo "(COMISSIONISTA)" que não existe no rótulo do painel) e
     # REMOVER "FGTS SOBRE X" (não é checkbox de reflexo; FGTS incide via seção
-    # FGTS). Reflexo de HE deve ser SEMPRE Expresso — nunca manual (RODRIGO
+    # FGTS). Reflexo de HE deve ser SEMPRE Expresso — nunca manual (proc. 0000447-51.2026
     # 0000905-05). DEVE rodar APÓS o _pos_contratuais_manual (preserva os
     # reflexos manuais de estabilidade).
     _norm_reflexos_expresso_saneados(data)
@@ -4811,7 +4811,7 @@ def normalize_v2_json(
 
     # 4b. Cartão de Ponto — sanitização + migração + defaults
     #
-    # 4b.0 SANITIZAÇÃO ANTI-STUB (bug recorrente, ALINE 01/06/2026):
+    # 4b.0 SANITIZAÇÃO ANTI-STUB (bug recorrente, proc. 0000533-22.2026 01/06/2026):
     # IA frequentemente emite stub `{ocorrencias_override:[], preenchimento:'LIVRE'}`
     # sem datas/jornada quando a sentença NÃO tem cartão de ponto. O Pydantic
     # rejeita esse stub (data_inicial/data_final required) → /confirmar 422.
@@ -4862,7 +4862,7 @@ def normalize_v2_json(
         data["cartoes_de_ponto"] = cp_lista_filtrada
     # 4b.1 Migração singular → lista: se IA enviou cartao_de_ponto (singular)
     # e cartoes_de_ponto está vazio, migrar para list[1].
-    # Suporta multi-período (Scarlette: 2 jornadas distintas em 2 períodos).
+    # Suporta multi-período (proc. 0000296-85.2026: 2 jornadas distintas em 2 períodos).
     cp_lista = data.get("cartoes_de_ponto") or []
     if cp_singular and not cp_lista:
         if isinstance(cp_singular, dict) and cp_singular:  # não-vazio
@@ -4931,7 +4931,7 @@ def normalize_v2_json(
                 # ⚠ INVARIANTE CLT (26/05/2026, fidelidade prévia↔automação):
                 # 13º SALÁRIO e FÉRIAS + 1/3 têm divisor=12 SEMPRE (constante
                 # legal — CLT art. 130 / CF art. 7º XVII). Se IA externa gerar
-                # outro valor (bug Scarlette: divisor=1), normalizer CORRIGE
+                # outro valor (bug proc. 0000296-85.2026: divisor=1), normalizer CORRIGE
                 # AQUI — antes da prévia — para preservar fidelidade
                 # prévia↔automação. Bot apenas aplica o que está na prévia.
                 if isinstance(div, dict) and div.get("valor") is not None:
@@ -5151,7 +5151,7 @@ def normalize_v2_json(
     #
     # Quando a IA emite N entradas adjacentes que representam o MESMO
     # componente lógico com valores diferentes em períodos contíguos (ex.:
-    # ALINE 01/06/2026: "SALÁRIO ABRIL/2021" R$ 2577 + "SALÁRIO MAIO-JUN/2021"
+    # proc. 0000533-22.2026 01/06/2026: "SALÁRIO ABRIL/2021" R$ 2577 + "SALÁRIO MAIO-JUN/2021"
     # R$ 2650 + "SALÁRIO JUL/2021-SET/2022" R$ 2928 + …), consolidar em UMA
     # entrada com campo `evolucao` listando as mudanças de valor por competência.
     #
@@ -5365,7 +5365,7 @@ def normalize_v2_json(
         # #80-AD: DEDUÇÃO — o valor pertence SEMPRE a `valor_pago.valor_brl` e
         # `valor_devido` deve ficar ZERADO com tipo=INFORMADO. Antes, a migração
         # só ocorria quando valor_pago estava vazio; quando a IA punha o valor em
-        # AMBOS (valor_devido E valor_pago — caso DANIEL 0000030-98), o
+        # AMBOS (valor_devido E valor_pago — caso proc. 0000030-98), o
         # valor_devido continuava > 0. Pior: a IA emitia
         # valor_devido.tipo="CALCULADO" com valor=INFORMADO → o Union do Pydantic
         # parseava como ValorDevidoCalculado (perdia o valor_informado_brl) e o

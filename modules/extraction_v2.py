@@ -493,7 +493,7 @@ verba antes de lançá-la: uma parcela citada num parágrafo e afastada no segui
 "julga improcedente" / "indefere".
 
 Armadilhas concretas (NÃO repetir):
-- **Verba citada e depois negada por inexistência factual.** Ex. (caso ARIANE
+- **Verba citada e depois negada por inexistência factual.** Ex. (caso proc. 0000566-12.2026
   0000566-12): a fundamentação diz "são devidas saldo de salário E **férias
   vencidas + 1/3**, se ainda não pagas"; o parágrafo seguinte esclarece "**não
   havia férias vencidas pendentes** — todos os períodos aquisitivos foram
@@ -747,7 +747,7 @@ ano completo — ex.: 1 ano ⇒ 33 dias; 2 anos ⇒ 36 dias; ...).
   (30 se contrato < 1 ano; 33 para 1 ano; 30+3×anos completos; ou o nº que a sentença fixar)
 - **`multiplicador = 1`**, base = MAIOR_REMUNERACAO
 - **NUNCA emitir `divisor.valor = 1` com `quantidade.valor = 1`** ("1 mês") — isso
-  liquida só 30 dias e PERDE os dias proporcionais (bug REGINALDO 0001876-87:
+  liquida só 30 dias e PERDE os dias proporcionais (bug proc. 0001876-87:
   33 dias deferidos saíram como 30). O divisor 1 subestima o aviso e todos os
   seus reflexos.
 
@@ -756,7 +756,7 @@ A multa do art. 467 (50% sobre verbas incontroversas) **NUNCA é verba principal
 autônoma** — ela NÃO existe no rol Expresso e lançá-la como verba própria de
 "0.5 × salário" calcula um valor ERRADO (50% de 1 salário, não 50% das verbas).
 
-**Bug histórico (RODRIGO 0000447-51, 11/06/2026):** IA emitiu MULTA 467 como
+**Bug histórico (proc. 0000447-51, 11/06/2026):** IA emitiu MULTA 467 como
 verba principal (`expresso_alvo: MULTA DO ARTIGO 477` + multiplicador 0.5) →
 Expresso não criou a 2ª verba, os reflexos "MULTA 467 SOBRE X" ficaram todos
 desmarcados e a multa simplesmente FALTOU na liquidação.
@@ -821,7 +821,7 @@ A regra de "verba única" NÃO significa "período = contrato inteiro". O perío
 verba deve ser o **MENOR período que gera exatamente os avos/parcelas DEFERIDOS
 na sentença**. A liquidação segue estritamente o título executivo.
 
-**Bug histórico (THAÍS 0000183-68, 10/06/2026):** sentença deferiu APENAS
+**Bug histórico (proc. 0000183-68, 10/06/2026):** sentença deferiu APENAS
 "13º salário proporcional de 2025, na fração de 2/12 (R$ 403,70)". A IA emitiu
 `periodo 22/05/2023 → 20/01/2025` (contrato inteiro) → PJE-Calc liquidou
 7/12 de 2023 + 12/12 de 2024 + 2/12 de 2025 = R$ 4.238,83 — **R$ 3.835,13 a
@@ -1388,7 +1388,7 @@ salário pago por fora) e/ou tem **valor pago a deduzir** (depósito da ConPag,
 adiantamento), o PJE-Calc Cidadão liquida ERRADO:
 
 - a ocorrência única do DESLIGAMENTO resolve a base **só pelo histórico
-  composto secundário** (perde o salário registrado): no caso ARIANE
+  composto secundário** (perde o salário registrado): no caso proc. 0000566-12.2026
   (0000566-12, 14/06/2026) a base saiu R$ 1.800 (só o "por fora") em vez de
   R$ 7.075 → saldo de R$ 480 em vez de R$ 1.886,67;
 - a ocorrência não regenera com o divisor/quantidade do parâmetro (fica
@@ -1405,7 +1405,7 @@ SEMPRE que ocorrer QUALQUER destes:
 3. a base do saldo inclui **salário pago por fora** (remuneração real =
    registrado + extrafolha).
 
-Modelo canônico (caso ARIANE — saldo 8 dias, remuneração real R$ 7.075,
+Modelo canônico (caso proc. 0000566-12.2026 — saldo 8 dias, remuneração real R$ 7.075,
 ConPag R$ 1.091,10):
 ```json
 {
@@ -1665,7 +1665,7 @@ Para verba do CURSO do contrato (horas extras, adicionais, diferença salarial,
 comissões etc.), TODOS os reflexos são `estrategia_reflexa: "checkbox_painel"`
 (Expresso — o PJE-Calc pré-cadastra os candidatos no painel "Exibir"). O
 lançamento MANUAL é EXCEÇÃO reservada a verba PÓS-CONTRATUAL (regra abaixo).
-Duas armadilhas a EVITAR (bug RODRIGO ROCHA 0000905-05):
+Duas armadilhas a EVITAR (bug proc. 0000905-05):
 1. **`expresso_reflex_alvo` SEM qualificadores entre parênteses.** O rótulo do
    checkbox no painel NÃO tem "(COMISSIONISTA)", "(MENSALISTA)" etc. Emitir
    `"REPOUSO SEMANAL REMUNERADO SOBRE HORAS EXTRAS 50%"`, **nunca**
@@ -1784,7 +1784,7 @@ Fórmulas aplicadas pelo bot (fluxo Manual Tipo=REFLEXO, ocorrência MENSAL =
 avos mensais): Férias+1/3 → divisor 12 / mult 1,33333333 (terço exato) / qtd 1; 13º → divisor 12 /
 mult 1 / qtd 1 (cada mês = um avo; acumulado = integral); FGTS → divisor 100 /
 mult 8 (11,2 c/ multa 40%) / qtd 1.
-(O normalizer também coage isso como salvaguarda — bug JANIELLY 0000706-46.)
+(O normalizer também coage isso como salvaguarda — bug proc. 0000706-46.)
 
 # 5. CARTAO_DE_PONTO / CARTOES_DE_PONTO
 
@@ -1849,7 +1849,7 @@ seu próprio `data_inicial`/`data_final` + jornada.
 Use `cartao_de_ponto` (singular) quando a sentença fixar UMA só jornada
 em todo o período. O normalizer migra singular → lista[1] automaticamente.
 
-**Exemplo Scarlette (sentença 26/05/2026)**:
+**Exemplo proc. 0000296-85.2026 (sentença 26/05/2026)**:
 > "Considera-se que a reclamante laborava: (i) de 10/04/2025 até a
 > alteração de turno em setembro de 2025, às terças, quartas e quintas,
 > das 17h às 22h, e aos domingos das 07h às 19h; (ii) a partir de
@@ -2298,7 +2298,7 @@ CALCULADA mês a mês (11,2% da base), como os demais reflexos pós-contratuais.
 condenação**, mas a sua apuração é necessária para **calcular outras verbas/reflexos**.
 
 📌 **"Salário por fora" / extrafolha — INVARIANTE PERMANENTE — NÃO REVERTER
-(caso Ariane 0000566-12 + cálculo MANUAL de referência 263753, 14/06/2026):**
+(caso proc. 0000566-12 + cálculo MANUAL de referência 263753, 14/06/2026):**
 
 A forma correta (VALIDADA contra cálculo manual de calculista, planilha PJC
 263753) modela a DIFERENÇA SALARIAL com o **valor da parcela extrafolha DIRETO**
@@ -2325,12 +2325,12 @@ A forma correta (VALIDADA contra cálculo manual de calculista, planilha PJC
 ⚠️ **NUNCA** modele como `valor_devido` sobre SALÁRIO TOTAL **menos**
 `valor_pago` CALCULADO sobre SALÁRIO REGISTRADO: o *net* dá a diferença, MAS a
 verba carrega o **devido BRUTO** (o total), e o reflexo de **FÉRIAS** lê esse
-bruto e **infla 30×** (bug Ariane #65 — base 54.000 em vez de 1.800; o 13º não
+bruto e **infla 30×** (bug proc. 0000566-12.2026 #65 — base 54.000 em vez de 1.800; o 13º não
 tem essa sensibilidade e sai certo, mascarando o erro). O valor da verba-base
 DEVE ser a própria parcela por fora (histórico direto, `valor_pago` INFORMADO 0).
 Comprovado: planilha manual 263753 com FÉRIAS reflexo = R$ 11.742 (correto).
 
-4. **FGTS — incidência SÓ sobre a parcela por fora (INVARIANTE — caso Ariane,
+4. **FGTS — incidência SÓ sobre a parcela por fora (INVARIANTE — caso proc. 0000566-12.2026,
    item d da sentença)**: a condenação de FGTS recai EXCLUSIVAMENTE sobre a
    diferença (o "por fora") — o FGTS do salário registrado JÁ foi depositado no
    curso do contrato e está FORA da lide. Portanto:
@@ -2338,7 +2338,7 @@ Comprovado: planilha manual 263753 com FÉRIAS reflexo = R$ 11.742 (correto).
      base da diferença de FGTS deferida);
    - históricos **"SALÁRIO REGISTRADO"**, **"ÚLTIMA REMUNERAÇÃO"** e qualquer
      histórico do salário total/registrado → **`incidencias.fgts: false`**
-     (FGTS já recolhido; incidir aqui SUPERESTIMA o FGTS — bug Ariane: R$ 21.254
+     (FGTS já recolhido; incidir aqui SUPERESTIMA o FGTS — bug proc. 0000566-12.2026: R$ 21.254
      sobre 5.275 em vez de ~R$ 7.776 sobre 1.800);
    - verba **DIFERENÇA SALARIAL** → **`incidencias.fgts: false`** (evita DUPLICAR
      a base, já que o histórico por fora já incide).
@@ -2425,12 +2425,12 @@ SENÃO Caso B (cálculo cruza 30/08/2024 — exige combinações)
 
 ❌ **ERRO RECORRENTE**: aplicar Caso A só porque `data_ajuizamento >= 30/08/2024`.
 A `data_inicio_calculo` (prescrição quinquenal) frequentemente é vários anos
-anterior à data-corte — nesse caso é OBRIGATÓRIO Caso B. Exemplo ALINE
+anterior à data-corte — nesse caso é OBRIGATÓRIO Caso B. Exemplo proc. 0000533-22.2026
 (01/06/2026): ajuizamento 14/04/2026 (pós-corte) mas `data_inicio_calculo`
 14/04/2021 (anterior ao corte por 3 anos) → **Caso B**, não Caso A.
 
 ⚠️ **JUROS — INVARIANTE PERMANENTE — NÃO REVERTER (validado contra sentença
-THAÍS 0000183-68, 10/06/2026)**: a tabela `juros` (FASE 1) é a dos juros da
+proc. 0000183-68, 10/06/2026)**: a tabela `juros` (FASE 1) é a dos juros da
 **fase pré-judicial** = art. 39 *caput* da Lei 8.177/91 = **`TRD_SIMPLES`** —
 NUNCA `TAXA_LEGAL` na fase 1. A TAXA_LEGAL entra como **combinação a partir
 do ajuizamento**. Emitir `juros: "TAXA_LEGAL"` sem combinações aplica taxa
@@ -2438,7 +2438,7 @@ legal desde o VENCIMENTO de cada verba (fase pré-judicial), majorando
 indevidamente os juros — o devido na fase pré-judicial é TRD (≈0).
 
 **Caso A — `data_ajuizamento` >= 30/08/2024 E `data_inicio_calculo` >= 30/08/2024**
-(Scarlette: ajuizamento 04/03/2026, cálculo inicia 10/04/2025 — TUDO pós-30/08/2024):
+(proc. 0000296-85.2026: ajuizamento 04/03/2026, cálculo inicia 10/04/2025 — TUDO pós-30/08/2024):
 ```json
 {
   "indice_trabalhista": "IPCA",
@@ -2462,7 +2462,7 @@ A combinação NÃO é redundante com a fase 1 (TRD ≠ TAXA_LEGAL) e persiste
 corretamente no PJE-Calc.
 
 **Caso B — cálculo CRUZA 30/08/2024** (período inicia antes da data-corte da
-Lei 14.905 — ex.: THAÍS, contrato desde 22/05/2023, ajuizamento 11/02/2025):
+Lei 14.905 — ex.: proc. 0000183-68.2025, contrato desde 22/05/2023, ajuizamento 11/02/2025):
 ```json
 {
   "indice_trabalhista": "IPCAE",
@@ -2477,7 +2477,7 @@ Lei 14.905 — ex.: THAÍS, contrato desde 22/05/2023, ajuizamento 11/02/2025):
 }
 ```
 `juros_combinacoes` do Caso B depende da data do AJUIZAMENTO:
-- **Ajuizamento >= 30/08/2024** (THAÍS): UMA fase —
+- **Ajuizamento >= 30/08/2024** (proc. 0000183-68.2025): UMA fase —
   `[{"data_inicio": "<data_ajuizamento>", "tabela": "TAXA_LEGAL"}]`
   (a fase SELIC nunca existe: o ajuizamento já é pós-corte).
 - **Ajuizamento < 30/08/2024** (ações antigas): DUAS fases —
@@ -2539,7 +2539,7 @@ e ter `juros_aplicar_sumula_439=false` (já é o padrão).
 `FAZENDA_PUBLICA` | `SEM_JUROS` | `TRD_SIMPLES` | `TRD_COMPOSTOS` |
 `JUROS_DOIS_AA` (2% a.a.) | `JUROS_PRECATORIO_EC_136_2025`
 
-### Bug histórico (Scarlette 25/05/2026 — NÃO REPETIR)
+### Bug histórico (proc. 0000296-85.2026 25/05/2026 — NÃO REPETIR)
 
 A IA gerou `{indice_trabalhista: "TUACDT", juros: "SELIC"}` (sem combinações).
 Ficou: Tabela Única + SELIC global. **ERRADO** vs. ADC 58/TST.

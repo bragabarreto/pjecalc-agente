@@ -216,7 +216,7 @@ def test_inv8_reroute_informado_desligamento_para_manual():
     """INFORMADO+DESLIGAMENTO deve ser re-roteada de Expresso para Manual.
 
     Comprovação test 39 (commit 6c66afe, 25/05/2026): re-routing reduz
-    erros de 1 → 0 → PJC exportado pela primeira vez no caso Scarlette.
+    erros de 1 → 0 → PJC exportado pela primeira vez no caso proc. 0000296-85.2026.
     Sem re-routing, alert "param Ocorrência de Pagamento alterado APÓS
     geração" persiste mesmo com modal handler + cascade + filtro DESLIGAMENTO.
 
@@ -341,7 +341,7 @@ def test_inv9_normalizer_nao_toca_divisor_outras_verbas():
 
 
 def test_inv12_cartoes_de_ponto_lista_schema():
-    """Schema deve aceitar cartoes_de_ponto: list[CartaoDePonto] (Scarlette 27/05/2026)."""
+    """Schema deve aceitar cartoes_de_ponto: list[CartaoDePonto] (proc. 0000296-85.2026 27/05/2026)."""
     schema_src = (REPO_ROOT / "docs" / "schema-v2" / "99-pydantic-models.py").read_text(encoding="utf-8")
     assert "cartoes_de_ponto:" in schema_src, \
         "Schema não tem campo cartoes_de_ponto (lista)"
@@ -407,7 +407,7 @@ def test_inv11_comentarios_jg_formato_canonico():
     # Aviso explícito sobre evitar em-dash (Latin-1)
     assert "Latin-1" in ext or "ISO-8859" in ext or "hífen" in ext.lower(), \
         "Prompt não avisa sobre uso de hífen (vs em-dash)"
-    # Fix RODRIGO 11/06/2026: o fallback do BOT foi removido (lógica errada —
+    # Fix proc. 0000447-51.2026 11/06/2026: o fallback do BOT foi removido (lógica errada —
     # assumia devedor=JG; violava fidelidade prévia↔automação). O formato
     # canônico agora é responsabilidade exclusiva do NORMALIZER.
     norm = (REPO_ROOT / "modules" / "json_normalizer.py").read_text(encoding="utf-8")
@@ -487,7 +487,7 @@ def test_inv13_normalizer_consolida_sm_oficial():
     """2+ entradas INFORMADO com valor de SM oficial em períodos contíguos
     são consolidadas em 1 entrada CALCULADO/SALARIO_MINIMO (quantidade=1.0).
 
-    Causa raiz histórica (Mikaely 28/05/2026): IA gerava "SALARIO MINIMO
+    Causa raiz histórica (proc. 0001849-07.2025 28/05/2026): IA gerava "SALARIO MINIMO
     2024" R$ 1.412 + "SALARIO MINIMO 2025" R$ 1.518 como entradas separadas.
     """
     from modules.json_normalizer import normalize_v2_json
@@ -562,7 +562,7 @@ def test_inv13_normalizer_nao_consolida_entradas_mistas():
 def test_inv14_normalizer_anula_cartao_stub_vazio():
     """cartão {ocorrencias_override:[], preenchimento:'LIVRE'} sem datas → null.
 
-    Bug recorrente (ALINE 01/06/2026, e Mikaely antes): IA emite stub vazio
+    Bug recorrente (proc. 0000533-22.2026 01/06/2026, e proc. 0001849-07.2025 antes): IA emite stub vazio
     sem data_inicial/data_final → Pydantic rejeita em /confirmar → 422.
     Normalizer deve anular ANTES da prévia (fidelidade prévia↔automação).
     """
@@ -607,7 +607,7 @@ def test_inv14_prompt_orienta_cartao_null_sem_jornada():
 def test_inv15_normalizer_consolida_historico_arbitrario_em_evolucao():
     """N entradas adjacentes mesma componente + contíguas → 1 entrada com evolucao.
 
-    Causa raiz (ALINE 01/06/2026): IA emitia 5 entradas "SALÁRIO ABRIL/2021",
+    Causa raiz (proc. 0000533-22.2026 01/06/2026): IA emitia 5 entradas "SALÁRIO ABRIL/2021",
     "SALÁRIO MAIO-JUN/2021", "SALÁRIO JUL/2021-SET/2022" etc. — todas o mesmo
     componente "SALÁRIO" com valores diferentes. Schema com `evolucao` resolve.
     """
@@ -705,7 +705,7 @@ def test_inv16_reroute_inf_desligamento_lista_excecoes():
     DESLIGAMENTO (Multa 477, Saldo Salário, Aviso Prévio) NÃO devem ser
     re-roteadas para Manual — funcionam direto pelo Expresso.
 
-    Bug histórico (ALINE 02/06/2026): regra original re-roteava TODO
+    Bug histórico (proc. 0000533-22.2026 02/06/2026): regra original re-roteava TODO
     INFORMADO+DESLIGAMENTO, causando falha no Manual flow para Multa 477
     (form não renderizava em tempo, verba salva vazia, PJC sem multa).
     """
@@ -726,7 +726,7 @@ def test_inv16_reroute_inf_desligamento_lista_excecoes():
 def test_inv16_lancar_verba_manual_aguarda_form_visivel():
     """_lancar_verba_manual DEVE aguardar form visível antes de preencher.
 
-    Bug histórico (ALINE 02/06/2026): após `click incluir` + `_aguardar_ajax`,
+    Bug histórico (proc. 0000533-22.2026 02/06/2026): após `click incluir` + `_aguardar_ajax`,
     o bot tentava preencher radios INSTANTANEAMENTE. O form Manual ainda não
     estava renderizado → todos os radios falhavam silenciosamente → verba
     salva vazia. Fix: wait_for_selector('input[id$=":descricao"]') por 15s.
@@ -748,7 +748,7 @@ def test_inv16_lancar_verba_manual_aguarda_form_visivel():
 def test_inv17_normalizer_corrige_caso_a_para_b_quando_cruza_30_08_2024():
     """Cálculo que CRUZA 30/08/2024 (data-corte Lei 14.905) deve ser Caso B.
 
-    Bug histórico (ALINE 02/06/2026): IA gerou Caso A (sem combinações,
+    Bug histórico (proc. 0000533-22.2026 02/06/2026): IA gerou Caso A (sem combinações,
     IPCA + TAXA_LEGAL) para cálculo com data_inicio_calculo=14/04/2021
     e data_ajuizamento=14/04/2026 — cruza 30/08/2024. Period 04/2021-08/2024
     teria IPCA + TAXA_LEGAL quando deveria ser IPCAE + SELIC pré-Lei.
@@ -780,10 +780,10 @@ def test_inv17_normalizer_corrige_caso_a_para_b_quando_cruza_30_08_2024():
     assert cjm["combinar_outro_indice"] is True
     assert cjm["indice_combinado"] == "IPCA"
     assert cjm["data_inicio_combinacao"] == "30/08/2024"
-    # Modelo TST (fix THAÍS 10/06/2026, supersede 587f862): fase 1 = TRD
+    # Modelo TST (fix proc. 0000183-68.2025 10/06/2026, supersede 587f862): fase 1 = TRD
     # (art. 39 caput Lei 8.177 — pré-judicial) + combinação TAXA_LEGAL a
     # partir do AJUIZAMENTO. Com fase 1 TRD a combinação NÃO é redundante
-    # (PJE-Calc não a converte para SEM_JUROS — comprovado no PJC THAÍS).
+    # (PJE-Calc não a converte para SEM_JUROS — comprovado no PJC proc. 0000183-68.2025).
     assert cjm["juros"] == "TRD_SIMPLES"
     assert cjm["aplicar_juros_fase_pre_judicial"] is True
     combs = cjm.get("juros_combinacoes") or []
@@ -828,7 +828,7 @@ def test_inv17_normalizer_caso_b_com_ajuizamento_pre_corte_tem_2_fases():
     fase_legal = next((c for c in combs if c.get("tabela") == "TAXA_LEGAL"), None)
     assert fase_selic is not None and fase_selic["data_inicio"] == "01/03/2023"
     assert fase_legal is not None and fase_legal["data_inicio"] == "30/08/2024"
-    # Fase 1 (pré-judicial) = TRD (fix THAÍS 10/06/2026)
+    # Fase 1 (pré-judicial) = TRD (fix proc. 0000183-68.2025 10/06/2026)
     assert cjm["juros"] == "TRD_SIMPLES"
 
 
@@ -857,7 +857,7 @@ def test_inv17_normalizer_preserva_caso_a_quando_tudo_pos_30_08_2024():
     # Caso A: CORREÇÃO preservada (IPCA direto, sem combinação de índice)
     assert cjm["indice_trabalhista"] == "IPCA"
     assert cjm["combinar_outro_indice"] is False
-    # JUROS (fix THAÍS 10/06/2026): fase 1 TRD_SIMPLES + TAXA_LEGAL a partir
+    # JUROS (fix proc. 0000183-68.2025 10/06/2026): fase 1 TRD_SIMPLES + TAXA_LEGAL a partir
     # do ajuizamento — TAXA_LEGAL "seca" na fase 1 aplicaria taxa legal desde
     # o VENCIMENTO (fase pré-judicial), majorando juros indevidamente.
     assert cjm["juros"] == "TRD_SIMPLES"
@@ -874,8 +874,8 @@ def test_inv17_prompt_orienta_verificar_ambas_condicoes():
     assert "AMBAS" in ext and "simultaneamente" in ext
     # Erro recorrente documentado
     assert "ERRO RECORRENTE" in ext
-    # Exemplo concreto ALINE
-    assert "ALINE" in ext
+    # Exemplo concreto proc. 0000533-22.2026
+    assert "0000533-22" in ext
 
 
 def test_inv13_extraction_explica_quantidade_pct_como_multiplicador():
@@ -894,7 +894,7 @@ def test_inv13_extraction_explica_quantidade_pct_como_multiplicador():
 
 
 def test_marker_sobrescrever_pos_params_condicional_periodo_curto():
-    """Evolução da regra (fix THAÍS 10/06/2026, SALÁRIO RETIDO):
+    """Evolução da regra (fix proc. 0000183-68.2025 10/06/2026, SALÁRIO RETIDO):
 
     - 312839e (revertido ac0c712): Sobrescrever UNIVERSAL pós-params →
       listagem vazia mid-loop. NÃO repetir o modo universal.
@@ -920,7 +920,7 @@ def test_marker_sobrescrever_pos_params_condicional_periodo_curto():
 
 
 def test_inv18_quantidade_aceita_valor_mensal_como_alias():
-    """Bug THAÍS (10/06/2026): prompt ensinava `valor_mensal`, schema só lia
+    """Bug proc. 0000183-68.2025 (10/06/2026): prompt ensinava `valor_mensal`, schema só lia
     `valor` (default 1.0) → quantidade 20 do SALDO DE SALÁRIO virou 1
     silenciosamente (R$ 1.614,79 → R$ 53,83 na liquidação).
     """
@@ -953,7 +953,7 @@ def test_inv18_prompt_usa_campo_valor_canonico():
 
 
 def test_inv19_template_previa_campos_canonicos_juros():
-    """Bug THAÍS (10/06/2026): template gravava juros em campos-alias
+    """Bug proc. 0000183-68.2025 (10/06/2026): template gravava juros em campos-alias
     (juros_mora, aplicar_juros_pre_judicial, segundo_indice...) que o bot
     NÃO lê → edições do usuário na prévia eram ignoradas pela automação.
     """
@@ -980,7 +980,7 @@ def test_inv19_template_previa_campos_canonicos_juros():
 
 
 def test_inv20_prompt_juros_trd_fase1_taxa_legal_ajuizamento():
-    """Fix THAÍS (10/06/2026, supersede 587f862): fase 1 (pré-judicial) =
+    """Fix proc. 0000183-68.2025 (10/06/2026, supersede 587f862): fase 1 (pré-judicial) =
     TRD_SIMPLES (art. 39 caput Lei 8.177); TAXA_LEGAL entra como combinação
     a partir do AJUIZAMENTO. TAXA_LEGAL 'seca' na fase 1 aplicava taxa legal
     desde o vencimento — juros majorados indevidamente.
@@ -994,7 +994,7 @@ def test_inv20_prompt_juros_trd_fase1_taxa_legal_ajuizamento():
 
 def test_inv20_bot_mapeia_trd_simples():
     """_JUROS_MAP do bot deve mapear TRD_SIMPLES/TRD_COMPOSTOS/SEM_JUROS
-    (enum DOM confirmado via PJC THAÍS: <juros>TRD_SIMPLES</juros>)."""
+    (enum DOM confirmado via PJC proc. 0000183-68.2025: <juros>TRD_SIMPLES</juros>)."""
     assert '"TRD_SIMPLES": "TRD_SIMPLES"' in PLAYWRIGHT_V2
     assert '"TRD_COMPOSTOS": "TRD_COMPOSTOS"' in PLAYWRIGHT_V2
     assert '"SEM_JUROS": "SEM_JUROS"' in PLAYWRIGHT_V2
@@ -1004,20 +1004,20 @@ def test_inv20_bot_mapeia_trd_simples():
 
 
 def test_inv21_prompt_fracao_deferida_limita_periodo():
-    """Bug THAÍS (10/06/2026): sentença deferiu APENAS 2/12 de 13º/2025
+    """Bug proc. 0000183-68.2025 (10/06/2026): sentença deferiu APENAS 2/12 de 13º/2025
     (R$ 403,70); IA emitiu período do contrato inteiro → PJE-Calc liquidou
     7/12+12/12+2/12 = R$ 4.238,83 (R$ 3.835,13 a maior que o título)."""
     ext = (REPO_ROOT / "modules" / "extraction_v2.py").read_text(encoding="utf-8")
     assert "FRAÇÃO DEFERIDA" in ext
     assert "MENOR período que gera exatamente os avos" in ext
-    assert "THAÍS" in ext
+    assert "0000183-68" in ext
 
 
-# ─── INV-22..25: fixes do caso RODRIGO (0000447-51, 11/06/2026) ─────────────
+# ─── INV-22..25: fixes do caso proc. 0000447-51.2026 (0000447-51, 11/06/2026) ─────────────
 
 
 def test_inv22_bot_sem_fallback_jg_auto_detectado():
-    """Bug RODRIGO: fallback 'JG auto-detectado' assumia que o DEVEDOR dos
+    """Bug proc. 0000447-51.2026: fallback 'JG auto-detectado' assumia que o DEVEDOR dos
     sucumbenciais era beneficiário da JG (sem consultar justica_gratuita) →
     comentário 'parte reclamado ... beneficiária da JG' sem deferimento.
     O bot deve aplicar APENAS pc.comentarios_jg da prévia (síntese é do
@@ -1028,7 +1028,7 @@ def test_inv22_bot_sem_fallback_jg_auto_detectado():
 
 
 def test_inv23_combinacoes_fase13_verificadas_contra_listagem():
-    """Bug RODRIGO: log '✓ click add' mas bean recebia o DEFAULT do select
+    """Bug proc. 0000447-51.2026: log '✓ click add' mas bean recebia o DEFAULT do select
     (combinação juros persistida como SEM_JUROS; combinação de índice nem
     criada). Fase 13 deve usar _add_combinacao_verificada: data primeiro,
     select por último, verificação da dataTable renderizada + retry."""
@@ -1041,7 +1041,7 @@ def test_inv23_combinacoes_fase13_verificadas_contra_listagem():
 
 
 def test_inv24_base_juros_map_enum_real():
-    """Bug RODRIGO: _BASE_JUROS_MAP mapeava para 'VERBA'/'VERBA_MENOS_CS' —
+    """Bug proc. 0000447-51.2026: _BASE_JUROS_MAP mapeava para 'VERBA'/'VERBA_MENOS_CS' —
     values INEXISTENTES (timeout 30s). Enum real (BaseDeJurosDasVerbasEnum
     do JAR): VERBAS | VERBA_INSS | VERBA_INSS_PP."""
     assert '"VERBAS": "VERBAS"' in PLAYWRIGHT_V2
@@ -1051,7 +1051,7 @@ def test_inv24_base_juros_map_enum_real():
 
 
 def test_inv25_normalizer_multa_467_vira_reflexos():
-    """Bug RODRIGO: IA emitiu MULTA 467 como verba principal autônoma
+    """Bug proc. 0000447-51.2026: IA emitiu MULTA 467 como verba principal autônoma
     (expresso_alvo=MULTA 477 + mult 0.5) → Expresso não criou, reflexos
     todos inativos, multa FALTOU. Normalizer converte em reflexos
     checkbox_painel + fgts.multa_artigo_467=true."""
@@ -1089,7 +1089,7 @@ def test_inv25_prompt_multa_467_nunca_verba_autonoma():
 
 
 def test_inv26_reflexo_espelha_carac_ocorrencia_submit_unico():
-    """Bug RODRIGO v18/v19 (12/06/2026): reflexo 467 sobre 13º multi-ano
+    """Bug proc. 0000447-51.2026 v18/v19 (12/06/2026): reflexo 467 sobre 13º multi-ano
     cobria só o avo do ano da rescisão (506,00 em vez de 1.201,75). A
     correção exige característica+ocorrência do reflexo ESPELHADAS da
     principal NUM ÚNICO SUBMIT: o a4j:support de cada radio valida o form
@@ -1122,7 +1122,7 @@ def test_inv27_seguro_desemprego_so_indenizacao_substitutiva():
     ordem / entrega das guias — não há condenação pecuniária (o benefício
     é pago pelo órgão gestor, fora da liquidação). Apurar SOMENTE quando
     houver INDENIZAÇÃO SUBSTITUTIVA (conversão do benefício em dinheiro).
-    Caso de origem: sentença THAÍS 0000183-68 ('expedição de ordem judicial
+    Caso de origem: sentença proc. 0000183-68 ('expedição de ordem judicial
     para a habilitação da obreira no programa do seguro-desemprego')."""
     ext = (REPO_ROOT / "modules" / "extraction_v2.py").read_text(encoding="utf-8")
     assert "INDENIZAÇÃO SUBSTITUTIVA" in ext
@@ -1133,7 +1133,7 @@ def test_inv27_seguro_desemprego_so_indenizacao_substitutiva():
 
 
 def test_inv28_doc_fiscal_ausente_vira_string_vazia():
-    """Caso Ariane (12/06/2026, extração in-app): sentença sem CPF/CNPJ das
+    """Caso proc. 0000566-12.2026 (12/06/2026, extração in-app): sentença sem CPF/CNPJ das
     partes → IA emitia doc_fiscal.numero=null e a Etapa 2 travava na
     validação Pydantic. Documento ausente deve virar "" (completável na
     prévia), nunca bloquear o fluxo."""
@@ -1153,7 +1153,7 @@ def test_inv28_doc_fiscal_ausente_vira_string_vazia():
 
 
 def test_inv29_bot_nao_exige_cpf_cnpj_das_partes():
-    """Caso Ariane (13/06/2026): CPF/CNPJ das partes vazio abortava a Fase 1
+    """Caso proc. 0000566-12.2026 (13/06/2026): CPF/CNPJ das partes vazio abortava a Fase 1
     ('Campo obrigatório vazio: reclamanteNumeroDocumentoFiscal') e cascateava
     (Dados do Processo não salvava → históricos/verbas CALCULADO perdidos →
     PJC só com a verba INFORMADA). O PJE-Calc NÃO exige documento fiscal das
@@ -1169,7 +1169,7 @@ def test_inv29_bot_nao_exige_cpf_cnpj_das_partes():
 
 
 def test_inv30_salario_por_fora_parcela_direta():
-    """Caso Ariane #65 (14/06/2026, validado contra cálculo MANUAL 263753):
+    """Caso proc. 0000566-12.2026 #65 (14/06/2026, validado contra cálculo MANUAL 263753):
     salário por fora = DIFERENÇA SALARIAL com a PARCELA EXTRAFOLHA DIRETA
     (base = histórico 'SALÁRIO PAGO POR FORA' = o valor da parcela; valor_pago
     INFORMADO 0; divisor 1, mult 1, qtd 1; compor=NAO). PROIBIDO o modelo
@@ -1189,7 +1189,7 @@ def test_inv31_bot_fallback_reflexo_manual_quando_sem_checkbox():
     """Defesa em profundidade (#64): quando o checkbox candidato do reflexo
     NUNCA aparece no painel 'Exibir', o bot deve criar o reflexo como Manual
     (em vez de desistir). Só dispara quando cb_visto=False — não afeta o fluxo
-    Expresso-pareado (RODRIGO) onde o checkbox aparece e o retry trata."""
+    Expresso-pareado (proc. 0000447-51.2026) onde o checkbox aparece e o retry trata."""
     src = (REPO_ROOT / "modules" / "playwright_v2.py").read_text(encoding="utf-8")
     assert "cb_visto = False" in src
     assert "cb_visto = True" in src
@@ -1201,7 +1201,7 @@ def test_inv31_bot_fallback_reflexo_manual_quando_sem_checkbox():
 
 
 def test_inv32_valor_pago_calculado_aceita_valor_brl_null():
-    """Caso Ariane DIFERENÇA SALARIAL (13/06/2026): valor_pago CALCULADO (base
+    """Caso proc. 0000566-12.2026 DIFERENÇA SALARIAL (13/06/2026): valor_pago CALCULADO (base
     sobre histórico) emite valor_brl=null — o valor é apurado pelo PJE-Calc a
     partir do histórico, não digitado. O schema travava (valor_brl: float
     obrigatório), bloqueando a estratégia canônica. Validator coerce None→0.0;
@@ -1219,7 +1219,7 @@ def test_inv32_valor_pago_calculado_aceita_valor_brl_null():
 
 
 def test_inv33_match_reflexo_tolerante_ao_rename_da_verba():
-    """Caso Ariane #64 (13/06/2026): o PJE-Calc rotula o reflexo candidato no
+    """Caso proc. 0000566-12.2026 #64 (13/06/2026): o PJE-Calc rotula o reflexo candidato no
     painel com o nome ORIGINAL do Expresso da verba (ex.: 'FÉRIAS + 1/3 SOBRE
     DIFERENÇA SALARIAL'), não com o nome_pjecalc renomeado ('... — SALÁRIO
     EXTRAFOLHA'). O match do checkbox deve aceitar MÚLTIPLOS candidatos:
@@ -1246,7 +1246,7 @@ def test_inv33_match_reflexo_tolerante_ao_rename_da_verba():
 
 
 def test_inv34_saldo_informado_quando_fixado_deducao_ou_por_fora():
-    """Caso Ariane #65 (14/06/2026, sentença 0000566-12 item g): SALDO DE
+    """Caso proc. 0000566-12.2026 #65 (14/06/2026, sentença 0000566-12 item g): SALDO DE
     SALÁRIO CALCULADO com base composta (registrado + por fora) e/ou valor pago
     a deduzir (ConPag) liquida ERRADO — a ocorrência única do DESLIGAMENTO
     resolve a base só pelo histórico secundário (R$ 1.800 em vez de R$ 7.075 →
@@ -1267,7 +1267,7 @@ def test_inv34_saldo_informado_quando_fixado_deducao_ou_por_fora():
 
 
 def test_inv35_so_verbas_efetivamente_deferidas():
-    """Caso Ariane #68 (15/06/2026): a extração é não-determinística numa
+    """Caso proc. 0000566-12.2026 #68 (15/06/2026): a extração é não-determinística numa
     armadilha — fundamentação cita 'férias vencidas + 1/3 se não pagas' (item
     49) mas o parágrafo seguinte (item 50) diz que NÃO havia (todas fruídas), e
     o dispositivo julga improcedentes férias proporcionais/13º (justa causa).
@@ -1292,7 +1292,7 @@ def test_inv35_so_verbas_efetivamente_deferidas():
 
 
 def test_inv36_justa_causa_safeguard_deterministico():
-    """Caso Ariane #68 (15/06/2026): o prompt sozinho não zera a alucinação de
+    """Caso proc. 0000566-12.2026 #68 (15/06/2026): o prompt sozinho não zera a alucinação de
     rescisórias indevidas na justa causa (~25% erram). Safeguard determinístico:
     (a) campo modalidade_rescisao extraído; (b) normalizer AUTO-remove o
     inequivocamente indevido (aviso/40%FGTS/saque/seguro); (c) FÉRIAS/13º NÃO
@@ -1360,7 +1360,7 @@ def test_inv37_fallback_manual_verba_expresso_nao_marcada():
 
 
 def test_inv38_fgts_por_fora_so_parcela_extrafolha():
-    """#69 (Ariane, auditoria PJC 16/06/2026): no salário por fora o FGTS é
+    """#69 (proc. 0000566-12.2026, auditoria PJC 16/06/2026): no salário por fora o FGTS é
     deferido SÓ sobre a parcela extrafolha (item d); o FGTS do registrado já foi
     depositado. A IA invertia (registrado fgts=true, por fora=false) → FGTS sobre
     5.275 (R$ 21.254) em vez de sobre 1.800 (~R$ 7.776). Normalizer força: por
@@ -1454,7 +1454,7 @@ def test_inv41_regerar_final_sobrescrever_REVERTIDO():
     NÃO resolve o 13º proporcional do ano da rescisão (a característica
     DECIMO_TERCEIRO_SALARIO força a ocorrência para dezembro independentemente
     do Sobrescrever; o erro 'ocorrências devem estar contidas no período'
-    persiste). O Sobrescrever global ainda regrediria RODRIGO 13º multi-ano
+    persiste). O Sobrescrever global ainda regrediria proc. 0000447-51.2026 13º multi-ano
     (inv26). Mantido Manter (sem argumento). Invariante: o Regerar final NÃO
     pode passar sobrescrever=True condicional por CALCULADO período-curto."""
     src = (REPO_ROOT / "modules" / "playwright_v2.py").read_text(encoding="utf-8")
@@ -2196,7 +2196,7 @@ def test_inv69_verba_manual_aguarda_drools_pos_save():
 
 
 def test_inv70_expresso_batch_espera_botao_e_roteia_manual():
-    """#80-W (REGINALDO 0001876-87, 30/06/2026): no Expresso BATCH, logo após o
+    """#80-W (proc. 0001876-87, 30/06/2026): no Expresso BATCH, logo após o
     Fechar+Reabrir pré-loop (#79), o botão lancamentoExpresso
     (rendered=#{apresentador.emModoListagem}) ainda não havia renderizado quando o
     bot procurou — e o `except` apenas fazia `return` SILENCIOSO. Resultado: as 8
@@ -2235,7 +2235,7 @@ def test_inv70_expresso_batch_espera_botao_e_roteia_manual():
 
 
 def test_inv71_execucao_limpa_cartao_vazio_antes_de_validar():
-    """#80-X (REGINALDO 0001876-87, 30/06/2026): a re-execução
+    """#80-X (proc. 0001876-87, 30/06/2026): a re-execução
     (executar_v2_como_generator) validava o JSON CRU com PreviaCalculoV2, sem o
     normalize/limpeza que a confirmação aplica. Se o JSON salvo tiver
     cartao_de_ponto = {ocorrencias_override: []} (objeto vazio que a UI da prévia
@@ -2275,13 +2275,13 @@ def test_inv71_execucao_limpa_cartao_vazio_antes_de_validar():
 
 
 def test_inv72_salario_base_nao_e_historico_default():
-    """#80-Y (REGINALDO 0001876-87, 30/06/2026): "SALÁRIO BASE" NÃO pode estar em
+    """#80-Y (proc. 0001876-87, 30/06/2026): "SALÁRIO BASE" NÃO pode estar em
     _HISTORICOS_DEFAULT. O commit e41b4ab (04/05/2026) assumia que o PJE-Calc
     auto-cria um histórico "SALÁRIO BASE" — FALSO. O PJE-Calc só auto-cria
     "ÚLTIMA REMUNERAÇÃO". Quando a prévia traz um histórico "SALÁRIO BASE" com
     valor real e verbas CALCULADO o referenciam (formula_calculado.base_calculo.
     historico_nome="SALÁRIO BASE", tipo=HISTORICO_SALARIAL — caso do 13º, FÉRIAS+1/3
-    e HE de REGINALDO), pulá-lo deixava essas verbas SEM base salarial →
+    e HE de proc. 0001876-87.2025), pulá-lo deixava essas verbas SEM base salarial →
     liquidação bloqueada: "Falta selecionar pelo menos um Histórico Salarial" +
     "Campo obrigatório: Histórico Salarial" no save dos parâmetros.
 
@@ -2295,7 +2295,7 @@ def test_inv72_salario_base_nao_e_historico_default():
     assert "SALÁRIO BASE" not in corpo and "SALARIO BASE" not in corpo, (
         "REGRESSÃO #80-Y: 'SALÁRIO BASE' NÃO pode estar em _HISTORICOS_DEFAULT — "
         "o PJE-Calc não o auto-cria; pulá-lo deixa verbas CALCULADO sem base e "
-        "bloqueia a liquidação. Ver caso REGINALDO 0001876-87."
+        "bloqueia a liquidação. Ver caso proc. 0001876-87."
     )
     # ÚLTIMA REMUNERAÇÃO DEVE permanecer (genuinamente auto-criada pelo PJE-Calc)
     assert "REMUNERA" in corpo, (
@@ -2305,12 +2305,12 @@ def test_inv72_salario_base_nao_e_historico_default():
 
 
 def test_inv73_form_nao_carregou_sempre_recupera():
-    """#80-Z (REGINALDO 0001876-87, 30/06/2026): quando o form de Alteração da
+    """#80-Z (proc. 0001876-87, 30/06/2026): quando o form de Alteração da
     verba NÃO carrega (wait_for descricao falha), o recovery (LEVE goto + re-click,
     depois F+R) deve rodar SEMPRE — não só em wrong-page (principal.jsf). ANTES,
     quando a URL seguia em verba-calculo.jsf (form não renderizou por lock A4J
     transitório), caía num `return` SILENCIOSO ("de fato form não carregou") que
-    PULAVA a verba sem ajustar parâmetros. Para CALCULADO (13º SALÁRIO de REGINALDO)
+    PULAVA a verba sem ajustar parâmetros. Para CALCULADO (13º SALÁRIO de proc. 0001876-87.2025)
     isso deixava a base histórico sem selecionar → liquidação bloqueada com
     "Falta selecionar pelo menos um Histórico Salarial". NÃO REVERTER."""
     pw = (REPO_ROOT / "modules" / "playwright_v2.py").read_text(encoding="utf-8")
@@ -2338,7 +2338,7 @@ def test_inv73_form_nao_carregou_sempre_recupera():
 
 
 def test_inv74_aviso_previo_divisor_30():
-    """#80-AB (REGINALDO 0001876-87): AVISO PRÉVIO CALCULADO deve usar divisor=30
+    """#80-AB (proc. 0001876-87): AVISO PRÉVIO CALCULADO deve usar divisor=30
     (base diária, Lei 12.506/2011 — aviso proporcional 30 + 3/ano). A IA emitia
     divisor=1/quantidade=1 ("1 mês") → só 30 dias, perdendo os proporcionais
     (33 dias deferidos saíram 30). Camadas: prompt + normalizer.
@@ -2370,7 +2370,7 @@ def test_inv74_aviso_previo_divisor_30():
 
 
 def test_inv75_dano_moral_sumula_439_false():
-    """#80-AC (REGINALDO): INDENIZAÇÃO POR DANO MORAL — Súmula 439 do TST deve ser
+    """#80-AC (proc. 0001876-87.2025): INDENIZAÇÃO POR DANO MORAL — Súmula 439 do TST deve ser
     False. Camadas: normalizer força false; bot desmarca (defensivo); prompt instrui.
     """
     import importlib
@@ -2396,7 +2396,7 @@ def test_inv75_dano_moral_sumula_439_false():
 
 
 def test_inv76_deducao_valor_devido_zero_valida():
-    """#80-AD (DANIEL 0000030-98): verba de DEDUÇÃO (VALOR PAGO / DEVOLUÇÃO) tem
+    """#80-AD (proc. 0000030-98): verba de DEDUÇÃO (VALOR PAGO / DEVOLUÇÃO) tem
     valor_devido=0 e o valor em valor_pago.valor_brl. Antes, isso travava o
     /confirmar da prévia: (a) o validador exigia valor_devido.valor_informado_brl>0
     sem exceção; (b) ValorDevidoInformado tinha Field(gt=0); (c) o normalizer só
@@ -2407,7 +2407,7 @@ def test_inv76_deducao_valor_devido_zero_valida():
     import importlib
     N = importlib.import_module("modules.json_normalizer")
     W = importlib.import_module("modules.webapp_v2")
-    # dedução com valor em AMBOS + tipo CALCULADO no valor_devido (caso DANIEL)
+    # dedução com valor em AMBOS + tipo CALCULADO no valor_devido (caso proc. 0000030-98.2026)
     d = {"verbas_principais": [{
         "nome_pjecalc": "DEDUCAO - ACERTO RESCISORIO", "expresso_alvo": "VALOR PAGO - NÃO TRIBUTÁVEL",
         "parametros": {"valor": "INFORMADO",
@@ -2439,7 +2439,7 @@ def test_inv76_deducao_valor_devido_zero_valida():
 
 
 def test_inv77_divisor_cartao_para_carga_horaria():
-    """#80-AF (DANIEL 0000030-98): divisor=IMPORTADA_DO_CARTAO em verba CALCULADO
+    """#80-AF (proc. 0000030-98): divisor=IMPORTADA_DO_CARTAO em verba CALCULADO
     (ex.: ADICIONAL NOTURNO) trava o save ("Campo obrigatório: Cartão de Ponto" —
     o bot só vincula a coluna da QUANTIDADE) e gera "divisor zero". O divisor é a
     CARGA HORÁRIA mensal fixa. Normalizer coage → OUTRO_VALOR (carga do cartão ou
@@ -2472,7 +2472,7 @@ def test_inv77_divisor_cartao_para_carga_horaria():
 
 
 def test_inv78_reflexos_pos_contratuais_manual_verificado():
-    """#80-AG (JANIELLY 0000706-46, estabilidade gestante, 02/07/2026): os 3
+    """#80-AG (proc. 0000706-46, estabilidade gestante, 02/07/2026): os 3
     reflexos manuais da indenização de estabilidade NÃO foram criados. Cadeia:
     (a) IA emitiu estrategia=checkbox_painel, mas o PJE-Calc não pré-cadastra
     candidatos p/ verba adaptada pós-contratual → ×3 tentativas de checkbox
@@ -2572,7 +2572,7 @@ def test_inv78_reflexos_pos_contratuais_manual_verificado():
 
 
 def test_inv79_reflexos_he_expresso_nao_manual():
-    """#80-AJ (RODRIGO ROCHA 0000905-05, 02/07/2026): reflexos de HORAS EXTRAS
+    """#80-AJ (proc. 0000905-05, 02/07/2026): reflexos de HORAS EXTRAS
     (verba IN-CONTRATO) devem ser SEMPRE Expresso (checkbox_painel) — o
     lançamento MANUAL é EXCEÇÃO reservada a verba pós-contratual (estabilidade).
 
@@ -2650,7 +2650,7 @@ def test_inv79_reflexos_he_expresso_nao_manual():
 
 
 def test_inv80_reconciliacao_fidelidade_previa_pjc():
-    """#80-AK/#80-AN (RODRIGO 0000905-05, 02-03/07/2026): reflexo/verba da prévia
+    """#80-AK/#80-AN (proc. 0000905-05, 02-03/07/2026): reflexo/verba da prévia
     que falha na automação era perdido SILENCIOSAMENTE. Regra do usuário:
     "fidelidade 100% entre a prévia e a automação".
 
@@ -2758,7 +2758,7 @@ def test_inv80_reconciliacao_fidelidade_previa_pjc():
 
 
 def test_inv81_painel_vazio_reancora_e_dedup_manual():
-    """#80-AO (RODRIGO 0000905-05, 03/07/2026): o reflexo Férias caiu no Manual
+    """#80-AO (proc. 0000905-05, 03/07/2026): o reflexo Férias caiu no Manual
     porque o painel 'Exibir' voltou VAZIO (0 checkboxes) num glitch de re-render
     Seam — e o defer-pro-Manual criou uma 2ª cópia (DUPLICADO → dupla contagem),
     já que o Expresso também acabou marcando o Férias.
@@ -2796,7 +2796,7 @@ def test_inv81_painel_vazio_reancora_e_dedup_manual():
 
 
 def test_inv82_limpar_verbas_inicio_limpo():
-    """#80-AP (RODRIGO 0000905-05, 03/07/2026): o PJE-Calc Cidadão NÃO tem UI de
+    """#80-AP (proc. 0000905-05, 03/07/2026): o PJE-Calc Cidadão NÃO tem UI de
     excluir cálculo, então cada re-run do MESMO processo reabria o mesmo cálculo
     e ACUMULAVA verbas/reflexos → duplicados (Férias ×2) e extras (multa 477 não
     deferido). Fix: no início de fase_verbas, remover TODAS as verbas do cálculo
@@ -2939,7 +2939,7 @@ def test_inv85_integridade_referencial_historicos():
 
 
 def test_inv83_desmarca_reflexos_extras_auto_gerados():
-    """#80-AQ (RODRIGO 0000905-05, 03/07/2026): o PJE-Calc AUTO-GERA o reflexo
+    """#80-AQ (proc. 0000905-05, 03/07/2026): o PJE-Calc AUTO-GERA o reflexo
     "MULTA 477 SOBRE HE" (ativa o candidato) quando há verba principal MULTA 477
     + HE com reflexos — mesmo NÃO estando na prévia. Confirmado em cálculo FRESCO
     (não é acumulação). Regra do usuário: reflexo só se a sentença determinar.
@@ -5717,7 +5717,7 @@ def test_inv165_gozo_declarado_no_concessivo_vai_para_gozo_1():
     assert "Período CONCESSIVO ≠ período de GOZO (#80-DZ)" in ext
 
 
-# ─── Caso REGINALDO 0000725-37 (03/10/2026) — #80-EA..EE ───────────────────
+# ─── Caso proc. 0000725-37 (03/10/2026) — #80-EA..EE ───────────────────
 
 
 def test_inv166_gerar_diferenca_quando_ha_valor_pago():

@@ -166,7 +166,7 @@ class PlaywrightAutomatorV2:
         # liquidação e salvo ao lado do .PJC (mesmo nome, extensão .pdf).
         self._relatorio_pdf_path: str | None = None
         self._calculo_numero: str | None = None  # ID do cálculo extraído do DOM
-        # Proteção do Regerar Sobrescrever (fix THAÍS 10/06/2026): True após a
+        # Proteção do Regerar Sobrescrever (fix proc. 0000183-68.2025 10/06/2026): True após a
         # primeira edição de ocorrências (valorDevido) — Regerar global passa
         # a usar somente Manter para não apagar edições.
         self._ocorrencias_editadas: bool = False
@@ -2231,7 +2231,7 @@ class PlaywrightAutomatorV2:
         self._preencher("autuadoEm", proc.data_autuacao)
 
         # Reclamante / Reclamado — CPF/CNPJ das partes é OPCIONAL.
-        # ⚠ INVARIANTE (caso Ariane 13/06/2026): o PJE-Calc NÃO exige
+        # ⚠ INVARIANTE (caso proc. 0000566-12.2026 13/06/2026): o PJE-Calc NÃO exige
         # documento fiscal das partes para o cálculo (manual exige só para o
         # credor de honorários). A trava antiga (`_preencher obrigatorio=True`
         # default) abortava a Fase 1 com "Campo obrigatório vazio:
@@ -2337,7 +2337,7 @@ class PlaywrightAutomatorV2:
 
         # Comentários JG — SOMENTE pc.comentarios_jg da prévia (fonte única).
         #
-        # ⚠ INVARIANTE PERMANENTE — NÃO REVERTER (bug RODRIGO 0000447-51,
+        # ⚠ INVARIANTE PERMANENTE — NÃO REVERTER (bug proc. 0000447-51,
         # 11/06/2026): o fallback de auto-detecção de JG anterior assumia que o
         # DEVEDOR dos honorários sucumbenciais era o beneficiário da JG — sem
         # consultar `justica_gratuita`. Com devedor=RECLAMADO e JG só do
@@ -2374,11 +2374,11 @@ class PlaywrightAutomatorV2:
 
     # Históricos auto-criados pelo PJE-Calc (não devem ser duplicados).
     #
-    # ⚠ #80-Y (REGINALDO 0001876-87, 30/06/2026) — NÃO RE-ADICIONAR "SALÁRIO BASE":
+    # ⚠ #80-Y (proc. 0001876-87, 30/06/2026) — NÃO RE-ADICIONAR "SALÁRIO BASE":
     # o commit e41b4ab (04/05/2026) assumia que o PJE-Calc auto-cria um histórico
     # "SALÁRIO BASE". FALSO — o PJE-Calc só auto-cria "ÚLTIMA REMUNERAÇÃO" (é o
     # único citado nos alertas de liquidação). Quando a prévia traz um histórico
-    # "SALÁRIO BASE" com valor real (REGINALDO: 1.594,11), pulá-lo deixava as
+    # "SALÁRIO BASE" com valor real (proc. 0001876-87.2025: 1.594,11), pulá-lo deixava as
     # verbas CALCULADO (13º, FÉRIAS+1/3, HE) SEM base salarial → liquidação
     # bloqueada com "Falta selecionar pelo menos um Histórico Salarial" +
     # "Campo obrigatório: Histórico Salarial" no save dos parâmetros.
@@ -2703,7 +2703,7 @@ class PlaywrightAutomatorV2:
             # condicionalmente: INFORMADO mostra valorParaBaseDeCalculo;
             # CALCULADO mostra quantidade + baseDeReferencia. Sem esperar o
             # AJAX, o campo condicional não está no DOM e o _preencher/_selecionar
-            # falham com "campo não existe — pulando" (bug Mikaely 28/05/2026:
+            # falham com "campo não existe — pulando" (bug proc. 0001849-07.2025 28/05/2026:
             # histórico CALCULADO/SALARIO_MINIMO ficava sem quantidade nem base).
             self._aguardar_ajax(5000)
             self._page.wait_for_timeout(800)
@@ -3569,7 +3569,7 @@ class PlaywrightAutomatorV2:
         if not self.previa.verbas_principais:
             self.log("  ⏭ Sem verbas principais — pulando (condenação pode ser só FGTS via saldo a deduzir)")
             return
-        # #80-AP (RODRIGO 0000905-05): INÍCIO LIMPO — remover verbas
+        # #80-AP (proc. 0000905-05): INÍCIO LIMPO — remover verbas
         # pré-existentes do cálculo reaberto ANTES de lançar as novas. No-op em
         # cálculo fresco (0 verbas); só age quando se reabre um cálculo
         # ACUMULADO (re-run do MESMO processo — o PJE-Calc Cidadão não tem UI de
@@ -3598,14 +3598,14 @@ class PlaywrightAutomatorV2:
             if v.estrategia_preenchimento == EstrategiaPreenchimento.MANUAL
         ]
 
-        # ⚠ MP-1 H3 (25/05/2026, refinado 02/06/2026 — caso ALINE):
+        # ⚠ MP-1 H3 (25/05/2026, refinado 02/06/2026 — caso proc. 0000533-22.2026):
         # re-rotear INFORMADO+DESLIGAMENTO para Manual SELETIVAMENTE.
         #
         # Causa original: Expresso default ocorrencia_pagamento=MENSAL → bot
         # precisa mudar para DESLIGAMENTO → JSF flagueia "param alterado APÓS
         # geração" como erro blocking. Solução H3: criar via Manual desde T0.
         #
-        # **DEFEITO CORRIGIDO (ALINE 02/06/2026)**: regra original re-roteava
+        # **DEFEITO CORRIGIDO (proc. 0000533-22.2026 02/06/2026)**: regra original re-roteava
         # qualquer verba INFORMADO+DESLIGAMENTO, mas várias verbas Expresso
         # **JÁ têm DESLIGAMENTO como default** (Multa 477, Saldo Salário,
         # Aviso Prévio). Para essas, não há "param alterado pós-geração" e
@@ -3863,7 +3863,7 @@ class PlaywrightAutomatorV2:
                 self._fechar_e_reabrir_calculo(
                     f"pré-verba batch {idx+1}/{len(verbas_expresso)}"
                 )
-            # ⚠ INVARIANTE PERMANENTE — ORDEM DOS REFLEXOS (runs RODRIGO
+            # ⚠ INVARIANTE PERMANENTE — ORDEM DOS REFLEXOS (runs proc. 0000447-51.2026
             # v4–v9, 12/06/2026) — NÃO REVERTER:
             #
             # 1ª passada: params + SAVE + Regerar → ocorrências da VERBA
@@ -4007,7 +4007,7 @@ class PlaywrightAutomatorV2:
             # ocorrência para DEZEMBRO independentemente do período/ocorrência e
             # do Sobrescrever, então o erro 'ocorrências devem estar contidas no
             # período' persiste IDÊNTICO. Pior, o Sobrescrever global arrisca
-            # regredir RODRIGO (13º multi-ano, inv26) e outros CALCULADO
+            # regredir proc. 0000447-51.2026 (13º multi-ano, inv26) e outros CALCULADO
             # período-curto. Mantido Manter (sobrescrever=False). O fix real do
             # #72 é modelar o 13º proporcional-rescisão como INFORMADO (ou edição
             # manual). _regerar_ocorrencias_verbas mantém o parâmetro
@@ -5327,7 +5327,7 @@ class PlaywrightAutomatorV2:
         # dispensa o proativo; Expresso mantém o comportamento original.
         # Run 3 do 0000725-37: o Sobrescrever proativo da PLR (Expresso, 2ª
         # passada) é GLOBAL e APAGOU os valores mensais do Kit Natalino recém-
-        # salvos (voltou a 32 × R$ 336,58) — a mesma lição do THAÍS
+        # salvos (voltou a 32 × R$ 336,58) — a mesma lição do proc. 0000183-68.2025
         # (`_ocorrencias_editadas`). Regra: só Expresso com DESLIGAMENTO/período
         # curto, e NUNCA depois que alguma grade INFORMADO já foi editada.
         _precisa_proativo = (
@@ -5862,7 +5862,7 @@ class PlaywrightAutomatorV2:
             sucesso = self._aguardar_operacao_sucesso(timeout_ms=15000, bloqueante=False)
             if sucesso:
                 self.log(f"    ✓ Ocorrências de '{nome}' salvas")
-                # Flag de proteção (fix THAÍS 10/06/2026): a partir daqui o
+                # Flag de proteção (fix proc. 0000183-68.2025 10/06/2026): a partir daqui o
                 # Regerar global NÃO pode mais usar Sobrescrever — apagaria
                 # os valorDevido recém-editados desta verba INFORMADO.
                 self._ocorrencias_editadas = True
@@ -6305,7 +6305,7 @@ class PlaywrightAutomatorV2:
             alvos.append(alvo)
         self.log(f"  → Alvos: {alvos}")
 
-        # #80-W (REGINALDO 0001876-87, 30/06/2026): este Expresso roda logo após
+        # #80-W (proc. 0001876-87, 30/06/2026): este Expresso roda logo após
         # o Fechar+Reabrir pré-loop (#79). Na VM pequena o servidor ainda pode
         # estar processando (Drools/Seam) quando navegamos — o botão
         # lancamentoExpresso (rendered=#{apresentador.emModoListagem}) ainda não
@@ -6333,7 +6333,7 @@ class PlaywrightAutomatorV2:
         # (o sidebar click invoca o método que reseta emModoListagem=true).
         # Sem esta espera, o batch procurava o botão cedo demais, não achava, e
         # fazia `return` SILENCIOSO — todas as verbas eram descartadas e a
-        # listagem ficava vazia para sempre (REGINALDO: 8 verbas → 0 na listagem).
+        # listagem ficava vazia para sempre (proc. 0001876-87.2025: 8 verbas → 0 na listagem).
         def _expresso_visivel() -> bool:
             try:
                 return bool(self._page.evaluate(
@@ -6589,7 +6589,7 @@ class PlaywrightAutomatorV2:
             # ficar em modo ALTERACAO/CONSULTA. O botão lancamentoExpresso tem
             # rendered="#{apresentador.emModoListagem}" — quando NÃO em listagem,
             # botão não renderiza e Expresso vem com 0 checkboxes (causa raiz
-            # do bug Scarlette). Solução: SEMPRE navegar via sidebar (que invoca
+            # do bug proc. 0000296-85.2026). Solução: SEMPRE navegar via sidebar (que invoca
             # o método correto para resetar emModoListagem=true) e aguardar
             # visibilidade real do botão antes de clicar.
             self._navegar_menu_via_click("li_calculo_verbas")
@@ -7682,7 +7682,7 @@ class PlaywrightAutomatorV2:
                     # tabela `listagemHistoricosDaVerba` via incluirBaseHistorico.
                     # BUG: o JS `btn.click()` num <a4j:commandLink> reporta sucesso
                     # mas o bean NÃO recebe a ação (padrão DOM≠bean já documentado
-                    # — reflexo checkbox RODRIGO, combinações Fase 13). A base
+                    # — reflexo checkbox proc. 0000447-51.2026, combinações Fase 13). A base
                     # ficava VAZIA → liquidação "Falta selecionar pelo menos um
                     # Histórico Salarial..." (e a verba CALCULADO liquidava 0).
                     # Fix: click NATIVO Playwright + VERIFICAR a tabela por NOME do
@@ -8229,7 +8229,7 @@ class PlaywrightAutomatorV2:
         INTEIRO e o ajuste de período deixa ocorrências antigas fora do range
         até um Regerar efetivo (conferido em `_conferir_grades_apos_parametros`).
 
-        Bug histórico (THAÍS 0000183-68, 10/06/2026): SALÁRIO RETIDO —
+        Bug histórico (proc. 0000183-68, 10/06/2026): SALÁRIO RETIDO —
         DEZEMBRO/2024 (CALCULADO+MENSAL, período 01-31/12/2024 em contrato
         2023-2025) ficou com ocorrências mensais do contrato inteiro fora do
         período → "descompasso no período", liquidação travada, ajuste manual.
@@ -8672,7 +8672,7 @@ class PlaywrightAutomatorV2:
                 self._configurar_reflexo(v, _r, coletar_manual_em=_manuais_deferidos)
             except Exception as _e:
                 self.log(f"    ⚠ Falha reflexo '{getattr(_r, 'nome', '?')}': {_e}")
-        # #80-AQ (RODRIGO 0000905-05): desmarcar reflexos AUTO-GERADOS pelo
+        # #80-AQ (proc. 0000905-05): desmarcar reflexos AUTO-GERADOS pelo
         # PJE-Calc que NÃO estão na prévia (over-emissão — ex.: "MULTA 477 SOBRE
         # HE" ativado automaticamente quando há verba principal MULTA 477 + HE).
         # Regra do usuário: reflexo só se a sentença determinar. Feito ANTES do
@@ -9060,7 +9060,7 @@ class PlaywrightAutomatorV2:
                     # spontaneamente). URL não é verba-calculo.jsf E não
                     # tem form. Recuperar via Fechar+Reabrir + re-click.
                     url_tail = _diag.get("url_tail", "")
-                    # #80-Z (REGINALDO 0001876-87, 30/06/2026): o form de Alteração
+                    # #80-Z (proc. 0001876-87, 30/06/2026): o form de Alteração
                     # NÃO carregou. ANTES recuperava SÓ em wrong-page (principal.jsf);
                     # quando a URL seguia em verba-calculo.jsf (form não renderizou,
                     # listagem persistiu por lock A4J transitório) caía no `return`
@@ -9154,7 +9154,7 @@ class PlaywrightAutomatorV2:
                                         wait_until="domcontentloaded", timeout=20000,
                                     )
                                     self._aguardar_ajax(8000)
-                                # #80-AA (REGINALDO 0001876-87, 30/06/2026): aguardar a
+                                # #80-AA (proc. 0001876-87, 30/06/2026): aguardar a
                                 # listagem POPULAR (linkParametrizar presente) antes do
                                 # re-click. Pós-F+R a listagem costuma vir vazia (lock
                                 # A4J ainda processando) e o re-click "não acha" a verba
@@ -9331,7 +9331,7 @@ class PlaywrightAutomatorV2:
             # o PJE-Calc recompute downstream (ocorrências antigas ficam
             # stale se não regerar).
             #
-            # ⚠ MODO (fix THAÍS 10/06/2026 — SALÁRIO RETIDO): para verba com
+            # ⚠ MODO (fix proc. 0000183-68.2025 10/06/2026 — SALÁRIO RETIDO): para verba com
             # PERÍODO CURTO (subconjunto estrito do cálculo) as ocorrências do
             # contrato inteiro ficam FORA do novo período até um Regerar efetivo
             # (a grade é relida, com o cálculo reaberto, na Fase 5.4). Usar
@@ -9419,7 +9419,7 @@ class PlaywrightAutomatorV2:
                 # #80-AG: reflexo deferido por "sem checkbox" NÃO precisa do
                 # painel Exibir da principal — ir DIRETO ao form Manual.
                 # (Antes: _configurar_reflexo re-tentava checkboxes ×3 e exigia
-                # a principal visível na listagem; na JANIELLY a listagem estava
+                # a principal visível na listagem; na proc. 0000706-46.2026 a listagem estava
                 # em LockTimeout e o reflexo Férias+1/3 foi pulado sem nem
                 # tentar o Manual.)
                 _persistidos = 0
@@ -9802,7 +9802,7 @@ class PlaywrightAutomatorV2:
     def _criar_reflexo_manual(self, verba_principal, reflexo) -> bool:
         """Cria reflexo via Manual (verba Tipo=REFLEXO) COM VERIFICAÇÃO (#80-AG).
 
-        ⚠ #80-AG (JANIELLY 0000706-46, estabilidade gestante, 02/07/2026):
+        ⚠ #80-AG (proc. 0000706-46, estabilidade gestante, 02/07/2026):
         a versão anterior clicava Salvar e logava "criado" SEM verificar nada.
         Os 3 reflexos da estabilidade se perderam: 13º (form quebrou mid-fill
         pós-A4J do integralizarBase), Férias (listagem em LockTimeout) e FGTS
@@ -9948,7 +9948,7 @@ class PlaywrightAutomatorV2:
             # Selecionar via Playwright NATIVO (input+change reais) — o
             # dispatchEvent JS não dispara o a4j:support ajaxSingle de forma
             # confiável (mesma classe do inv3): o bean não recebia a seleção e
-            # o Adicionar Base adicionava NADA (JANIELLY run3, 0/3).
+            # o Adicionar Base adicionava NADA (proc. 0000706-46.2026 run3, 0/3).
             try:
                 self._page.select_option(
                     "select[id$=':baseVerbaDeCalculo']", value=opt_info["value"],
@@ -10020,7 +10020,7 @@ class PlaywrightAutomatorV2:
             # VERIFICAR: a lista re-renderizada (bean) deve conter a principal.
             # #80-EC: igualdade da CÉLULA (não includes do <tr>) — a linha do
             # reflexo "13º SOBRE <principal>" contém o nome e confirmava um
-            # vínculo errado. Fallback (JANIELLY, tabela sem nome legível):
+            # vínculo errado. Fallback (proc. 0000706-46.2026, tabela sem nome legível):
             # a opção escolhida SUMIU do select (o PJE-Calc remove a verba
             # incluída) e existe ≥1 linha com excluirItem.
             confirmado = self._page.evaluate(
@@ -10222,7 +10222,7 @@ class PlaywrightAutomatorV2:
         """
         self.log(f"  → Criar reflexo MANUAL: {nome}")
         # #80-H: não navegar/preencher com o servidor ocupado (raiz do form
-        # quebrado mid-fill do 13º na JANIELLY)
+        # quebrado mid-fill do 13º na proc. 0000706-46.2026)
         self._aguardar_servidor_ocioso(contexto=f"pré-form reflexo Manual")
 
         # 1. Reset state agressivo: Cancelar (se visível) + page.reload() na URL
@@ -10348,7 +10348,7 @@ class PlaywrightAutomatorV2:
         # convertEntity) + a4j:commandLink `incluirItemProp` ("Adicionar Base",
         # immediate=true) que adiciona a verba à lista do bean. SEM ≥1 item o
         # save falha com "Campo obrigatório: Verba" (era a causa raiz dos 3
-        # reflexos da JANIELLY perdidos). ⚠ o radio tipoDeVerba acima LIMPA a
+        # reflexos da proc. 0000706-46.2026 perdidos). ⚠ o radio tipoDeVerba acima LIMPA a
         # lista (actionListener itensDaBaseVerba.clear()) — vincular SEMPRE
         # depois dele. O select tem a4j ajaxSingle onchange (valor vai ao bean
         # antes do add); o add é immediate (não valida o form incompleto).
@@ -10522,7 +10522,7 @@ class PlaywrightAutomatorV2:
                     # Fallback: pode ser checkbox em algumas versões
                     self._marcar_checkbox("integralizar", True)
                 # #80-AG: o select integralizarBase dispara A4J que RE-RENDERIZA
-                # o form — na JANIELLY o radio tipoDaQuantidade e o botão salvar
+                # o form — na proc. 0000706-46.2026 o radio tipoDaQuantidade e o botão salvar
                 # "sumiram" mid-fill (13º não persistiu). Aguardar o re-render
                 # assentar e o radio da quantidade voltar antes de prosseguir.
                 self._aguardar_ajax(4000)
@@ -10537,7 +10537,7 @@ class PlaywrightAutomatorV2:
             self._aguardar_ajax(1500)
             self._preencher("outroValorDoDivisor", divisor, obrigatorio=False)
             self._preencher("outroValorDoMultiplicador", multiplicador, obrigatorio=False)
-            # #80-AG-8 (run8 JANIELLY): a característica (13º/FÉRIAS) re-renderiza
+            # #80-AG-8 (run8 proc. 0000706-46.2026): a característica (13º/FÉRIAS) re-renderiza
             # o painelTipoDeQuantidade; após marcar INFORMADA o input
             # valorInformadoDaQuantidade só aparece no re-render A4J. Sem esperar,
             # o campo era pulado → save falhava com "Campo obrigatório:
@@ -10857,7 +10857,7 @@ class PlaywrightAutomatorV2:
 
         # Marcar o checkbox do reflexo COM VERIFICAÇÃO de persistência.
         #
-        # ⚠ INVARIANTE PERMANENTE — NÃO REVERTER (run RODRIGO 11/06/2026):
+        # ⚠ INVARIANTE PERMANENTE — NÃO REVERTER (run proc. 0000447-51.2026 11/06/2026):
         # o JS cb.click() disparava o a4j:support do checkbox, o log dizia
         # "✓ Reflexo marcado", mas em 2 de 4 reflexos o bean NÃO recebeu
         # (PJC: ativo=false) — mesma classe do bug das combinações da Fase 13
@@ -10865,7 +10865,7 @@ class PlaywrightAutomatorV2:
         # .check() (eventos nativos + actionability), aguardar o AJAX e
         # VERIFICAR re-lendo o checkbox; retry ×3 com re-abertura do painel.
         alvo = reflexo.expresso_reflex_alvo or ""
-        # ⚠ INVARIANTE (caso Ariane #64, 13/06/2026): o PJE-Calc rotula o
+        # ⚠ INVARIANTE (caso proc. 0000566-12.2026 #64, 13/06/2026): o PJE-Calc rotula o
         # reflexo candidato no painel com o nome ORIGINAL do Expresso da verba
         # (ex.: "FÉRIAS + 1/3 SOBRE DIFERENÇA SALARIAL"), NÃO com o nome
         # renomeado da verba (nome_pjecalc = "DIFERENÇA SALARIAL — SALÁRIO
@@ -10898,7 +10898,7 @@ class PlaywrightAutomatorV2:
                         _c = f"{_pref} SOBRE {_y}"
                         if _c not in alvo_cands:
                             alvo_cands.append(_c)
-        # #80-AJ (RODRIGO 0000905-05): a IA às vezes qualifica o alvo com
+        # #80-AJ (proc. 0000905-05): a IA às vezes qualifica o alvo com
         # "(COMISSIONISTA)" etc. — "REPOUSO SEMANAL REMUNERADO (COMISSIONISTA)
         # SOBRE HORAS EXTRAS 50%" — mas o rótulo do checkbox no painel NÃO tem
         # o parêntese, e o includes() falha (alvo mais longo que o rótulo) →
@@ -10914,7 +10914,7 @@ class PlaywrightAutomatorV2:
         _labels_diag_logado = False
         _MAX_REFL_TENT = 5  # #80-AO: painel-vazio transiente precisa de mais fôlego
         for tentativa in range(1, _MAX_REFL_TENT + 1):
-            # #80-AL (RODRIGO 0000905-05): o `includes()` exato falha quando o
+            # #80-AL (proc. 0000905-05): o `includes()` exato falha quando o
             # rótulo do painel tem palavras EXTRAS que a IA não emitiu — ex.:
             # RSR real = "REPOUSO SEMANAL REMUNERADO E FERIADOS SOBRE HORAS
             # EXTRAS 50%", mas a IA emitiu "REPOUSO SEMANAL REMUNERADO SOBRE...".
@@ -10994,7 +10994,7 @@ class PlaywrightAutomatorV2:
                         f"({len(_lbls)}): {_lbls[:12]}"
                     )
                     _labels_diag_logado = True
-                # #80-AO (RODRIGO 0000905-05): PAINEL VAZIO (0 checkboxes) ≠
+                # #80-AO (proc. 0000905-05): PAINEL VAZIO (0 checkboxes) ≠
                 # "meu checkbox não está entre N". Zero candidatos = a listagem/
                 # painel NÃO renderizou (glitch de re-render Seam pós-marcação do
                 # reflexo anterior). Re-clicar Exibir na página atual não resolve —
@@ -11074,14 +11074,14 @@ class PlaywrightAutomatorV2:
             self.log(f"    ⚠ Reflexo '{reflexo.nome}' não confirmado (tentativa {tentativa}/{_MAX_REFL_TENT})")
         if not ok_reflexo:
             if not cb_visto:
-                # FALLBACK (caso Ariane #64, 13/06/2026): o checkbox candidato
+                # FALLBACK (caso proc. 0000566-12.2026 #64, 13/06/2026): o checkbox candidato
                 # NUNCA existiu no painel "Exibir" — o PJE-Calc não pré-cadastra
                 # esse reflexo para esta verba (ex.: reflexo sobre verba
                 # CALCULADO/DIFERENÇA com base customizada). Em vez de perder o
                 # reflexo silenciosamente, criá-lo como verba Manual Tipo=REFLEXO.
                 # ⚠ só dispara quando o checkbox jamais apareceu — NÃO quando ele
                 # aparece mas falha em persistir (esse caso é tratado pelo retry
-                # acima; o fluxo Expresso-pareado do RODRIGO não é afetado).
+                # acima; o fluxo Expresso-pareado do proc. 0000447-51.2026 não é afetado).
                 if coletar_manual_em is not None:
                     # #80-J: deferir o fallback Manual p/ depois do principal
                     # (criá-lo agora navegaria p/ fora da listagem).
@@ -11886,7 +11886,7 @@ class PlaywrightAutomatorV2:
     def _ajustar_periodo_reflexo(self, verba_principal, reflexo) -> bool:
         """Abre os Parâmetros do REFLEXO e ajusta o período = período da principal.
 
-        ⚠ INVARIANTE PERMANENTE — NÃO REVERTER (run v9 RODRIGO 12/06/2026):
+        ⚠ INVARIANTE PERMANENTE — NÃO REVERTER (run v9 proc. 0000447-51.2026 12/06/2026):
         o período DEFAULT do reflexo criado pelo Expresso cobre apenas o mês
         do desligamento — para 13º multi-ano a MULTA 467 incidia só sobre o
         avo do ano da rescisão (506,00 = 50%×1.012 [8/12 2025] em vez de
@@ -12380,7 +12380,7 @@ class PlaywrightAutomatorV2:
         self._clicar("incluir")
         self._aguardar_ajax(8000)
 
-        # ⚠ CRÍTICO (ALINE 02/06/2026): _aguardar_ajax retorna assim que o
+        # ⚠ CRÍTICO (proc. 0000533-22.2026 02/06/2026): _aguardar_ajax retorna assim que o
         # AJAX em vôo termina (~200ms), MAS o form Manual pode demorar muito
         # mais para o JSF renderizar todos os campos (radios, lupa Assunto
         # CNJ, valorInformadoDoDevido) — especialmente quando Seam EPC está
@@ -12490,7 +12490,7 @@ class PlaywrightAutomatorV2:
         """Cartão de Ponto — cria N cartões via formulário Novo do PJE-Calc.
 
         ⚠ MULTI-PERÍODO (27/05/2026): se a sentença reconhece >1 dinâmica
-        de jornada em períodos distintos (Scarlette: jornada A até 21/09 +
+        de jornada em períodos distintos (proc. 0000296-85.2026: jornada A até 21/09 +
         jornada B 22/09 em diante), `cartoes_de_ponto` é uma lista. Bot
         itera, criando UM cartão por período via 'Novo' no PJE-Calc.
 
@@ -16481,7 +16481,7 @@ class PlaywrightAutomatorV2:
         VERIFICA contra a dataTable re-renderizada — que reflete o BEAN JSF,
         não o DOM local.
 
-        ⚠ INVARIANTE PERMANENTE — NÃO REVERTER (bug RODRIGO 0000447-51,
+        ⚠ INVARIANTE PERMANENTE — NÃO REVERTER (bug proc. 0000447-51,
         11/06/2026): o fluxo anterior logava "✓ click add" mas o bean recebia
         o DEFAULT do select — combinação de juros persistida como SEM_JUROS
         e combinação de índice nem criada (PJC: combinarOutroIndice=false).
@@ -16700,13 +16700,13 @@ class PlaywrightAutomatorV2:
         _JUROS_MAP = {
             "PADRAO": "JUROS_PADRAO",
             "CADERNETA_POUPANCA": "JUROS_POUPANCA",
-            # Fase pré-judicial do regime geral (inv20, THAÍS 10/06/2026)
+            # Fase pré-judicial do regime geral (inv20, proc. 0000183-68.2025 10/06/2026)
             "TRD_SIMPLES": "TRD_SIMPLES",
             "TRD_COMPOSTOS": "TRD_COMPOSTOS",
             "SEM_JUROS": "SEM_JUROS",
         }
         # baseDeJurosDasVerbas: enum REAL extraído de BaseDeJurosDasVerbasEnum
-        # (pjecalc-negocio JAR, 11/06/2026 — bug RODRIGO: map anterior gerava
+        # (pjecalc-negocio JAR, 11/06/2026 — bug proc. 0000447-51.2026: map anterior gerava
         # "VERBA"/"VERBA_MENOS_CS", values inexistentes → timeout 30s no
         # select_option): VERBAS | VERBA_INSS | VERBA_INSS_PP.
         # (= schema v2 — identidade; aliases antigos mantidos para compat.)
@@ -16915,7 +16915,7 @@ class PlaywrightAutomatorV2:
                     self.log(f"  ⚠ fase juros[{idx}]: sem tabela — pulando")
                     continue
                 tabela_dom = _JUROS_MAP.get(tabela_in, tabela_in)
-                # ⚠ Bug RODRIGO 11/06/2026: o fluxo anterior (select → dispatch
+                # ⚠ Bug proc. 0000447-51.2026 11/06/2026: o fluxo anterior (select → dispatch
                 # change → sanity DOM → add) persistia SEM_JUROS no bean.
                 # Agora: helper com data primeiro + verificação da listagem
                 # renderizada + retry (ver _add_combinacao_verificada).
@@ -18280,7 +18280,7 @@ class PlaywrightAutomatorV2:
         # que efetivamente entrou no PJC exportado. Sem esta guarda, um reflexo
         # que falha no meio da automação era perdido SILENCIOSAMENTE (só um
         # aviso mid-log) e o PJC saía incompleto sem que ninguém percebesse.
-        # Regra do usuário (RODRIGO 0000905-05): "deve haver fidelidade 100%
+        # Regra do usuário (proc. 0000905-05): "deve haver fidelidade 100%
         # entre a prévia e a automação". A guarda é READ-ONLY (não bloqueia o
         # export — o PJC parcial ainda serve de base) mas torna a lacuna
         # EXPLÍCITA, estruturada e persistida no log da run.
@@ -19192,7 +19192,7 @@ class PlaywrightAutomatorV2:
     def _reconciliar_fidelidade_pjc(self, pjc_bytes: bytes) -> dict:
         """#80-AK — compara verbas+reflexos da prévia contra o PJC exportado.
 
-        ⚠ #80-AN (RODRIGO 0000905-05): o PJC guarda o nome COMPLETO do reflexo
+        ⚠ #80-AN (proc. 0000905-05): o PJC guarda o nome COMPLETO do reflexo
         em `<nome>` ("REPOUSO SEMANAL REMUNERADO E FERIADO SOBRE HORAS EXTRAS
         50%") e uma `<descricao>` TRUNCADA a 50 sem o "SOBRE X". A 1ª versão só
         lia `<descricao>` + match por prefixo → (a) falso "RSR faltante" (rótulo

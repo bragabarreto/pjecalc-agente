@@ -146,7 +146,7 @@ def registrar_calculo_db(sessao_id: str, data: dict, status: str = "previa_gerad
                          confirmar: bool = False) -> bool:
     """#80-AI — registra a prévia na LISTA PRINCIPAL desde a GERAÇÃO.
 
-    Requisito do usuário (02/07/2026, caso RODRIGO ROCHA 0000905-05): "as
+    Requisito do usuário (02/07/2026, caso proc. 0000905-05): "as
     prévias geradas devem estar sempre disponíveis para posterior automação,
     a partir da geração da prévia" — antes, o Processo/Calculo só era criado
     na CONFIRMAÇÃO, e prévias recém-geradas ficavam apenas na seção "Prévias
@@ -1196,7 +1196,7 @@ def executar_v2_como_generator(sessao_id: str):
         return
     _previa_gravada = json.dumps(data, ensure_ascii=False, sort_keys=True, default=str)
 
-    # #80-X (REGINALDO 0001876-87, 30/06/2026): a re-execução validava o JSON
+    # #80-X (proc. 0001876-87, 30/06/2026): a re-execução validava o JSON
     # CRU, sem o normalize/limpeza que a confirmação aplica (linhas 518-519).
     # Se o JSON salvo tiver cartao_de_ponto = {ocorrencias_override: []} (objeto
     # vazio que a UI da prévia inicializa no boot), Pydantic exige
@@ -1393,7 +1393,7 @@ def executar_v2_como_generator(sessao_id: str):
     t = threading.Thread(target=_executar_bot, daemon=True)
     t.start()
 
-    # ⚠ Log persistido (fix THAÍS 10/06/2026): sem arquivo, o diagnóstico
+    # ⚠ Log persistido (fix proc. 0000183-68.2025 10/06/2026): sem arquivo, o diagnóstico
     # pós-falha fica inferencial (o SSE só existe no stream do browser).
     # Grava cada linha em <store>/logs/<sessao_id>_automation.log.
     _log_file = None

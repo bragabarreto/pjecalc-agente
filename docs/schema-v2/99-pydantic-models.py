@@ -153,7 +153,7 @@ class DocumentoFiscal(BaseModel):
     @classmethod
     def _numero_ausente_vira_vazio(cls, v):
         """Sentenças frequentemente não trazem CPF/CNPJ das partes (caso
-        Ariane 12/06/2026 — extração in-app travava na Etapa 2 com
+        proc. 0000566-12.2026 12/06/2026 — extração in-app travava na Etapa 2 com
         'Input should be a valid string'). Documento ausente → "" e o
         usuário completa na prévia (campo editável)."""
         return "" if v is None else v
@@ -456,7 +456,7 @@ class QuantidadeVerba(BaseModel):
     @classmethod
     def _alias_valor_mensal(cls, data):
         # INVARIANTE PERMANENTE — alias valor_mensal (NÃO REVERTER).
-        # Bug THAÍS 10/06/2026: prompt ensinava `valor_mensal`, schema só lia
+        # Bug proc. 0000183-68.2025 10/06/2026: prompt ensinava `valor_mensal`, schema só lia
         # `valor` (default 1.0) → quantidade 20 do SALDO DE SALÁRIO virou 1
         # silenciosamente (R$ 1.614,79 → R$ 53,83). Aceitar ambos os nomes.
         if isinstance(data, dict) and data.get("valor") is None:
@@ -517,7 +517,7 @@ class ValorPagoVerba(BaseModel):
         """valor_pago CALCULADO (base sobre histórico) emite valor_brl=null —
         o valor é apurado pelo PJE-Calc a partir do histórico, não digitado.
         Coerce None→0.0 (o bot usa base_historico_nome, não valor_brl, em
-        modo CALCULADO). Caso Ariane DIFERENÇA SALARIAL (13/06/2026)."""
+        modo CALCULADO). Caso proc. 0000566-12.2026 DIFERENÇA SALARIAL (13/06/2026)."""
         return 0.0 if v is None else v
 
 
@@ -723,7 +723,7 @@ class ParametrosVerba(BaseModel):
             # DE DESCONTOS) tem `valor_devido = 0` de propósito — o valor abate o
             # principal via `valor_pago.valor_brl`. É VÁLIDA mesmo com
             # valor_devido zerado. Sem esta exceção, deduções travavam o
-            # /confirmar da prévia (caso DANIEL 0000030-98).
+            # /confirmar da prévia (caso proc. 0000030-98).
             _vp = getattr(self, "valor_pago", None)
             _eh_deducao = bool(
                 _vp is not None
@@ -1724,7 +1724,7 @@ class CorrecaoJurosMulta(BaseModel):
         {data_inicio: "30/08/2024", tabela: "TAXA_LEGAL"}
       ]
 
-    Modelo simplificado (caso Scarlette, ajuizamento POSTERIOR a 30/08/2024):
+    Modelo simplificado (caso proc. 0000296-85.2026, ajuizamento POSTERIOR a 30/08/2024):
       juros = "TAXA_LEGAL"
       juros_combinacoes = [
         {data_inicio: "<data_ajuizamento>", tabela: "SELIC"}
@@ -1859,7 +1859,7 @@ class PreviaCalculoV2(BaseModel):
     + jornada. Quando preenchido, sobrescreve cartao_de_ponto singular.
     Bot cria N cartões via 'Novo' na listagem do PJE-Calc.
 
-    Exemplo (Scarlette 27/05/2026): sentença reconhece 2 períodos:
+    Exemplo (proc. 0000296-85.2026 27/05/2026): sentença reconhece 2 períodos:
     período 1 (10/04→21/09): jornada A; período 2 (22/09→01/12): jornada B.
     → cartoes_de_ponto = [<cartão_p1>, <cartão_p2>]
     """
@@ -1965,7 +1965,7 @@ class PreviaCalculoV2(BaseModel):
                                 f"quantidade.tipo=IMPORTADA_DO_CARTAO e preencha cartao_de_ponto."
                             )
                         # IMPORTADA_DO_CARTAO exige cartao_de_ponto OU cartoes_de_ponto preenchido
-                        # (cartoes_de_ponto = lista — suporte multi-período Scarlette 27/05/2026)
+                        # (cartoes_de_ponto = lista — suporte multi-período proc. 0000296-85.2026 27/05/2026)
                         if (
                             q.tipo == TipoQuantidade.IMPORTADA_DO_CARTAO
                             and self.cartao_de_ponto is None

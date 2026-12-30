@@ -90,7 +90,7 @@ playwright_pjecalc.py (Automação)
 > **Para 13º SALÁRIO e FÉRIAS + 1/3, o divisor é SEMPRE 12** (constante legal —
 > CLT art. 130 / Constituição art. 7º XVII — 12 avos por ano/período aquisitivo).
 >
-> **Bug histórico (26/05/2026, descoberto via re-importação PJC Scarlette):**
+> **Bug histórico (26/05/2026, descoberto via re-importação PJC proc. 0000296-85.2026):**
 > O exemplo no prompt do Projeto Claude externo (`docs/prompt-projeto-claude-externo.md`
 > linha 534) ensinava `divisor.valor=1` para o 13º. IA replicava. PJE-Calc
 > multiplicava o cálculo por 12 → erro grave de valor.
@@ -146,7 +146,7 @@ playwright_pjecalc.py (Automação)
 > - **NUNCA emitir `100.0`** — PJE-Calc interpretaria como **100 salários mínimos**
 >   (R$ 141.200+).
 >
-> **Bug histórico (Mikaely 28/05/2026):** IA gerava `SALARIO MINIMO 2024 R$ 1.412` +
+> **Bug histórico (proc. 0001849-07.2025 28/05/2026):** IA gerava `SALARIO MINIMO 2024 R$ 1.412` +
 > `SALARIO MINIMO 2025 R$ 1.518` como duas entradas INFORMADO separadas, poluindo
 > a listagem do histórico salarial no PJE-Calc. Validação end-to-end pós-fix:
 > PJC v3 (`PROCESSO_00018490720255070003_..._141817.pjc`, 58 KB) tem **13 ocorrências
@@ -189,7 +189,7 @@ playwright_pjecalc.py (Automação)
 > prévia↔automação. Bot APENAS aplica o JSON que passou pela prévia.
 >
 > Validado em `tests/test_invariantes_indenizacao.py::test_inv13_*` (4 testes:
-> consolidação Mikaely, coerção 100→1, preservação de entradas mistas,
+> consolidação proc. 0001849-07.2025, coerção 100→1, preservação de entradas mistas,
 > presença do invariante no prompt) e `tests/test_prompt_invariants.py::test_historico_salario_minimo_calculado_consolidado`.
 
 ---
@@ -1540,7 +1540,7 @@ playwright_pjecalc.py (Automação)
 
 ---
 
-## Regras obrigatórias — 5 fixes do caso REGINALDO (0000725-37, 03/10/2026) — NÃO REVERTER
+## Regras obrigatórias — 5 fixes do caso proc. 0001876-87.2025 (0000725-37, 03/10/2026) — NÃO REVERTER
 
 > Auditoria sentença → prévia → PJC gerado → PJC definitivo (pergunta do
 > usuário: "o reflexo em férias + 1/3 da diferença salarial CCT 2023/2024 dá
@@ -1663,7 +1663,7 @@ após a geração das ocorrências" (cosmético). `test_inv171`.
 
 ---
 
-## Regras obrigatórias — 4 fixes do caso GIRLANIA (0000448-36, 08/10/2026) — #80-EG — NÃO REVERTER
+## Regras obrigatórias — 4 fixes do caso proc. 0000448-36.2026 (0000448-36, 08/10/2026) — #80-EG — NÃO REVERTER
 
 > Auditoria sentença → prévia → log → H2 → access log do Tomcat. O run
 > terminou SEM PJC ("Todas as ocorrências da verba FÉRIAS + 1/3 devem estar
@@ -1892,9 +1892,9 @@ verificado na releitura #80-DO).
 
 ---
 
-## Regras obrigatórias — 5 fixes do caso THAÍS (0000183-68, 10/06/2026) — NÃO REVERTER
+## Regras obrigatórias — 5 fixes do caso proc. 0000183-68.2025 (0000183-68, 10/06/2026) — NÃO REVERTER
 
-> Auditoria sentença→JSON→prévia→PJC do cálculo THAÍS revelou 5 bugs sistêmicos.
+> Auditoria sentença→JSON→prévia→PJC do cálculo proc. 0000183-68.2025 revelou 5 bugs sistêmicos.
 > Cada fix tem teste de invariante em `tests/test_invariantes_indenizacao.py`.
 
 ### 1. Alias `valor_mensal` → `valor` em quantidade INFORMADA (inv18)
@@ -1921,17 +1921,17 @@ canônicos do schema; combinação de juros sincronizada com
 **Supersede o commit `587f862`.** Para ajuizamento >= 30/08/2024, a regra
 anterior emitia `juros=TAXA_LEGAL` sem combinações → taxa legal aplicada desde
 o VENCIMENTO (fase pré-judicial), majorando juros. Modelo correto (sentença
-THAÍS transcreve TST E-ED-RR-20407): fase 1 (pré-judicial) = `TRD_SIMPLES`
+proc. 0000183-68.2025 transcreve TST E-ED-RR-20407): fase 1 (pré-judicial) = `TRD_SIMPLES`
 (art. 39 caput Lei 8.177/91, ≈0) + combinação `TAXA_LEGAL@<data_ajuizamento>`
 (+ `SELIC@ajuizamento` antes, se ajuizamento pré-corte). A combinação NÃO é
 redundante com TRD na fase 1 — PJE-Calc não a converte para SEM_JUROS
-(motivo do 587f862; comprovado no PJC THAÍS). Defesas: prompt + normalizer
+(motivo do 587f862; comprovado no PJC proc. 0000183-68.2025). Defesas: prompt + normalizer
 (`_norm_correcao_caso_a_vs_b`) + `_JUROS_MAP` com TRD_SIMPLES/TRD_COMPOSTOS/
 SEM_JUROS + Literals do schema ampliados.
 
 ### 4. Fração DEFERIDA limita o período da verba (inv21)
 
-"Verba única" ≠ "período do contrato inteiro". Sentença THAÍS deferiu APENAS
+"Verba única" ≠ "período do contrato inteiro". Sentença proc. 0000183-68.2025 deferiu APENAS
 2/12 de 13º/2025 (R$ 403,70); IA emitiu período do contrato → PJE-Calc liquidou
 7/12+12/12+2/12 = R$ 4.238,83 (**R$ 3.835 a maior que o título executivo**).
 Período da verba = MENOR período que gera exatamente os avos deferidos.
@@ -1953,7 +1953,7 @@ mid-loop"). Log SSE agora persiste em `<store>/logs/<sessao>_automation.log`
 
 ---
 
-## Regras obrigatórias — 4 fixes do caso RODRIGO (0000447-51, 11/06/2026) — NÃO REVERTER
+## Regras obrigatórias — 4 fixes do caso proc. 0000447-51.2026 (0000447-51, 11/06/2026) — NÃO REVERTER
 
 > Primeiro cálculo com log SSE persistido (`<store>/logs/<sessao>_automation.log`)
 > — diagnóstico direto, não inferencial. Testes inv22–25.
@@ -2029,7 +2029,7 @@ base VERBAS); liquidação 0 erros.
 **Reflexo sobre 13º MULTI-ANO — RESOLVIDO (v17–v20, 12/06/2026, inv26)**:
 o reflexo criado pelo Expresso vem com característica COMUM + ocorrência
 DESLIGAMENTO → a base da ocorrência única soma só o avo do ano da rescisão
-(RODRIGO: 506,00 em vez de 1.201,75). Cadeia de descobertas:
+(proc. 0000447-51.2026: 506,00 em vez de 1.201,75). Cadeia de descobertas:
 
 1. **Edição via grade é INVIÁVEL** (dump v17, fase `soma_zero`): em verba
    CALCULADO os inputs `valorDevido` da grade ficam VAZIOS (coluna renderiza
@@ -3160,7 +3160,7 @@ remove a verba autônoma, injeta reflexos, exclui MULTA/INDENIZAÇÃO/DEDUÇÕES
 ## Invariantes do bot — NÃO REVERTER (descobertas 25/05/2026 via DOM forense)
 
 > Esta seção lista 7 invariantes do bot v2 descobertos via DOM dump forense
-> da sessão Scarlette INDENIZAÇÃO POR DANO MORAL. Cada invariante foi validado
+> da sessão proc. 0000296-85.2026 INDENIZAÇÃO POR DANO MORAL. Cada invariante foi validado
 > por teste real e existe para impedir bug-regressão concreto.
 >
 > **Validação automática:** `tests/test_invariantes_indenizacao.py` (grep-based)
@@ -3343,7 +3343,7 @@ para impedir a recorrência de um problema concreto:
 | **Verbas DEDUÇÃO (VALOR PAGO/DEVOLUÇÃO) usam `valor_pago.valor_brl`** | Se posto em `valor_devido`, soma em vez de abater |
 | **Histórico salarial CALCULADO: schema = `{quantidade_pct, base_referencia}`** | IA confundia com schema de verba (`base_calculo.tipo`) |
 | **Etapa 1 do resumo consolida verbas recorrentes** | IA listava períodos como itens separados no resumo, induzindo JSON errado |
-| **`prescricao_quinquenal=true` SÓ se contrato ≥5 anos** | JSF rejeitava save da Fase 2 — cálculo nunca commitava no DB — cascata de falhas em todas as fases pós Fase 2 (Scarlette 22/05/2026) |
+| **`prescricao_quinquenal=true` SÓ se contrato ≥5 anos** | JSF rejeitava save da Fase 2 — cálculo nunca commitava no DB — cascata de falhas em todas as fases pós Fase 2 (proc. 0000296-85.2026 22/05/2026) |
 | **Fidelidade ao dispositivo: toda verba precisa de alínea do DISPOSITIVO** (modalidade e padrões aprendidos nunca acrescentam verba; Etapa 1 cita a alínea de cada verba) | SALDO DE SALÁRIO lançado sem condenação por ser típico da dispensa e frequente nos padrões aprendidos (0001125-66, 07/12/2026) |
 
 ### Validação automática
@@ -3440,7 +3440,7 @@ Etapa 2: JSON v2 → normalize_v2_json → PreviaCalculoV2 → _save_previa
 - **Prompt caching**: `cache_control ephemeral` no system E no último
   bloco da 1ª mensagem (prefixo inteiro: prompt + sentença + documentos).
   Correções/Etapa 2 leem o cache a 10% do preço de entrada (medido:
-  39.6k tokens de cache_read por chamada no caso THAÍS). NÃO remover.
+  39.6k tokens de cache_read por chamada no caso proc. 0000183-68.2025). NÃO remover.
 - **IA-only**: falha da API → fase `erro` com mensagem; sem fallback regex.
 - **Aditivo**: `/processar/v2`, a auto-detecção `.json` no `/processar` e
   a UI de colar JSON permanecem intocados.
@@ -3728,7 +3728,7 @@ contra o PJC gerado (`calculo.arquivo_pjc`) → relatório persistido em
    dispara o fluxo (excepcional). Endpoints: GET /api/aprendizado/conflitos,
    POST /api/aprendizado/conflitos/{id}/responder.
 
-Validado E2E em produção (RODRIGO 0000905-05: upload → "idêntico" → análise
+Validado E2E em produção (proc. 0000905-05: upload → "idêntico" → análise
 background anexada ao relatório). Testes: `tests/test_pjc_diff.py` +
 `tests/test_pjc_aprendizado.py`. XStream do PJC: verbas são
 `<Calculada>/<Informada>`, reflexos `<Reflexo>` (nome completo em `<nome>`),
@@ -4192,7 +4192,7 @@ Para criar verba via "Manual" (botão `incluir` da listagem com value="Manual"):
 
 Para `_configurar_parametros_pos_expresso` (verba já criada via Expresso): o assunto CNJ JÁ vem populado, **não precisa tocar**. Só renomear via campo "Nome" se for `expresso_adaptado`.
 
-### Verba Manual tipo REFLEXO — ✅ DOM MAPEADO (#80-AG, JANIELLY 0000706-46, 02/07/2026)
+### Verba Manual tipo REFLEXO — ✅ DOM MAPEADO (#80-AG, proc. 0000706-46, 02/07/2026)
 
 > Lacuna resolvida via `verba-calculo.xhtml` + diagnóstico #80-N em runs reais.
 > Implementado em `_criar_reflexo_manual` / `_vincular_verba_principal_no_reflexo`
@@ -4215,7 +4215,7 @@ Para `_configurar_parametros_pos_expresso` (verba já criada via Expresso): o as
   itensDaBaseVerba.clear()`) — vincular SEMPRE **depois** de Tipo=REFLEXO.
 - ⚠️ **`integralizarBase` (select SIM/NAO) dispara A4J que re-renderiza o form**
   — sem `wait_for_selector` no `tipoDaQuantidade` depois dele, os campos
-  seguintes e o botão `salvar` "somem" mid-fill (13º da JANIELLY).
+  seguintes e o botão `salvar` "somem" mid-fill (13º da proc. 0000706-46.2026).
 - Assunto CNJ permanece obrigatório (lupa→modal, default 2581).
 - Característica (`FERIAS`/`DECIMO_TERCEIRO_SALARIO`/`COMUM`) configurável —
   o bot aplica default por tipo do reflexo quando o override não define.
@@ -4226,7 +4226,7 @@ mensagens JSF); sucesso SÓ com a verba **confirmada na listagem**
 (`_verificar_verba_na_listagem`, nome truncado a 50 — #80-O). Log "criado"
 baseado apenas no click é proibido.
 
-**Aprendizados finais (runs 8–12 JANIELLY, ✅ 3/3 no PJC):**
+**Aprendizados finais (runs 8–12 proc. 0000706-46.2026, ✅ 3/3 no PJC):**
 - **Radio REFLEXO com verificação de estado do bean** (#80-AG-7): ground truth
   = `tipoDaBaseTabelada` DETACHED pós-A4J. Marcar via `.check()` nativo; o
   fallback dispatchEvent do `_marcar_radio` marca só o DOM (classe inv3).

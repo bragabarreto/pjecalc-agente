@@ -90,7 +90,7 @@ def _recuperar_sessoes_orfas() -> None:
     """#80-AH — recovery no startup: sessões mortas por reinício do container.
 
     Deploy/restart mata o worker thread da extração; a sessão fica travada em
-    `*_processando` PARA SEMPRE (caso RODRIGO ROCHA 0000905-05, 02/07/2026 —
+    `*_processando` PARA SEMPRE (caso proc. 0000905-05, 02/07/2026 —
     deploy no meio da Etapa 1). Ao subir o app:
       • etapa1_processando COM resumo_md salvo → o trabalho terminou, só a fase
         não virou: promover a `resumo_pronto` (usuário continua de onde parou);
