@@ -105,6 +105,8 @@ def detectar_conflito(regra_existente, reg_nova: dict) -> bool:
 def abrir_conflito(sessao_id: str, regra_existente, reg_nova: dict,
                    contexto: str = "") -> dict:
     """Cria a pendência de explicação (arquivo JSON) e retorna o registro."""
+    from learning import anonimo
+    reg_nova, contexto = anonimo.limpa_obj(sessao_id, reg_nova), anonimo.limpa(sessao_id, contexto)
     _CONFLITOS_DIR.mkdir(parents=True, exist_ok=True)
     exs = json.loads(regra_existente.exemplos_json or "[]")
     e0 = exs[0] if exs else {}

@@ -14,6 +14,7 @@ automacao (o que o PJE-Calc recebeu) e arquivos (.PJC e relatório).
 Best-effort em tudo: falha aqui nunca interfere no cálculo.
 """
 from __future__ import annotations
+from learning import anonimo as _anonimo
 
 import json
 import logging
@@ -58,10 +59,12 @@ def registrar(sessao_id: str, itens: list, origem: str = "assistente") -> int:
     atuais = observacoes(sessao_id)
     vistos = {json.dumps({k: o.get(k) for k in ("etapa", "verba", "campo", "de", "para", "motivo")},
                          ensure_ascii=False, sort_keys=True) for o in atuais}
+    from learning import anonimo
     novas = 0
     for it in itens or []:
         if not isinstance(it, dict):
             continue
+        it = anonimo.limpa_obj(sessao_id, it)      # sessão sob sigilo: sem nome nem dado pessoal
         o = {"etapa": _txt(it.get("etapa")).lower(), "verba": _txt(it.get("verba")),
              "campo": _txt(it.get("campo")), "de": _txt(it.get("de")),
              "para": _txt(it.get("para")), "motivo": _txt(it.get("motivo"))}
@@ -276,6 +279,7 @@ def guardar_relatorio_corrigido(sessao_id: str, texto_corrigido: str,
     return reg
 
 
+@_anonimo.na_sessao
 def analisar_relatorio(sessao_id: str, db, orchestrator=None) -> dict:
     """Regras a partir do relatório corrigido + explicação. Nunca levanta."""
     out: dict = {"regras_novas": 0, "regras_reconfirmadas": 0, "conflitos_abertos": 0, "resumo": ""}

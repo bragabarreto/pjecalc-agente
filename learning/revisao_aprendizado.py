@@ -20,6 +20,7 @@
 # (o mesmo conteúdo revisado não é analisado duas vezes).
 
 from __future__ import annotations
+from learning import anonimo as _anonimo
 
 import hashlib
 import json
@@ -165,6 +166,7 @@ def _carregar_json(p: Path) -> dict | None:
         return None
 
 
+@_anonimo.na_sessao
 def aprender_da_revisao(sessao_id: str, db, orchestrator=None,
                         original: dict | None = None,
                         confirmada: dict | None = None,
@@ -245,13 +247,13 @@ def aprender_da_revisao(sessao_id: str, db, orchestrator=None,
         conflitos += _auditar_novas(db, novas_objs, orchestrator)
         out.update(regras_novas=novas, regras_reconfirmadas=reconf,
                    conflitos_abertos=conflitos)
-        arq.write_text(json.dumps({
+        arq.write_text(json.dumps(_anonimo.limpa_obj(sessao_id, {
             "sessao_id": sessao_id, "marca": marca,
             "em": datetime.utcnow().isoformat() + "Z",
             "edicoes_previa": edicoes, "correcoes_resumo": correcoes,
             "registros_conector": registros,
             "resultado": out,
-        }, ensure_ascii=False, indent=2), encoding="utf-8")
+        }), ensure_ascii=False, indent=2), encoding="utf-8")
         logger.info("Aprendizado da revisão (%s): %d linha(s) → %d regra(s) nova(s), "
                     "%d reconfirmada(s), %d contradição(ões)",
                     sessao_id, out["linhas"], novas, reconf, conflitos)

@@ -21,6 +21,7 @@
 # quebrar upload/automação. Exceções são engolidas e logadas.
 
 from __future__ import annotations
+from learning import anonimo as _anonimo
 
 import json
 import logging
@@ -373,6 +374,7 @@ def _chamar_llm(orchestrator, task_type, prompt: str,
     return result2, erro, bruta[:_MAX_RESPOSTA_BRUTA]
 
 
+@_anonimo.na_sessao
 def analisar_diff(sessao_id: str, db, orchestrator=None,
                   reexecucao: bool = False) -> dict:
     """FATIA 2 — analisa o diff persistido e gera/atualiza RegrasAprendidas.
@@ -539,6 +541,8 @@ def _persistir_regras(db, sessao_id: str, regras: list,
     (diálogo com o usuário) e a consolidada permanece intocada até o usuário
     explicar a particularidade. Retorna (novas, reconfirmadas, conflitos)."""
     from infrastructure.database import RegrasAprendidas
+    # sessão sob sigilo: a regra fica inteira, sem nome nem dado pessoal
+    regras, contexto = _anonimo.limpa_obj(sessao_id, regras), _anonimo.limpa(sessao_id, contexto)
     novas = reconf = conflitos = 0
     existentes = (
         db.query(RegrasAprendidas)

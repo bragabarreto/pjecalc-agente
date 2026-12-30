@@ -122,6 +122,10 @@ class LLMOrchestrator:
         Raises:
             RuntimeError: Se todos os modelos disponíveis falharem
         """
+        # sessão sob sigilo em análise de aprendizado: nomes e dados pessoais não saem (learning/anonimo.py)
+        from learning import anonimo as _anonimo
+        prompt = _anonimo.limpa_ctx(prompt)
+        system_override = _anonimo.limpa_ctx(system_override)
         system = self._build_system_prompt(
             task_type,
             base=system_override,
