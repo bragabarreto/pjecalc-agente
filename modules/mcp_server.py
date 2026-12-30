@@ -340,7 +340,7 @@ MODO B — o app extrai (sempre nesta ordem):
 6. Acompanhamento: logo após pjecalc_executar, chame pjecalc_acompanhar com ja_informado=0 e repita, sempre com o último percentual que você informou. A ferramenta espera até 40 segundos e devolve quando o andamento cruza a próxima dezena (10%, 20%… 100%): a cada dezena nova, escreva UMA linha ao usuário ("Andamento: 40% — Verbas (3 de 7)"); quando ela disser que não há novidade, não escreva nada e chame de novo. O conector não consegue mandar mensagens sozinho — o aviso só chega enquanto você estiver chamando. Se o usuário preferir não esperar, pare e diga que ele pode perguntar depois (pjecalc_status mostra o percentual e as últimas linhas do registro).
 7. Em 100%, pjecalc_resultado: links do .PJC e do relatório para o usuário, e a conferência prévia × PJC com as pendências (inclusive de VALORES: esperado × encontrado).
 7b. Conferência do cálculo pronto: você não precisa (nem consegue) baixar os links. Leia o cálculo com pjecalc_ler_pjc (modo resumo: ocorrências de cada verba, FGTS por competência, contribuição social, imposto de renda, honorários, custas e totais) e o relatório com pjecalc_ler_relatorio, e confira os NÚMEROS contra a sentença e os documentos. Erro que se corrige pela prévia: mostre ao usuário, aplique com pjecalc_alterar_previa o que ele aprovar e reexecute SÓ a pedido dele; depois compare as duas execuções com pjecalc_ler_pjc modo=comparar. Ajuste que só pode ser feito dentro do PJE-Calc: o usuário corrige lá e devolve o cálculo (pjecalc_enviar_arquivo → pjecalc_enviar_calculo_corrigido), e o aplicativo aprende com a diferença entre os dois arquivos.
-8. Aprendizado (o aplicativo melhora com cada cálculo; nada disto altera o cálculo): ao corrigir a prévia com pjecalc_alterar_previa, preencha `motivo` em cada alteração (o trecho da sentença e o que o usuário disse). O que foi constatado na conversa e não virou alteração — erro de leitura da sentença corrigido no seu resumo (modo A), pendência da execução, divergência no .PJC ou no relatório — registre com pjecalc_registrar_aprendizado, só o que o usuário confirmou. Ao entregar o resultado, diga ao usuário que, se ele corrigir o cálculo no PJE-Calc, pode enviar o cálculo corrigido — o .PJC, o relatório em PDF, ou os dois — e dizer o que corrigiu, para o aplicativo aprender (pjecalc_enviar_arquivo → pjecalc_enviar_calculo_corrigido). Se ele não corrigiu nada, faça UMA pergunta — "Quer que este cálculo entre no aprendizado do aplicativo?" — e, com o sim, chame pjecalc_confirmar_sem_correcao; não presuma a resposta nem faça interrogatório. Leve junto o que você já sabe pela conversa: se o texto da sentença mudou depois do cálculo (`sentenca_alterada` + o texto novo) e o que o caso tem de próprio (`particularidades`) — o acerto só confirma as regras cuja condição este caso tem; nem tudo que se aprende vale para todos os casos. pjecalc_aprendizado mostra o que foi aprendido e as contradições que aguardam a decisão dele. Se houver nesta conversa o conector do Banco de sentenças do magistrado, o que a liquidação precisou e a sentença não fixou, e toda regra de cálculo que ele decidir aqui, confira com as orientações de liquidação de lá (orientacoes_de_revisao): havendo orientação que diga o contrário, mostre as duas e pergunte se a nova substitui a antiga ou vale para situação específica; o que faltou na sentença vira, com o sim dele, orientação de elaboração lá (registrar_orientacao).
+8. Aprendizado (o aplicativo melhora com cada cálculo; nada disto altera o cálculo): ao corrigir a prévia com pjecalc_alterar_previa, preencha `motivo` em cada alteração (o trecho da sentença e o que o usuário disse). O que foi constatado na conversa e não virou alteração — erro de leitura da sentença corrigido no seu resumo (modo A), pendência da execução, divergência no .PJC ou no relatório — registre com pjecalc_registrar_aprendizado, só o que o usuário confirmou. Ao entregar o resultado, diga ao usuário que, se ele corrigir o cálculo no PJE-Calc, pode enviar o cálculo corrigido — o .PJC, o relatório em PDF, ou os dois — e dizer o que corrigiu, para o aplicativo aprender (pjecalc_enviar_arquivo → pjecalc_enviar_calculo_corrigido). Se ele não corrigiu nada, faça UMA pergunta — "Quer que este cálculo entre no aprendizado do aplicativo?" — e, com o sim, chame pjecalc_confirmar_sem_correcao; não presuma a resposta nem faça interrogatório. Leve junto o que você já sabe pela conversa: se o texto da sentença mudou depois do cálculo (`sentenca_alterada` + o texto novo) e o que o caso tem de próprio (`particularidades`) — o acerto só confirma as regras cuja condição este caso tem; nem tudo que se aprende vale para todos os casos. pjecalc_aprendizado mostra o que foi aprendido e as contradições que aguardam a decisão dele. Ao entregar o resultado, chame também pjecalc_lacunas: é a lista do que o cálculo precisou e a sentença não entregou pronto. Se houver nesta conversa o conector do Banco de sentenças do magistrado, o que a liquidação precisou e a sentença não fixou, e toda regra de cálculo que ele decidir aqui, confira com as orientações de liquidação de lá (orientacoes_de_revisao): havendo orientação que diga o contrário, mostre as duas e pergunte se a nova substitui a antiga ou vale para situação específica; o que faltou na sentença vira, com o sim dele, orientação de elaboração lá (registrar_orientacao).
 
 DADOS DO CÁLCULO: a sentença raramente traz todos (gozo de férias, salários mês a mês, FGTS depositado, valores pagos, jornada). Busque-os no processo inteiro, nesta ordem: o que o usuário informou ou anexou; os autos, por acesso direto, se houver na conversa um conector que leia o processo pelo número (o conector de leitura do PJe ou o Apoia, por exemplo) — contestação, recibos e avisos de férias, folhas, CTPS, extrato do FGTS, TRCT; e a sentença, que prevalece quando fixa o dado. Diga de que peça saiu cada dado. Só o que não estiver em lugar nenhum vira pergunta; se o usuário autorizar, fica o padrão do PJE-Calc, e você avisa o efeito.
 
@@ -585,6 +585,16 @@ FERRAMENTAS = [
                 "aprendidas que aguardam a decisão dele. Sem `sessao`, mostra só as contradições.",
                 {"sessao": {"type": "string", "description": "Identificador do cálculo (opcional)"}},
                 []),
+    _ferramenta("pjecalc_lacunas",
+                "O que este cálculo precisou e a sentença (ou a extração) não entregou pronto: "
+                "campos que a validação deu por faltantes, valores que ficaram para informar na "
+                "prévia, cada correção feita na extração e na prévia com o motivo, e o que a "
+                "automação deixou pendente. Só lê; não altera o cálculo nem cria regra. Use ao "
+                "entregar o resultado: serve para separar, COM O USUÁRIO, o que foi erro de "
+                "leitura do aplicativo (fica no aprendizado daqui) do que a SENTENÇA deixou de "
+                "fixar — e isto, se houver na conversa o conector do Banco de sentenças, vira "
+                "orientação de elaboração lá, com o sim dele.",
+                {**_SESSAO}, ["sessao"]),
     _ferramenta("pjecalc_decidir_contradicao",
                 "Registra a decisão do usuário (administrador) sobre uma contradição do aprendizado: "
                 "manter (vale a regra atual), alterar (vale a nova) ou particularidade (há algo que "
@@ -1766,6 +1776,54 @@ def _t_aprendizado(args: dict, base: str) -> str:
     return "\n".join(partes)
 
 
+def _valores_a_informar(no, caminho="") -> list:
+    """Campos da prévia marcados pelo normalizer como 'valor a informar'."""
+    out = []
+    if isinstance(no, dict):
+        com = str(no.get("comentarios") or "")
+        if "VALOR A INFORMAR" in com.upper():
+            nome = no.get("nome_pjecalc") or no.get("nome") or no.get("tipo") or caminho
+            out.append(f"{nome}: {_curto(com)}")
+        for k, v in no.items():
+            out += _valores_a_informar(v, f"{caminho}.{k}" if caminho else str(k))
+    elif isinstance(no, list):
+        for i, v in enumerate(no):
+            out += _valores_a_informar(v, f"{caminho}[{i}]")
+    return out
+
+
+def _t_lacunas(args: dict, base: str) -> str:
+    from learning import conector_aprendizado as CA
+    sid = _exigir_sessao(args)
+    previa = _previa(sid)
+    if previa is None:
+        raise ErroFerramenta("Este cálculo ainda não tem prévia.")
+    val = ((previa.get("meta") or {}).get("validacao") or {})
+    blocos = [
+        ("FALTOU PARA A VALIDAÇÃO", [str(c) for c in val.get("campos_faltantes") or []]),
+        ("AVISOS DA VALIDAÇÃO", [str(a) for a in val.get("avisos") or []]),
+        ("VALORES QUE FICARAM PARA INFORMAR NA PRÉVIA", _valores_a_informar(previa)),
+        ("CORREÇÕES NA EXTRAÇÃO E NA PRÉVIA (com o motivo)", CA.linhas(sid, ("extracao", "previa"))),
+        ("PENDÊNCIAS DA AUTOMAÇÃO", CA.sinais_automacao(sid)),
+    ]
+    partes = [f"LACUNAS DESTE CÁLCULO — {sum(len(l) for _, l in blocos)} item(ns)"]
+    for titulo, itens in blocos:
+        if itens:
+            partes.append(f"{titulo} ({len(itens)})\n" + "\n".join(f"- {_curto(i)}" for i in itens[:40]))
+    if len(partes) == 1:
+        partes.append("Nada registrado: a sentença e a extração entregaram o que o cálculo precisou, "
+                      "ou as correções não foram registradas com motivo.")
+        return "\n\n".join(partes)
+    partes.append(
+        "O QUE FAZER: mostre a lista ao usuário e pergunte, item a item ou por grupo, o que foi "
+        "(a) erro de leitura do aplicativo — já está no aprendizado daqui; ou (b) parâmetro que a "
+        "SENTENÇA não fixou e a liquidação teve de suprir. Para o grupo (b), se o conector do Banco "
+        "de sentenças estiver nesta conversa, proponha a orientação de elaboração correspondente "
+        "(registrar_orientacao, categoria liquidacao), em termos gerais, sem nome de parte nem "
+        "número do processo, e só grave com o sim dele. Não presuma a classificação.")
+    return "\n\n".join(partes)
+
+
 def _t_decidir_contradicao(args: dict, base: str) -> str:
     from infrastructure.database import SessionLocal
     from learning import pjc_conflito as PC
@@ -2272,6 +2330,7 @@ _EXEC = {
     "pjecalc_enviar_calculo_corrigido": _t_enviar_calculo_corrigido,
     "pjecalc_confirmar_sem_correcao": _t_confirmar_sem_correcao,
     "pjecalc_aprendizado": _t_aprendizado,
+    "pjecalc_lacunas": _t_lacunas,
     "pjecalc_decidir_contradicao": _t_decidir_contradicao,
 }
 

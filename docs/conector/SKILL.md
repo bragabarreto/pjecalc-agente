@@ -229,6 +229,10 @@ a prévia é confirmada e quando o PJC definitivo chega.
     vale para todos os casos — o aplicativo só dá o acerto às regras cuja
     condição o caso tem, e diz quais ficaram de fora.
   Quem corrigiu qualquer coisa no PJE-Calc devolve o cálculo corrigido.
+- **Lacunas** — ao entregar o resultado, `pjecalc_lacunas` lista o que o cálculo
+  precisou e a sentença (ou a extração) não entregou pronto. Separe com o usuário o
+  que foi erro de leitura do aplicativo do que a sentença deixou de fixar; este
+  último, havendo o conector do Banco de sentenças, vira orientação de elaboração lá.
 - **Contradições** — `pjecalc_aprendizado` mostra o que foi aprendido com o
   cálculo e as contradições entre regras que aguardam decisão. A decisão é do
   usuário (manter, alterar ou explicar a particularidade); registre-a com
