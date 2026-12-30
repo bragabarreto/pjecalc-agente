@@ -161,8 +161,9 @@ def correcoes_do_resumo(estado: dict | None) -> list[str]:
 
 def _carregar_json(p: Path) -> dict | None:
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        from modules import cofre_sessao
+        return json.loads(cofre_sessao.le(p))       # a prévia original da sessão sob sigilo está cifrada
+    except Exception:  # noqa: BLE001 — ausente, ilegível ou de cálculo encerrado
         return None
 
 

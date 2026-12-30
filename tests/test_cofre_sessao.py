@@ -1,0 +1,98 @@
+"""Cifra em repouso do cálculo sob sigilo: no disco e no banco nada legível; reabre após reinício."""
+import json
+
+import pytest
+
+import modules.webapp_v2 as _W2
+from modules import cofre_sessao as C
+from modules import sigilo_sessao as S
+from tests.test_partes_pje import NUM, _previa, cen  # noqa: F401
+from tests.test_webapp_mcp import amb  # noqa: F401
+
+_GRAVA = _W2._save_previa            # a função de verdade, antes dos dublês do cenário
+SENT = "SENTENÇA. Fulana de Tal contra Empresa X Ltda. Condeno ao pagamento de horas extras."
+
+
+@pytest.fixture
+def loja(cen, tmp_path, monkeypatch):
+    import modules.webapp_extracao as WE
+    import modules.webapp_v2 as W2
+    monkeypatch.setattr(W2, "_save_previa", _GRAVA)     # aqui grava de verdade
+    monkeypatch.setattr(W2, "_STORE_DIR", tmp_path / "previa")
+    monkeypatch.setattr(WE, "_STORE_DIR", tmp_path / "extracao")
+    monkeypatch.setattr(W2, "_PREVIA_STORE", {})
+    monkeypatch.setenv("SIGILO_CHAVE_ARQUIVO", str(tmp_path / "chave"))
+    (tmp_path / "previa").mkdir()
+    (tmp_path / "extracao" / cen.sid).mkdir(parents=True)
+    C._mestra_cache.clear(), C._chaves.clear(), S._cache.clear()
+    yield W2, WE, tmp_path
+    C._mestra_cache.clear(), C._chaves.clear(), S._cache.clear()
+
+
+def _reinicia(W2):
+    """O que se perde quando o servidor reinicia: tudo o que estava só na memória."""
+    W2._PREVIA_STORE.clear(), C._mestra_cache.clear(), C._chaves.clear(), S._cache.clear()
+
+
+def test_sessao_comum_grava_como_antes(cen, loja):
+    W2, WE, tmp = loja
+    W2._save_previa(cen.sid, _previa())
+    bruto = (tmp / "previa" / f"{cen.sid}.json").read_text(encoding="utf-8")
+    assert json.loads(bruto)["processo"]["numero_processo"] == NUM
+    assert not (tmp / "chave").exists()                  # nem o segredo do servidor é criado
+
+
+def test_sessao_marcada_nada_legivel_e_reabre_depois_do_reinicio(cen, loja):
+    W2, WE, tmp = loja
+    S.marcar(cen.sid, "segredo", "t")
+    W2._save_previa(cen.sid, _previa())
+    W2.salvar_previa_original(cen.sid, _previa())
+    W2.texto_sentenca_da_sessao(cen.sid, SENT)
+    WE._save_estado(cen.sid, {"fase": "resumo_pronto", "texto_colado": SENT})
+    assert W2.registrar_calculo_db(cen.sid, _previa())
+    arquivos = [tmp / "previa" / f"{cen.sid}.json", tmp / "previa" / "originais" / f"{cen.sid}.json",
+                tmp / "previa" / "sentencas" / f"{cen.sid}.txt", tmp / "extracao" / cen.sid / "estado.json"]
+    for f in arquivos:
+        b = f.read_bytes()
+        assert b.startswith(C.MAGIA) and b"FULANA" not in b.upper() and NUM.encode() not in b, f
+    from infrastructure.database import Calculo, Processo, SessaoSigilo, SessionLocal
+    db = SessionLocal()
+    try:
+        calc = db.query(Calculo).filter_by(sessao_id=cen.sid).first()
+        assert calc.dados_json.startswith("SIGILO1:") and "FULANA" not in calc.dados_json.upper()
+        assert calc.dados()["processo"]["numero_processo"] == NUM
+        proc = db.query(Processo).filter_by(numero_processo=NUM).first()
+        assert proc.reclamante == proc.reclamado == "(segredo de justiça)"
+        guardada = db.query(SessaoSigilo).filter_by(sessao_id=cen.sid).first().chave
+    finally:
+        db.close()
+    assert guardada and (tmp / "chave").stat().st_mode & 0o777 == 0o600
+    assert guardada.encode() not in (tmp / "chave").read_bytes()         # a chave da sessão não está em claro
+    _reinicia(W2)
+    assert W2._load_previa(cen.sid)["processo"]["reclamante"]["nome"] == "FULANA DE TAL"
+    assert W2.texto_sentenca_da_sessao(cen.sid) == SENT
+    assert WE._load_estado(cen.sid)["texto_colado"] == SENT
+    (tmp / "previa" / f"{cen.sid}.json").unlink()                        # arquivo perdido: recupera do banco
+    _reinicia(W2)
+    assert W2._load_previa(cen.sid)["processo"]["numero_processo"] == NUM
+    assert (tmp / "previa" / f"{cen.sid}.json").read_bytes().startswith(C.MAGIA)
+
+
+def test_apagada_a_chave_o_dado_nao_volta(cen, loja):
+    W2, WE, tmp = loja
+    S.marcar(cen.sid, "documento", "t")
+    W2._save_previa(cen.sid, _previa())
+    C.esquecer(cen.sid)
+    _reinicia(W2)
+    with pytest.raises(C.SemChave):
+        C.le(tmp / "previa" / f"{cen.sid}.json")
+
+
+def test_marcada_no_meio_do_caminho_le_o_antigo_e_cifra_o_novo(cen, loja):
+    W2, WE, tmp = loja
+    W2._save_previa(cen.sid, _previa())                                  # nasceu comum
+    S.marcar(cen.sid, "segredo", "pje:partes")                           # o conector do PJe marcou depois
+    W2._PREVIA_STORE.clear()
+    d = W2._load_previa(cen.sid)
+    W2._save_previa(cen.sid, d)
+    assert (tmp / "previa" / f"{cen.sid}.json").read_bytes().startswith(C.MAGIA)

@@ -88,9 +88,9 @@ logging.getLogger(__name__).info(f"webapp_v2: _STORE_DIR = {_STORE_DIR}")
 
 def _save_previa(sessao_id: str, data: dict) -> None:
     _PREVIA_STORE[sessao_id] = data
-    (_STORE_DIR / f"{sessao_id}.json").write_text(
-        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    from modules import cofre_sessao
+    cofre_sessao.grava(_STORE_DIR / f"{sessao_id}.json", sessao_id,
+                       json.dumps(data, ensure_ascii=False, indent=2))
 
 
 def salvar_previa_original(sessao_id: str, data: dict) -> None:
@@ -105,7 +105,8 @@ def salvar_previa_original(sessao_id: str, data: dict) -> None:
         d.mkdir(exist_ok=True)
         p = d / f"{sessao_id}.json"
         if not p.exists():
-            p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            from modules import cofre_sessao
+            cofre_sessao.grava(p, sessao_id, json.dumps(data, ensure_ascii=False))
     except Exception as e:  # noqa: BLE001
         logging.getLogger(__name__).warning(f"prévia original não gravada: {e}")
 
@@ -122,20 +123,21 @@ def texto_sentenca_da_sessao(sessao_id: str, texto: str | None = None) -> str | 
     `sentencas/<sessao>.txt` na primeira vez. Com `texto`, grava; sem, lê.
     Best-effort: qualquer falha devolve None (comportamento anterior)."""
     try:
+        from modules import cofre_sessao
         d = _STORE_DIR / "sentencas"
         f = d / f"{sessao_id}.txt"
         if texto and texto.strip():
             d.mkdir(exist_ok=True)
-            f.write_text(texto, encoding="utf-8")
+            cofre_sessao.grava(f, sessao_id, texto)
             return texto
         if f.exists():
-            return f.read_text(encoding="utf-8") or None
+            return cofre_sessao.le(f) or None
         from modules import webapp_extracao as _we
         estado = _we._load_estado(sessao_id)
         texto = _we._texto_sentenca_para_normalizer(estado) if estado else None
         if texto:
             d.mkdir(exist_ok=True)
-            f.write_text(texto, encoding="utf-8")
+            cofre_sessao.grava(f, sessao_id, texto)
         return texto
     except Exception as e:  # noqa: BLE001
         logging.getLogger(__name__).warning(f"texto da sentença da sessão: {e}")
@@ -171,6 +173,11 @@ def registrar_calculo_db(sessao_id: str, data: dict, status: str = "previa_gerad
             return str(v or "")
         reclamante = _nome(proc.get("reclamante"))
         reclamado = _nome(proc.get("reclamado"))
+        from modules import cofre_sessao, sigilo_sessao
+        if sigilo_sessao.nivel(sessao_id) == "segredo":
+            # a lista de processos é comum às contas: em segredo de justiça não leva as partes
+            reclamante = reclamado = "(segredo de justiça)"
+        _dados = cofre_sessao.fecha_txt(sessao_id, json.dumps(data))
 
         from modules.acesso import ip_atual
         db = SessionLocal()
@@ -187,14 +194,14 @@ def registrar_calculo_db(sessao_id: str, data: dict, status: str = "previa_gerad
                     sessao_id=sessao_id,
                     processo_id=proc_db.id,
                     status=status,
-                    dados_json=json.dumps(data),
+                    dados_json=_dados,
                     confirmado_em=datetime.utcnow() if confirmar else None,
                     origem_ip=ip_atual(),
                     iniciado_em=_inicio_da_sessao(sessao_id),
                 )
                 db.add(calc)
             else:
-                calc.dados_json = json.dumps(data)
+                calc.dados_json = _dados
                 if not calc.iniciado_em:
                     calc.iniciado_em = _inicio_da_sessao(sessao_id) or calc.criado_em
                 if confirmar:
@@ -262,7 +269,8 @@ def listar_previas_pendentes(sessao_ids_confirmados: set | None = None,
         if sid in confirmados or (minhas is not None and sid not in minhas):
             continue
         try:
-            d = json.loads(p.read_text(encoding="utf-8"))
+            from modules import cofre_sessao
+            d = json.loads(cofre_sessao.le(p))
         except Exception:
             continue
         proc = d.get("processo") if isinstance(d.get("processo"), dict) else {}
@@ -326,8 +334,9 @@ def _load_previa(sessao_id: str) -> dict | None:
     if sessao_id in _PREVIA_STORE:
         return _PREVIA_STORE[sessao_id]
     fp = _STORE_DIR / f"{sessao_id}.json"
+    from modules import cofre_sessao
     if fp.exists():
-        data = json.loads(fp.read_text(encoding="utf-8"))
+        data = json.loads(cofre_sessao.le(fp))
         _PREVIA_STORE[sessao_id] = data
         return data
     # Fallback: tentar recuperar do DB (Calculo.dados_json)
@@ -337,11 +346,11 @@ def _load_previa(sessao_id: str) -> dict | None:
         try:
             calc = db.query(_Calc).filter_by(sessao_id=sessao_id).first()
             if calc and calc.dados_json:
-                data = json.loads(calc.dados_json)
+                data = json.loads(cofre_sessao.abre_txt(calc.dados_json))
                 # Reidrata cache em memória e arquivo (best-effort)
                 _PREVIA_STORE[sessao_id] = data
                 try:
-                    fp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                    cofre_sessao.grava(fp, sessao_id, json.dumps(data, ensure_ascii=False, indent=2))
                 except Exception:
                     pass  # se filesystem read-only, ignorar
                 return data

@@ -106,7 +106,8 @@ def _recuperar_sessoes_orfas() -> None:
             if not f.exists():
                 continue
             try:
-                est = _json.loads(f.read_text(encoding="utf-8"))
+                from modules import cofre_sessao as _cofre
+                est = _json.loads(_cofre.le(f))
             except Exception:
                 continue
             fase = est.get("fase")
@@ -122,7 +123,7 @@ def _recuperar_sessoes_orfas() -> None:
                     est["aviso_recuperacao"] = ("Geração do JSON interrompida por reinício "
                                                 "do servidor — digite 'confirmar' novamente.")
             try:
-                f.write_text(_json.dumps(est, ensure_ascii=False), encoding="utf-8")
+                _cofre.grava(f, d.name, _json.dumps(est, ensure_ascii=False))
                 logger.warning(
                     "webapp_extracao #80-AH: sessão órfã %s recuperada (%s → %s)",
                     d.name, fase, est["fase"],
@@ -156,12 +157,14 @@ def _load_estado(sessao_id: str) -> dict | None:
     f = _STORE_DIR / sessao_id / "estado.json"
     if not f.exists():
         return None
-    return json.loads(f.read_text(encoding="utf-8"))
+    from modules import cofre_sessao
+    return json.loads(cofre_sessao.le(f))
 
 
 def _save_estado(sessao_id: str, estado: dict) -> None:
     f = _STORE_DIR / sessao_id / "estado.json"
-    f.write_text(json.dumps(estado, ensure_ascii=False, indent=2), encoding="utf-8")
+    from modules import cofre_sessao
+    cofre_sessao.grava(f, sessao_id, json.dumps(estado, ensure_ascii=False, indent=2))
 
 
 # ─── Conversão de arquivos para blocos de conteúdo da API ─────────────────
