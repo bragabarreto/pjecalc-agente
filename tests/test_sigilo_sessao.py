@@ -66,3 +66,22 @@ def test_conector_do_pje_marca_pelo_bilhete(cen):
     assert r.json()["sigilo"] == "segredo" and S.nivel(cen.sid) == "segredo"
     r = cen.anon.post(f"/mcp/partes/{cen.bilhete(reabrir=True)}", json={"numero": NUM, "partes": PARTES, "sigilo": "qualquer"})
     assert r.status_code == 400 and S.nivel(cen.sid) == "segredo"
+
+
+def test_site_marca_ao_criar_o_calculo(cen, monkeypatch):
+    from modules import cofre_sessao as C
+    from modules import webapp_extracao as WE
+    from tests.test_webapp_mcp import SENHA, _cli
+    monkeypatch.setattr(WE, "_disparar", lambda *a, **k: None)
+    cen.app.include_router(WE.router_extracao)          # o aplicativo do cenário só traz acesso e conector
+    nav = _cli(cen.app)
+    nav.post("/login", data={"senha": SENHA})
+    r = nav.post("/processar/ia", data={"texto_sentenca": SENTENCA, "sigilo": "segredo"})
+    assert r.status_code == 200, r.text
+    sid = r.json()["sessao_id"]
+    assert S.nivel(sid) == "segredo"
+    assert (WE._STORE_DIR / sid / "estado.json").read_bytes().startswith(C.MAGIA)      # já nasce cifrado
+    r = nav.post("/processar/ia", data={"texto_sentenca": SENTENCA})
+    assert S.nivel(r.json()["sessao_id"]) == ""
+    r = nav.post("/processar/ia", data={"texto_sentenca": SENTENCA, "sigilo": "outro"})
+    assert r.status_code == 400

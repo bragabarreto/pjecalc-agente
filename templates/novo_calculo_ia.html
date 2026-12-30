@@ -34,6 +34,18 @@
     <div id="docs-container"></div>
     <button type="button" class="btn" style="margin-bottom:20px;" onclick="addDoc()">+ Adicionar documento</button>
 
+    <h4 style="color:#1a3a6b;">3. Sigilo <span style="color:#6c757d; font-size:0.85rem; font-weight:400;">(opcional)</span></h4>
+    <div style="margin-bottom:20px;">
+      <select name="sigilo" style="padding:8px; border:1px solid #ced4da; border-radius:6px; max-width:100%;">
+        <option value="">Processo público, sem documento sigiloso</option>
+        <option value="segredo">Processo em segredo de justiça</option>
+        <option value="documento">Processo público com documento sigiloso usado no cálculo</option>
+      </select>
+      <p style="color:#6c757d; font-size:0.82rem; margin:6px 0 0;">Marcado, o cálculo fica guardado cifrado no servidor,
+      o aprendizado dele sai sem nomes nem dados pessoais e, depois de baixados os arquivos, pode ser encerrado e apagado.
+      A marca não pode ser retirada depois.</p>
+    </div>
+
     <div style="text-align:center; padding-top:12px; border-top:1px solid #e9ecef;">
       <button type="submit" class="btn btn-primary" style="font-size:1rem; padding:12px 48px;">
         Extrair com IA → Resumo de validação

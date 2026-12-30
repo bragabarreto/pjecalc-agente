@@ -976,6 +976,13 @@ async def processar_ia(request: Request):
     """Recebe sentença (texto colado e/ou arquivo) + extras; dispara Etapa 1."""
     form = await request.form()
     sessao_id = str(uuid.uuid4())
+    # marca de sigilo escolhida no formulário: antes de qualquer gravação da sessão
+    from modules import sigilo_sessao
+    try:
+        if str(form.get("sigilo") or "").strip():
+            sigilo_sessao.marcar(sessao_id, form.get("sigilo"), "site")
+    except ValueError as e:
+        return JSONResponse({"erro": str(e)}, status_code=400)
     sdir = _sessao_dir(sessao_id)
     _disparar(_limpar_sessoes_antigas)
 
