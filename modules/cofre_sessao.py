@@ -19,7 +19,9 @@ saber de quem é o arquivo, e o que não está cifrado é devolvido como está.
 """
 from __future__ import annotations
 
+import contextlib
 import os
+import tempfile
 import threading
 from pathlib import Path
 
@@ -128,6 +130,40 @@ def grava(caminho, sessao_id: str, texto: str) -> None:
 
 def le(caminho) -> str:
     return abre(Path(caminho).read_bytes()).decode("utf-8")
+
+
+@contextlib.contextmanager
+def aberto(caminho):
+    """Caminho de uma cópia legível do arquivo, para o que só sabe ler pelo caminho
+    (pdfplumber, python-docx, openpyxl, OCR). Arquivo que não está cifrado: o próprio
+    caminho. Cifrado: cópia temporária em memória (/dev/shm) ou no diretório temporário,
+    modo 600, apagada ao sair."""
+    caminho = Path(caminho)
+    with open(caminho, "rb") as h:
+        cifrado = h.read(len(MAGIA)) == MAGIA
+    if not cifrado:
+        yield caminho
+        return
+    base = "/dev/shm" if os.path.isdir("/dev/shm") else None
+    fd, nome = tempfile.mkstemp(suffix=caminho.suffix, dir=base)      # mkstemp já cria com modo 600
+    try:
+        with os.fdopen(fd, "wb") as h:
+            h.write(abre(caminho.read_bytes()))
+        yield Path(nome)
+    finally:
+        try:
+            os.unlink(nome)
+        except OSError:
+            pass
+
+
+def cifra_no_lugar(caminho, sessao_id: str) -> None:
+    """Para arquivo que chegou em claro (download do PJE-Calc, envio do conector)."""
+    caminho = Path(caminho)
+    if ativa(sessao_id):
+        dados = caminho.read_bytes()
+        if not dados.startswith(MAGIA):
+            caminho.write_bytes(fecha(sessao_id, dados))
 
 
 def esquecer(sessao_id: str) -> None:

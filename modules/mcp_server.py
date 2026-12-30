@@ -38,6 +38,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from starlette.concurrency import run_in_threadpool
 
 from modules import partes_pje
+from modules import cofre_sessao
 from modules import sigilo_sessao
 
 logger = logging.getLogger(__name__)
@@ -681,6 +682,7 @@ def _envio_consumir(args: dict, sid: str) -> list[dict]:
         origem = Path(m["caminho"])
         alvo = destino / f"m{n + i}_{origem.name}"
         shutil.move(str(origem), str(alvo))
+        cofre_sessao.cifra_no_lugar(alvo, sid)      # o envio chega antes de existir sessão: cifra ao entrar nela
         metas.append({**m, "caminho": str(alvo)})
     shutil.rmtree(_envios_dir() / codigo, ignore_errors=True)
     return metas

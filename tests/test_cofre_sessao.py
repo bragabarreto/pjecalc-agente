@@ -96,3 +96,46 @@ def test_marcada_no_meio_do_caminho_le_o_antigo_e_cifra_o_novo(cen, loja):
     d = W2._load_previa(cen.sid)
     W2._save_previa(cen.sid, d)
     assert (tmp / "previa" / f"{cen.sid}.json").read_bytes().startswith(C.MAGIA)
+
+
+class _Up:
+    def __init__(self, nome, dados):
+        self.filename, self._d, self.content_type = nome, dados, "application/octet-stream"
+
+    async def read(self):
+        return self._d
+
+
+def test_anexo_cifrado_e_lido_pelos_leitores(cen, loja):
+    import asyncio
+    import base64
+    W2, WE, tmp = loja
+    S.marcar(cen.sid, "segredo", "t")
+    sdir = tmp / "extracao" / cen.sid
+    (sdir / "files").mkdir()
+    txt = asyncio.run(WE._salvar_upload(_Up("contracheque.txt", "salário de Fulana de Tal".encode()), sdir, 0, "contracheques", False))
+    pdf = asyncio.run(WE._salvar_upload(_Up("sentenca.pdf", b"%PDF-1.4 conteudo"), sdir, 1, "sentença", False))
+    for m in (txt, pdf):
+        assert open(m["caminho"], "rb").read().startswith(C.MAGIA)
+    assert "salário de Fulana de Tal" in WE._arquivo_para_bloco(txt)[0]["text"]
+    assert "DOCUMENTO: contracheque.txt" in WE._arquivo_para_bloco(txt)[0]["text"]          # o nome é o do anexo
+    assert base64.b64decode(WE._arquivo_para_bloco(pdf)[1]["source"]["data"]) == b"%PDF-1.4 conteudo"
+    with C.aberto(txt["caminho"]) as copia:
+        assert copia.read_text(encoding="utf-8") == "salário de Fulana de Tal" and str(copia) != txt["caminho"]
+    assert not copia.exists()                                                               # a cópia legível some
+
+
+def test_anexo_de_sessao_comum_e_do_envio_ficam_como_antes(cen, loja):
+    import asyncio
+    W2, WE, tmp = loja
+    sdir = tmp / "extracao" / cen.sid
+    (sdir / "files").mkdir()
+    m = asyncio.run(WE._salvar_upload(_Up("a.txt", b"texto"), sdir, 0, "", False))
+    assert open(m["caminho"], "rb").read() == b"texto"
+    with C.aberto(m["caminho"]) as mesmo:
+        assert str(mesmo) == m["caminho"]
+    S.marcar(cen.sid, "documento", "t")
+    C.cifra_no_lugar(m["caminho"], cen.sid)                    # o que o conector trouxe em claro
+    assert open(m["caminho"], "rb").read().startswith(C.MAGIA)
+    C.cifra_no_lugar(m["caminho"], cen.sid)                    # duas vezes não cifra de novo
+    assert C.abre(open(m["caminho"], "rb").read()) == b"texto"

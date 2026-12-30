@@ -208,10 +208,15 @@ def _arquivo_para_bloco(meta: dict) -> list[dict]:
     Tipos: pdf → document block; imagem → image block;
     docx/txt/md → texto extraído; xlsx → tabela markdown.
     """
-    path = Path(meta["caminho"])
+    from modules import cofre_sessao
+    with cofre_sessao.aberto(meta["caminho"]) as path:      # anexo de cálculo sob sigilo está cifrado
+        return _bloco_do_arquivo(meta, path)
+
+
+def _bloco_do_arquivo(meta: dict, path: Path) -> list[dict]:
     suf = path.suffix.lower()
     contexto = meta.get("contexto") or ""
-    prefixo = f"=== DOCUMENTO: {meta.get('nome', path.name)}"
+    prefixo = f"=== DOCUMENTO: {meta.get('nome') or Path(meta['caminho']).name}"
     if contexto:
         prefixo += f" ({contexto})"
     prefixo += " ==="
@@ -289,14 +294,16 @@ def _texto_sentenca_para_normalizer(estado: dict) -> str | None:
                 continue
             suf = path.suffix.lower()
             try:
-                if suf == ".pdf":
-                    from modules.ingestion import _ler_pdf
-                    partes.append(str(_ler_pdf(path, []).get("texto") or ""))
-                elif suf in (".docx", ".doc"):
-                    from modules.ingestion import _ler_docx
-                    partes.append(str(_ler_docx(path, []).get("texto") or ""))
-                elif suf in (".txt", ".md", ".csv"):
-                    partes.append(path.read_text(encoding="utf-8", errors="replace"))
+                from modules import cofre_sessao
+                with cofre_sessao.aberto(path) as legivel:
+                    if suf == ".pdf":
+                        from modules.ingestion import _ler_pdf
+                        partes.append(str(_ler_pdf(legivel, []).get("texto") or ""))
+                    elif suf in (".docx", ".doc"):
+                        from modules.ingestion import _ler_docx
+                        partes.append(str(_ler_docx(legivel, []).get("texto") or ""))
+                    elif suf in (".txt", ".md", ".csv"):
+                        partes.append(legivel.read_text(encoding="utf-8", errors="replace"))
             except Exception as e:  # noqa: BLE001
                 logger.warning("texto da sentença p/ normalizer (%s): %s", path.name, e)
     except Exception as e:  # noqa: BLE001
@@ -918,7 +925,8 @@ async def _salvar_upload(up, sdir: Path, idx: int, contexto: str, eh_imagem: boo
     else:
         meta["tipo"] = "arquivo"
         path = sdir / "files" / f"{idx}_{nome}"
-    path.write_bytes(dados)
+    from modules import cofre_sessao
+    path.write_bytes(cofre_sessao.fecha(sdir.name, dados))      # cifra se a pasta é de sessão sob sigilo
     meta["caminho"] = str(path)
     return meta
 
