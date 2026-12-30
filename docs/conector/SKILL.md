@@ -33,7 +33,7 @@ ordem, e só pergunte ao usuário o que não achar:
 
 1. **O que o usuário informou ou anexou** nesta conversa.
 2. **Os autos, por acesso direto**, se houver na conversa um conector que
-   leia o processo pelo número (no Claude, o Apoia): consulte a lista de
+   leia o processo pelo número (o conector de leitura do PJe ou o Apoia, por exemplo): consulte a lista de
    peças e procure nos documentos — contestação, recibos e avisos de férias,
    folhas e contracheques, CTPS, extrato do FGTS, TRCT, atas, cartões de
    ponto. Procure pelo dado específico (por exemplo, o período aquisitivo e o
