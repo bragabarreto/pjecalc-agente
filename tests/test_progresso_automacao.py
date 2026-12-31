@@ -212,3 +212,23 @@ def test_previa_confirmada_depois_da_execucao_nao_e_dada_como_concluida(amb_mcp,
     # a confirmação grava a hora; a página conhece o estado
     fonte = open(W2.__file__, encoding="utf-8").read()
     assert 'data["meta"]["confirmada_ts"]' in fonte and "aguardando_reexecucao:" in fonte
+
+
+def test_reinicio_do_servico_e_dito_como_motivo_da_parada(amb_mcp, monkeypatch, tmp_path):
+    """Caixa de melhorias, registro 13: execução que parou porque o serviço
+    reiniciou (publicação de versão) dizia só 'Interrompida em', sem o motivo."""
+    A, M, app, ia, t = amb_mcp
+    import modules.progresso_automacao as P
+    import modules.webapp_v2 as W2
+    sid = str(uuid.uuid4())
+    A.registrar_dono(sid, 0)
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / f"{sid}_automation.log").write_text(
+        "===== RUN x =====\nFase 1 — Dados do Processo\nFase 4 — Verbas Principais\n", encoding="utf-8")
+    monkeypatch.setattr(W2, "_STORE_DIR", tmp_path)
+    falso = types.SimpleNamespace(_automacao_runners={}, posicao_na_fila=lambda s: None)
+    monkeypatch.setitem(sys.modules, "webapp", falso)
+    prog = P.progresso_da_sessao(sid)
+    assert prog["estado"] == "interrompido" and prog["etapa"].startswith("Interrompida pelo reinício do serviço em: ")
+    txt = _chamar(ia, t, "pjecalc_acompanhar", sessao=sid, ja_informado=0)[0]
+    assert "o serviço do Agente PJE-Calc reiniciou" in txt and "Não houve erro no" in txt and "reexecutar=true" in txt

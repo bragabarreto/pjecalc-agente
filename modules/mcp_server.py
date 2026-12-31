@@ -902,6 +902,9 @@ def _t_extrair_iniciar(args: dict, base: str) -> str:
             f"Acompanhar no site: {base}/resumo/ia/{sid}")
 
 
+from modules.progresso_automacao import REINICIO as _REINICIO  # noqa: E402
+
+
 def _t_extrair_estado(args: dict, base: str) -> str:
     from modules import webapp_extracao as WE
     sid = _exigir_sessao(args)
@@ -2113,6 +2116,11 @@ def _t_acompanhar(args: dict, base: str) -> str:
     if etapa.startswith("Interrompida pelo usuário"):
         return (f"A automação foi interrompida pelo usuário em {pct}% ({etapa}); esta execução não "
                 "gerou .PJC. Diga isso ao usuário; reexecute só a pedido dele.")
+    if etapa.startswith(_REINICIO):
+        return (f"A execução foi interrompida em {pct}% porque o serviço do Agente PJE-Calc reiniciou no "
+                "meio do cálculo (atualização do aplicativo ou queda do servidor). Não houve erro no "
+                "cálculo e nenhum .PJC foi gerado nesta execução. Diga isso ao usuário e, a pedido dele, "
+                "refaça com pjecalc_executar (reexecutar=true).")
     if estado in ("erro", "interrompido"):
         return (f"A automação PAROU em {pct}% ({etapa}) sem gerar o .PJC. Diga isso ao usuário "
                 "e chame pjecalc_resultado para ver o motivo.")
@@ -2161,6 +2169,15 @@ def _t_resultado(args: dict, base: str) -> str:
     else:
         _recusa_encerrado(sid)
         partes.append("O .PJC ainda não foi gerado.")
+        try:
+            from modules.progresso_automacao import progresso_da_sessao as _pds
+            _pg = _pds(sid)
+            if str(_pg.get("etapa") or "").startswith(_REINICIO):
+                partes.append(f"Motivo: a execução parou em {_pg['pct']}% porque o serviço reiniciou no meio do "
+                              "cálculo (atualização do aplicativo ou queda do servidor); não foi erro do "
+                              "cálculo. Refaça com pjecalc_executar (reexecutar=true), a pedido do usuário.")
+        except Exception:
+            pass
         runner = webapp._automacao_runners.get(sid)
         if runner is not None and runner.done:
             erros = [m for m in runner.logs if "ERRO" in m.upper() or "🛑" in m][-8:]

@@ -112,6 +112,7 @@ def linhas_da_ultima_execucao(caminho_log: Path) -> list[str]:
 
 
 _PARADA_USUARIO = "⏹ Automação interrompida"
+REINICIO = "Interrompida pelo reinício do serviço em"
 
 
 def _rotulo_parada(linhas: list, etapa: str, padrao: str) -> str:
@@ -174,5 +175,8 @@ def progresso_da_sessao(sessao_id: str) -> dict:
     prog = calcular_progresso(linhas)
     if prog["pct"] >= 100:
         return {**prog, "estado": "concluido"}
-    return {**prog, "etapa": _rotulo_parada(linhas, prog["etapa"], "Interrompida em"),
+    # Há registro de execução, ela não chegou ao fim e não há automação em
+    # memória: o serviço reiniciou no meio do cálculo (atualização do
+    # aplicativo ou queda do servidor). Caixa de melhorias, registro 13.
+    return {**prog, "etapa": _rotulo_parada(linhas, prog["etapa"], REINICIO),
             "estado": "interrompido"}

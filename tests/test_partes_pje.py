@@ -201,3 +201,19 @@ def test_credor_dos_sucumbenciais_com_nome():
         assert c("RECLAMADO", n, proc) == "ADVOGADO DO RECLAMANTE"
     assert c("RECLAMANTE", None, types.SimpleNamespace()) == "ADVOGADO DO RECLAMADO"
     assert c("RECLAMANTE_ARCADO_PELA_UNIAO", "X", proc) is None
+
+
+def test_reclamadas_juntas_no_campo_com_outro_separador():
+    """Caixa de melhorias, registro 9: com os nomes das reclamadas juntos no
+    campo, o envio era recusado por não haver parte com nome igual."""
+    duas = [{"nome": "Outra Empresa SA", "documento": "11444777000161"}, {"nome": "EMPRESA X LTDA", "documento": CNPJ}]
+    for junto in ("Empresa X Ltda. e Outra Empresa S.A.", "EMPRESA X LTDA; OUTRA EMPRESA SA", "Empresa X Ltda, Outra Empresa SA (subsidiária)"):
+        p = _previa()
+        p["processo"]["reclamado"]["nome"] = junto
+        g, s = P.aplicar(p, {"ATIVO": PARTES["ATIVO"], "PASSIVO": duas})
+        assert s["reclamado"] == "preenchido_nome_diferente", (junto, s)
+        assert g["processo"]["reclamado"]["doc_fiscal"]["numero"] == CNPJ
+    # nenhum nome do polo dentro do nome da prévia: continua sem escolher
+    p = _previa()
+    p["processo"]["reclamado"]["nome"] = "Terceira Empresa e Quarta Empresa"
+    assert P.aplicar(p, {"ATIVO": PARTES["ATIVO"], "PASSIVO": duas})[1]["reclamado"] == "mais_de_uma_parte"

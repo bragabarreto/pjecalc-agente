@@ -93,6 +93,15 @@ def _escolher(nome_previa: str, partes) -> tuple[dict | None, str]:
         # Todos os nomes têm de estar no PJe, um a um: senão a junção é outra coisa.
         if all(len(a) == 1 for a in achadas):
             return achadas[0][0], "nome_diferente"
+    # Reclamadas juntas no campo com outro separador ("A e B", "A; B", "A, B"):
+    # vale a parte do polo cujo nome aparece PRIMEIRO dentro do nome da
+    # prévia (caixa de melhorias, registro 9). Nome curto demais não decide.
+    todo = _nome(nome_previa)
+    dentro = sorted((todo.find(_nome(p.get("nome"))), i) for i, p in enumerate(partes)
+                    if len(_nome(p.get("nome"))) >= 8 and _nome(p.get("nome")) in todo)
+    # Com a barra, a regra de cima já decidiu (todos os nomes têm de estar no PJe).
+    if len(nomes) <= 1 and dentro and (len(dentro) == 1 or dentro[0][0] < dentro[1][0]):
+        return partes[dentro[0][1]], "nome_diferente"
     return None, "mais_de_uma_parte"
 
 
