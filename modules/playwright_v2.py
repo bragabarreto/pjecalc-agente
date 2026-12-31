@@ -4338,6 +4338,16 @@ class PlaywrightAutomatorV2:
                 " — as ocorrências de PA NÃO deferido ficam ATIVAS: zere-as no "
                 "PJE-Calc antes de incorporar (#80-DS)"
             )
+            # Caixa de melhorias, registro 18: o aviso ficava só no registro da
+            # execução, e o resultado dizia "ok". Vai às pendências do escopo.
+            if not hasattr(self, "_pendencias_escopo"):
+                self._pendencias_escopo = []
+            self._pendencias_escopo.append({
+                "verba": nome, "janela": f"{pi}–{pf}",
+                "motivo": (f"conferência do escopo das férias ABORTADA: {len(elegiveis)} período(s) "
+                           f"aquisitivo(s) esperado(s) × {len(linhas)} linha(s) na grade. Nada foi zerado: "
+                           "confira no PJE-Calc se há ocorrência de período não deferido. Com aviso prévio "
+                           "indenizado, a linha a mais pode ser só o avo da projeção, que é devido")})
             return
         fora = []
         for k2, r in enumerate(linhas):
