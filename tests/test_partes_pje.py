@@ -230,3 +230,19 @@ def test_correcao_pede_o_resumo_em_texto():
     src = open("modules/webapp_extracao.py", encoding="utf-8").read()
     corpo = src.split("def _worker_correcao")[1].split("\ndef ")[0]
     assert "NÃO gere o JSON ainda" in corpo and corpo.index("NÃO gere o JSON") < corpo.index("_chamar_claude")
+
+
+def test_reclamadas_juntas_no_campo_com_outro_separador():
+    """Caixa de melhorias, registro 9: com os nomes das reclamadas juntos no
+    campo, o envio era recusado por não haver parte com nome igual."""
+    duas = [{"nome": "Outra Empresa SA", "documento": "11444777000161"}, {"nome": "EMPRESA X LTDA", "documento": CNPJ}]
+    for junto in ("Empresa X Ltda. e Outra Empresa S.A.", "EMPRESA X LTDA; OUTRA EMPRESA SA", "Empresa X Ltda, Outra Empresa SA (subsidiária)"):
+        p = _previa()
+        p["processo"]["reclamado"]["nome"] = junto
+        g, s = P.aplicar(p, {"ATIVO": PARTES["ATIVO"], "PASSIVO": duas})
+        assert s["reclamado"] == "preenchido_nome_diferente", (junto, s)
+        assert g["processo"]["reclamado"]["doc_fiscal"]["numero"] == CNPJ
+    # nenhum nome do polo dentro do nome da prévia: continua sem escolher
+    p = _previa()
+    p["processo"]["reclamado"]["nome"] = "Terceira Empresa e Quarta Empresa"
+    assert P.aplicar(p, {"ATIVO": PARTES["ATIVO"], "PASSIVO": duas})[1]["reclamado"] == "mais_de_uma_parte"
