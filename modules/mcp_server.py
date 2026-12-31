@@ -1446,13 +1446,16 @@ def _gravar_partes(codigo: str, corpo: bytes) -> tuple[int, dict]:
     vigente = sigilo_sessao.marcar(sid, marca, "pje:partes")
     nova, situacao = partes_pje.aplicar(previa, partes)
     capa = partes_pje.aplicar_capa(nova, d.get("capa"))
+    demais = partes_pje.aplicar_demais(nova, partes)
     gravou = any(s.startswith("preenchido") for s in list(situacao.values()) + list(capa.values()))
     desfeita = gravou and bool((previa.get("meta") or {}).get("confirmada"))
     if gravou:
         nova.setdefault("meta", {})["confirmada"] = False
+    if gravou or demais:           # só as demais reclamadas não desfazem a confirmação: não entram no cálculo
         _save_previa(sid, nova)
     logger.info("mcp: partes da prévia %s recebidas do PJe: %s", sid, situacao)
     return 200, {"situacao": situacao, "capa": capa, "confirmacao_desfeita": desfeita,
+                 "demais_reclamadas": demais,
                  "sem_empregador_cs": not previa.get("empregador_cs"), "sigilo": vigente}
 
 

@@ -246,3 +246,36 @@ def test_reclamadas_juntas_no_campo_com_outro_separador():
     p = _previa()
     p["processo"]["reclamado"]["nome"] = "Terceira Empresa e Quarta Empresa"
     assert P.aplicar(p, {"ATIVO": PARTES["ATIVO"], "PASSIVO": duas})[1]["reclamado"] == "mais_de_uma_parte"
+
+
+def test_demais_reclamadas_do_polo_ficam_na_previa_so_com_o_nome(cen):
+    """Caixa de melhorias, registro 9: o cálculo leva uma reclamada; as outras
+    do polo passivo se perdiam."""
+    polo = PARTES["PASSIVO"] + [{"nome": "Outra Empresa SA", "documento": "11444777000161"},
+                                {"nome": "Município de Exemplo", "documento": ""}]
+    r = cen.anon.post(f"/mcp/partes/{cen.bilhete()}", json={"numero": NUM, "partes": {"ATIVO": PARTES["ATIVO"], "PASSIVO": polo}})
+    assert r.status_code == 200, r.text
+    assert r.json()["demais_reclamadas"] == 2 and "11444777" not in r.text and "11.444.777" not in r.text
+    proc = cen.loja[cen.sid]["processo"]
+    assert proc["demais_reclamadas"] == [{"nome": "Outra Empresa SA", "responsabilidade": "NAO_INFORMADA"},
+                                         {"nome": "Município de Exemplo", "responsabilidade": "NAO_INFORMADA"}]
+    assert "11444777" not in str(proc["demais_reclamadas"])
+    # de novo: não repete; e o que o usuário já ajustou fica
+    proc["demais_reclamadas"][0]["responsabilidade"] = "SUBSIDIARIA"
+    g = __import__("copy").deepcopy(cen.loja[cen.sid])
+    assert P.aplicar_demais(g, {"PASSIVO": polo}) == 0 and g["processo"]["demais_reclamadas"][0]["responsabilidade"] == "SUBSIDIARIA"
+    # uma reclamada só, ou a do cálculo não reconhecida no polo: nada
+    g = _previa()
+    assert P.aplicar_demais(g, PARTES) == 0 and "demais_reclamadas" not in g["processo"]
+    g["processo"]["reclamado"]["nome"] = "Nome que não está no polo"
+    assert P.aplicar_demais(g, {"PASSIVO": polo}) == 0
+    # o esquema guarda a lista e recusa responsabilidade inventada
+    import importlib, pytest as _pt
+    Proc = importlib.import_module("modules.webapp_v2").PreviaCalculoV2.model_fields["processo"].annotation
+    D = Proc.model_fields["demais_reclamadas"].annotation.__args__[0]
+    assert D(nome="X", responsabilidade="SOLIDARIA").model_dump()["responsabilidade"] == "SOLIDARIA"
+    with _pt.raises(Exception):
+        D(nome="X", responsabilidade="TOTAL")
+    from modules.extraction_v2 import SYSTEM_PROMPT_V2
+    assert "demais_reclamadas" in SYSTEM_PROMPT_V2
+

@@ -127,7 +127,14 @@ Sua tarefa é analisar uma sentença trabalhista e extrair TODOS os dados necess
     "doc_previdenciario": {"tipo": "PIS|PASEP|NIT", "numero": null},
     "advogados": [{"nome": "...", "oab": "12345/CE", "doc_fiscal_tipo": "CPF", "doc_fiscal_numero": "..."}]
   },
-  "reclamado": { ... mesmo formato ... }
+  "reclamado": { ... mesmo formato ... },
+  "demais_reclamadas": [{"nome": "...", "responsabilidade": "SOLIDARIA|SUBSIDIARIA|NAO_INFORMADA", "observacao": null}]
+
+⚠ MAIS DE UMA RECLAMADA: `reclamado` leva UMA só, a devedora principal (o
+PJE-Calc aceita uma), com o nome dela sozinho, sem juntar as outras. As demais
+vão em `demais_reclamadas`, só com o nome e a responsabilidade que a sentença
+fixou (solidária ou subsidiária; `observacao` para limite de período ou de
+parcelas). Sem documento. Com uma reclamada só, lista vazia.
 
 ⚠ `doc_fiscal.numero`: quando o CPF/CNPJ NÃO constar na sentença nem nos
 documentos anexados, emita `""` (string vazia — NUNCA null). O documento
