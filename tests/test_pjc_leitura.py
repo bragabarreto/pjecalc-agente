@@ -362,3 +362,31 @@ def test_totais_sem_quadro_no_pjc_e_soma_sem_arredondar_por_mes():
     assert t["bruto_devido_ao_reclamante"] == 8452.89 and "liquido_exequente" not in t
     assert "relatório" in t["nota"] and t["honorarios"][0]["valor"] == 845.29
     assert L.conferir_valores(PREVIA, r)["ok"]
+
+
+def test_ferias_indenizadas_fora_da_base_do_fgts_e_honorarios_com_fgts_nao_sao_divergencia():
+    """Caixa de melhorias, registro 15: o PJE-Calc tira da base do FGTS as
+    férias indenizadas e o abono, e a base dos honorários pode somar o FGTS a
+    depositar. Nenhum dos dois é erro do cálculo."""
+    r = L.resumo(_pjc())
+    mes = r["fgts"]["competencias"][-1]["competencia"]
+    r["verbas"].append({
+        "nome": "FÉRIAS + 1/3", "tipo": "principal calculada", "ativa": True, "periodo": "",
+        "ocorrencia_de_pagamento": None, "gerar_principal": None, "compor_principal": "SIM",
+        "incidencias": {"fgts": True, "cs_inss": False, "irpf": False},
+        "total": {"devido": 500.0, "pago": 0.0, "diferenca": 500.0},
+        "ocorrencias": [{"data": "", "competencia": mes, "devido": 500.0, "pago": 0.0, "diferenca": 500.0}]})
+    cv = L.conferir_valores(PREVIA, r)
+    assert not [p for p in cv["pendencias"] if p["tipo"] == "fgts_base"], cv["pendencias"]
+    assert cv["numeros"]["fgts"]["base_esperada"]["ferias_e_abono"] == 500.0
+    # base maior que a esperada com as férias continua sendo divergência
+    r["fgts"]["total"]["base_verbas"] += 900.0
+    assert [p for p in L.conferir_valores(PREVIA, r)["pendencias"] if p["tipo"] == "fgts_base"]
+    # honorários sobre o bruto somado ao FGTS a depositar: aceito
+    r = L.resumo(_pjc())
+    r["honorarios"][0]["base"] = round(r["honorarios"][0]["base"] + r["totais"]["fgts_a_depositar"], 2)
+    r["honorarios"][0]["valor"] = round(r["honorarios"][0]["base"] * r["honorarios"][0]["aliquota_pct"] / 100, 2)
+    assert not [p for p in L.conferir_valores(PREVIA, r)["pendencias"]
+                if p["tipo"] == "honorarios" and "bruto" in p["campo"]]
+    r["honorarios"][0]["base"] += 123.0
+    assert [p for p in L.conferir_valores(PREVIA, r)["pendencias"] if p["tipo"] == "honorarios"]

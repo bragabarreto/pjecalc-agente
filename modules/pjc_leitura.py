@@ -645,12 +645,21 @@ def conferir_valores(previa: dict, res: dict) -> dict:
                     if o["fgts"] is not False:  # mês desmarcado na ocorrência não vai à base
                         esp_h[o["competencia"]] = esp_h.get(o["competencia"], 0.0) + (o["valor"] or 0.0)
         esp_v: dict[str, float] = {}
+        # Férias indenizadas e abono pecuniário não entram na base do FGTS, e o
+        # PJE-Calc os tira mesmo com a incidência marcada na verba (caixa de
+        # melhorias, registro 15). O arquivo não diz qual ocorrência de férias é
+        # indenizada: a parte das férias fica à parte, e a base encontrada é
+        # aceita em qualquer ponto entre "sem as férias" e "com as férias".
+        esp_fer: dict[str, float] = {}
         for v in verbas:
             if not v["ativa"] or v["nome"] not in com_fgts or v.get("compor_principal") == "NAO":
                 continue
+            fer = _chave(v["nome"]).startswith(("FERIAS", "ABONO PECUNIARIO"))
             for o in v["ocorrencias"]:
                 if o.get("ativa") is not False:
                     esp_v[o["competencia"]] = esp_v.get(o["competencia"], 0.0) + o["diferenca"]
+                    if fer:
+                        esp_fer[o["competencia"]] = esp_fer.get(o["competencia"], 0.0) + max(o["diferenca"], 0.0)
         meses = [o["competencia"] for o in fg["competencias"]]
         dentro = set(meses)
         rec = {r.get("competencia"): float(r.get("valor_brl") or 0)
@@ -668,21 +677,23 @@ def conferir_valores(previa: dict, res: dict) -> dict:
             if v is not None and (enc is None or abs(enc - v) > TOLERANCIA):
                 _p("fgts_base", "FGTS", "base do histórico (mês incompleto)", v,
                    enc if enc is not None else "competência não existe no PJC", m)
-        por_mes, t_eh, t_ev = [], 0.0, 0.0
+        por_mes, t_eh, t_ev, t_fer = [], 0.0, 0.0, 0.0
         for o in fg["competencias"]:
             m = o["competencia"]
             eh, ev = round(esp_h.get(m, 0.0), 2), round(max(esp_v.get(m, 0.0), 0.0), 2)
             t_eh, t_ev = t_eh + eh, t_ev + ev
+            fer = round(min(esp_fer.get(m, 0.0), ev), 2)
+            t_fer += fer
             # Histórico: com "Proporcionalizar FGTS", o PJE-Calc reduz a base nas
             # pontas, nas férias gozadas e nas faltas — o valor mensal bruto
             # não é o esperado. Só a PRESENÇA é conferida: mês com histórico
             # com FGTS e base zero, ou base sem histórico com FGTS.
             if m not in bases and (eh > TOLERANCIA) != (o["base_historico"] > TOLERANCIA):
                 _p("fgts_base", "FGTS", "base do histórico", eh, o["base_historico"], m)
-            if abs(ev - o["base_verbas"]) > TOLERANCIA:
+            if not (ev - fer - TOLERANCIA <= o["base_verbas"] <= ev + TOLERANCIA):
                 por_mes.append({"competencia": m, "esperada": ev, "encontrada": o["base_verbas"]})
         fora = round(sum(max(x, 0.0) for m, x in esp_v.items() if m not in dentro), 2)
-        t_eh, t_ev = round(t_eh, 2), round(t_ev, 2)
+        t_eh, t_ev, t_fer = round(t_eh, 2), round(t_ev, 2), round(t_fer, 2)
         tot = fg["total"]
         numeros["fgts"] = {
             "base_encontrada": {"historico": tot["base_historico"], "verbas": tot["base_verbas"], "total": tot["base"]},
@@ -702,7 +713,11 @@ def conferir_valores(previa: dict, res: dict) -> dict:
             numeros["fgts"]["verbas_fora_das_competencias_do_fgts"] = fora
         if sem_decisao & com_fgts:
             numeros["fgts"]["incidencia_tomada_do_pjc"] = sorted(sem_decisao & com_fgts)
-        if abs(t_ev - tot["base_verbas"]) > TOLERANCIA:
+        if t_fer:
+            numeros["fgts"]["base_esperada"]["ferias_e_abono"] = t_fer
+            numeros["fgts"]["criterio"] += (". Férias indenizadas e abono pecuniário não entram na base do FGTS: "
+                                           "a base encontrada é aceita entre a esperada sem as férias e a esperada com elas")
+        if not (t_ev - t_fer - TOLERANCIA <= tot["base_verbas"] <= t_ev + TOLERANCIA):
             _p("fgts_base", "FGTS", "base das verbas (total)", t_ev, tot["base_verbas"])
         for d in por_mes[:60]:
             _p("fgts_base", "FGTS", "base das verbas", d["esperada"], d["encontrada"], d["competencia"])
@@ -724,6 +739,10 @@ def conferir_valores(previa: dict, res: dict) -> dict:
     if tt.get("liquido_exequente") is not None:  # só no .PJC que traz o quadro de totais (2.14.0)
         bruto = round((tt.get("liquido_exequente") or 0) + (tt.get("inss_reclamante") or 0)
                       + (tt.get("imposto_de_renda") or 0), 2)
+    # O FGTS a depositar (com a multa de 40%) não está no líquido. O PJE-Calc
+    # ora o soma à base dos honorários, ora não, conforme o cálculo: as duas
+    # bases são aceitas (caixa de melhorias, registro 15).
+    bruto_com_fgts = None if bruto is None else round(bruto + (tt.get("fgts_a_depositar") or 0), 2)
     hon_previa = list(previa.get("honorarios") or [])
     numeros["honorarios"] = []
     for h in res.get("honorarios") or []:
@@ -758,7 +777,8 @@ def conferir_valores(previa: dict, res: dict) -> dict:
             if h["valor"] is not None and abs(esp - h["valor"]) > TOLERANCIA:
                 _p("honorarios", item, "valor (base × alíquota)", esp, h["valor"])
             if (h["base_para_apuracao"] == "BRUTO" and h["devedor"] == "RECLAMADO"
-                    and bruto is not None and abs(bruto - h["base"]) > TOLERANCIA):
+                    and bruto is not None and abs(bruto - h["base"]) > TOLERANCIA
+                    and abs(bruto_com_fgts - h["base"]) > TOLERANCIA):
                 _p("honorarios", item, "base (bruto devido ao reclamante)", bruto, h["base"])
     for x in hon_previa:
         _p("honorarios", f"{_enum(x.get('tipo_honorario') or x.get('tipo'))} ({_enum(x.get('tipo_devedor') or x.get('devedor'))})",
