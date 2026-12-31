@@ -851,6 +851,10 @@ def conferir_valores(previa: dict, res: dict) -> dict:
         cr = cu["conhecimento_reclamado"]
         if tipo_p and cr["tipo"] and tipo_p != cr["tipo"]:
             _p("custas", "Custas de conhecimento (reclamado)", "tipo", tipo_p, cr["tipo"])
+        # Custas em valor fixo: o valor da prévia tem de estar no PJC (registro 7).
+        vi = cp.get("valor_conhecimento_reclamado_brl")
+        if tipo_p == "INFORMADA" and vi is not None and abs(float(vi) - (cr["valor"] or 0.0)) > TOLERANCIA:
+            _p("custas", "Custas de conhecimento (reclamado)", "valor informado", round(float(vi), 2), cr["valor"])
         if cr["tipo"] == "CALCULADA_2_POR_CENTO" and cu["base"] is not None and cr["valor"] is not None:
             esp = cu["base"] * 0.02
             if cr["piso"]:
@@ -860,7 +864,8 @@ def conferir_valores(previa: dict, res: dict) -> dict:
             if abs(round(esp, 2) - cr["valor"]) > TOLERANCIA:
                 _p("custas", "Custas de conhecimento (reclamado)", "valor (2% da base)", round(esp, 2), cr["valor"])
             if (cu["base_para_calculadas"] == "BRUTO_DEVIDO_AO_RECLAMANTE" and bruto is not None
-                    and abs(bruto - cu["base"]) > TOLERANCIA):
+                    and abs(bruto - cu["base"]) > TOLERANCIA
+                    and abs(bruto_com_fgts - cu["base"]) > TOLERANCIA):
                 _p("custas", "Custas", "base (bruto devido ao reclamante)", bruto, cu["base"])
     if bruto is not None:
         numeros["bruto_devido_ao_reclamante"] = bruto

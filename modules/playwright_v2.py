@@ -16477,6 +16477,27 @@ class PlaywrightAutomatorV2:
         self._marcar_radio("tipoDeCustasDeLiquidacao", c.custas_liquidacao)
         self._aguardar_ajax(3000); self._page.wait_for_timeout(800)
 
+        # Custas em valor fixo (INFORMADA): o campo do valor só existe depois
+        # do re-render do radio. Ids de custas-judiciais.xhtml. Sem valor na
+        # prévia, avisa: a INFORMADA sem valor sai zerada (caixa, registro 7).
+        for _tipo, _campo, _dom, _rot in (
+            (c.custas_conhecimento_reclamado, "valor_conhecimento_reclamado_brl", "valorConhecimentoDoReclamado", "conhecimento (reclamado)"),
+            (c.custas_conhecimento_reclamante, "valor_conhecimento_reclamante_brl", "valorDeConhecimentoDoReclamante", "conhecimento (reclamante)"),
+            (c.custas_liquidacao, "valor_liquidacao_brl", "valorCustasDeLiquidacao", "liquidação"),
+        ):
+            if str(_tipo or "").upper() != "INFORMADA":
+                continue
+            _v = getattr(c, _campo, None)
+            if _v in (None, ""):
+                self.log(f"  ⚠ custas de {_rot} INFORMADA sem valor na prévia — o PJE-Calc ficará com zero; informe o valor")
+                continue
+            try:
+                self._page.wait_for_selector(f"input[id$=':{_dom}']", state="visible", timeout=8000)
+                self._preencher(_dom, _fmt_br(float(_v)), obrigatorio=False)
+                self.log(f"  ✓ custas de {_rot} informadas = {_fmt_br(float(_v))}")
+            except Exception as _e:
+                self.log(f"  ⚠ custas de {_rot}: não preencheu o valor informado ({str(_e)[:100]}) — lance à mão no PJE-Calc")
+
         # Preencher dataVencimento* — validador do PJE-Calc exige data não-nula
         # quando o tipo correspondente é CALCULADA/INFORMADA.
         _dt_venc = (

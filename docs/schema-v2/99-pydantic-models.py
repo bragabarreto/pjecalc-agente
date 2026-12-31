@@ -1423,6 +1423,12 @@ class CustasJudiciais(BaseModel):
     custas_conhecimento_reclamante: Literal["NAO_SE_APLICA", "CALCULADA_2_POR_CENTO", "INFORMADA"] = "NAO_SE_APLICA"
     custas_conhecimento_reclamado: Literal["NAO_SE_APLICA", "CALCULADA_2_POR_CENTO", "INFORMADA"] = "CALCULADA_2_POR_CENTO"
     custas_liquidacao: Literal["NAO_SE_APLICA", "CALCULADA_MEIO_POR_CENTO", "INFORMADA"] = "NAO_SE_APLICA"
+    # Custas em valor fixo arbitrado na sentença (tipo INFORMADA): o valor de
+    # cada uma. Sem o valor, a INFORMADA vai ao PJE-Calc zerada (caixa de
+    # melhorias, registro 7).
+    valor_conhecimento_reclamado_brl: Optional[float] = None
+    valor_conhecimento_reclamante_brl: Optional[float] = None
+    valor_liquidacao_brl: Optional[float] = None
     data_vencimento_fixas: Optional[str] = None
     qtd_atos: dict = Field(default_factory=dict)
     autos: list = Field(default_factory=list)

@@ -2809,6 +2809,8 @@ critério da sentença não for nenhuma delas, APURE o valor e lance como INFORM
 
 **CUSTAS — base (20/12/2026).** "2% sobre o valor da condenação" = `custas_judiciais.base_para_calculadas: "BRUTO_DEVIDO_AO_RECLAMANTE"` (padrão): já inclui as verbas e as multas devidas ao reclamante. NUNCA use `BRUTO_DEVIDO_AO_RECLAMANTE_MAIS_DEBITOS_RECLAMADO` para isso — essa opção soma também os honorários devidos pelo reclamado, o INSS patronal e as multas devidas a terceiros.
 
+**CUSTAS — valor fixo (31/12/2026).** Quando a sentença ARBITRA as custas em valor certo ("custas de R$ 400,00, pela reclamada"), e não em percentual sobre a condenação, use `custas_conhecimento_reclamado: "INFORMADA"` com `valor_conhecimento_reclamado_brl: 400.00` (ou os campos do reclamante, se as custas forem dele: `custas_conhecimento_reclamante: "INFORMADA"` e `valor_conhecimento_reclamante_brl`). "Custas de 2% sobre o valor da condenação, no importe de R$ X" continua sendo `CALCULADA_2_POR_CENTO`: o valor ali é só a estimativa. Custas dispensadas ou isentas = `NAO_SE_APLICA`.
+
 ## 8.6 Correção, Juros e Multa — `correcao_juros_multa`
 Expandido para espelhar o XHTML inteiro. Defaults pós-ADC 58:
 ```json
