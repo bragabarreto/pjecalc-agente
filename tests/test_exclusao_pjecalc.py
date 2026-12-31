@@ -161,11 +161,16 @@ def test_encerramento_agenda_a_exclusao_e_guarda_o_resultado(cen, loja, monkeypa
     # chamada repetida: tenta de novo só o que faltou
     monkeypatch.setattr(X, "excluir", lambda p, n, **k: pedidos.append((p, n)) or {"excluidos": n, "ausentes": [], "falhas": {}})
     txt, erro = cen.usa("pjecalc_encerrar_sigiloso", sessao=cen.sid, baixei_os_arquivos=True, confirmado_pelo_usuario=True)
-    assert not erro and "já estava encerrado" in txt and "de novo" in txt
+    assert not erro and "já estava encerrado" in txt
+    assert "FALHOU" in txt and "continua na busca depois de Excluir" in txt and "Nova tentativa" in txt
     _espera_fim(cen.sid)
     assert pedidos[-1] == (NUM, ["980"]) and X.estado(cen.sid)["estado"] == "excluido"
     txt, _ = cen.usa("pjecalc_encerrar_sigiloso", sessao=cen.sid, baixei_os_arquivos=True, confirmado_pelo_usuario=True)
     assert "também foi excluído de dentro do PJE-Calc" in txt and len(pedidos) == 2
+    # encerrado: as leituras dizem isso, e não que o arquivo "ainda não foi gerado"
+    for ferramenta in ("pjecalc_resultado", "pjecalc_ler_pjc"):
+        txt, erro = cen.usa(ferramenta, sessao=cen.sid)
+        assert erro and "ENCERRADO" in txt, (ferramenta, txt)
 
 
 def test_sem_numero_registrado_nada_e_excluido(cen, loja, monkeypatch):

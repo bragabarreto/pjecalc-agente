@@ -1344,9 +1344,15 @@ def _t_encerrar_sigiloso(args: dict, base: str) -> str:
                              "baixei_os_arquivos e confirmado_pelo_usuario verdadeiros.")
     from modules import exclusao_pjecalc
     if encerramento.encerrada(sid):                      # chamada repetida: só o que falta no PJE-Calc
+        antes = exclusao_pjecalc.frase(sid)              # o resultado da tentativa anterior vem ANTES de tentar de novo
+        falhou = exclusao_pjecalc.estado(sid).get("estado") == "falhou"
         if not exclusao_pjecalc.em_curso(sid) and exclusao_pjecalc.retomar(sid):
-            return "Este cálculo já estava encerrado. A exclusão de dentro do PJE-Calc foi posta para rodar de novo."
-        return "Este cálculo já estava encerrado. " + exclusao_pjecalc.frase(sid)
+            if falhou:
+                return "Este cálculo já estava encerrado. " + antes + " Nova tentativa posta para rodar agora."
+            return ("Este cálculo já estava encerrado. A exclusão de dentro do PJE-Calc não estava rodando "
+                    "(o serviço reiniciou antes de ela terminar) e foi posta para rodar de novo. "
+                    "Chame esta ferramenta de novo em alguns minutos para saber o resultado.")
+        return "Este cálculo já estava encerrado. " + antes
     try:
         r = encerramento.encerrar(sid)
     except encerramento.NaoPode as e:
@@ -2153,6 +2159,7 @@ def _t_resultado(args: dict, base: str) -> str:
         except Exception:
             pass
     else:
+        _recusa_encerrado(sid)
         partes.append("O .PJC ainda não foi gerado.")
         runner = webapp._automacao_runners.get(sid)
         if runner is not None and runner.done:
@@ -2219,6 +2226,13 @@ def _execucoes(sid: str) -> list[dict]:
     return L.execucoes_da_sessao(sid, (_calculo(sid) or {}).get("pjc"))
 
 
+def _recusa_encerrado(sid: str) -> None:
+    from modules import encerramento
+    if encerramento.encerrada(sid):
+        raise ErroFerramenta("Este cálculo foi ENCERRADO (sigiloso): os arquivos foram apagados do servidor e a chave "
+                             "descartada. Não há mais .PJC nem relatório para ler ou baixar por aqui.")
+
+
 def _linha_execucao(e: dict) -> str:
     return (f"{e['n']}. .PJC gravado em {e.get('gerado') or '?'} (horário de Brasília)"
             + (f" (execução iniciada em {e['inicio']})" if e.get("inicio") else "")
@@ -2229,6 +2243,7 @@ def _execucao_pedida(sid: str, qual, execs: list[dict] | None = None) -> tuple[d
     from modules import pjc_leitura as L
     execs = _execucoes(sid) if execs is None else execs
     if not execs:
+        _recusa_encerrado(sid)
         raise ErroFerramenta("Esta sessão ainda não tem .PJC gerado. Veja pjecalc_status.")
     e = L.escolher_execucao(execs, qual)
     if e is None:
