@@ -75,3 +75,27 @@ def test_esquema_tem_o_campo_e_prompt_ensina():
     R = W.PreviaCalculoV2.model_fields["verbas_principais"].annotation.__args__[0].model_fields["reflexos"].annotation.__args__[0]
     ov = [a for a in R.model_fields["parametros_override"].annotation.__args__ if a is not type(None)][0]
     assert "bases_adicionais" in ov.model_fields
+
+
+def test_verba_que_nao_e_hora_extra_nao_e_dividida_pelo_texto():
+    """Caixa de melhorias, registro 4: Tema 9 citado e diferença de
+    remuneração variável com reflexo em repouso e em 13º."""
+    d = _previa("01/01/2022", "30/06/2024")
+    v = d["verbas_principais"][0]
+    v.update(nome_sentenca="diferenças de remuneração variável", nome_pjecalc="DIFERENÇA DE REMUNERAÇÃO VARIÁVEL",
+             expresso_alvo="DIFERENÇA SALARIAL")
+    antes = copy.deepcopy(d)
+    _norm_oj_394(d, SENT)
+    assert d == antes
+    # a que a extração marcou de propósito segue dividida
+    v["reflexos"][1]["parametros_override"] = {"bases_adicionais": [RSR]}
+    _norm_oj_394(d, SENT)
+    assert len(d["verbas_principais"]) == 2
+    # horas extras e a outra verba, juntas: só as horas extras se dividem
+    d = _previa("01/01/2022", "30/06/2024")
+    outra = copy.deepcopy(antes["verbas_principais"][0])
+    outra["id"] = "v2"
+    d["verbas_principais"].append(outra)
+    _norm_oj_394(d, SENT)
+    assert [x["nome_pjecalc"] for x in d["verbas_principais"]] == [
+        "HORAS EXTRAS 50%", "HORAS EXTRAS 50% - OJ 394", "DIFERENÇA DE REMUNERAÇÃO VARIÁVEL"]

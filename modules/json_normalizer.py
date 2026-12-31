@@ -3502,6 +3502,20 @@ def _oj394_tipo_reflexo(r: dict) -> str:
     return ""
 
 
+def _oj394_eh_hora_extra(v: dict) -> bool:
+    """A verba é de horas extras? A OJ 394 trata da integração das HORAS EXTRAS
+    habituais no repouso. Caixa de melhorias, registro 4 (30/12/2026): com o
+    Tema 9 citado no texto, uma diferença de remuneração variável de valor
+    mensal foi dividida em 20/03/2023, março ficou nas duas verbas e o repouso
+    passou a repercutir sem determinação da sentença."""
+    for chave in ("nome_pjecalc", "expresso_alvo", "nome_sentenca"):
+        n = _sa_upper(v.get(chave))
+        if any(s in n for s in ("HORA EXTRA", "HORAS EXTRAS", "HORAS SUPLEMENTARES",
+                                "SOBREJORNADA", "SOBRELABOR", "EXTRAORDINARI")):
+            return True
+    return False
+
+
 def _norm_oj_394(data: dict[str, Any], sentenca_texto: str | None = None) -> None:
     """OJ 394 da SDI-1 (redação de 2023): o repouso majorado pelas horas extras
     entra na BASE dos reflexos em 13º, férias e aviso — só para horas extras
@@ -3570,7 +3584,9 @@ def _norm_oj_394(data: dict[str, Any], sentenca_texto: str | None = None) -> Non
         tipos = [_oj394_tipo_reflexo(r) for r in (v.get("reflexos") or []) if isinstance(r, dict)]
         if "RSR" not in tipos or "ALVO" not in tipos:
             continue
-        if not (pelo_texto or _marcada(v)):
+        # Pelo texto da sentença, só as horas extras; a verba que a extração
+        # marcou de propósito (repouso nas bases adicionais) segue valendo.
+        if not (_marcada(v) or (pelo_texto and _oj394_eh_hora_extra(v))):
             continue
         p = v["parametros"]
         ini, fim = _fer_parse(p.get("periodo_inicio")), _fer_parse(p.get("periodo_fim"))
