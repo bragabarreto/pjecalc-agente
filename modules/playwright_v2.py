@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any, Callable
@@ -88,6 +89,25 @@ def _cnj_digito_esperado(cnj: dict) -> "str | None":
 
 
 # ─── Classe principal ──────────────────────────────────────────────────────
+
+
+class NumeroDoProcessoInvalido(RuntimeError):
+    """Dígito verificador errado: o PJE-Calc recusa o cálculo, e nenhuma fase seguinte tem o que fazer."""
+
+
+def _item_de_recentes_para_registro(texto: str, proprio: str) -> str:
+    """Item da lista de Recentes como vai ao registro da execução.
+
+    A lista traz o número do processo e o nome da parte de TODOS os cálculos do
+    PJE-Calc. No registro de um cálculo só entra o item do próprio processo; dos
+    demais fica o número do cálculo (o outro pode correr em segredo de justiça).
+    """
+    texto = (texto or "").strip()
+    limpo = re.sub(r"[.\-/\s]", "", texto)
+    if proprio and re.sub(r"[.\-/\s]", "", proprio) in limpo:
+        return texto[:80]
+    m = re.match(r"\s*(\d+)\s*/", texto)
+    return (m.group(1) + " / " if m else "") + "(outro cálculo)"
 
 
 class PrecisaLiquidarDeNovo(RuntimeError):
@@ -315,6 +335,8 @@ class PlaywrightAutomatorV2:
                 return
             try:
                 fn()
+            except NumeroDoProcessoInvalido:
+                raise           # sem cálculo gravado, as demais fases rodariam no vazio
             except Exception as e:
                 import traceback
                 self.log(f"⚠ {nome} falhou: {type(e).__name__}: {str(e)[:200]}")
@@ -1770,6 +1792,9 @@ class PlaywrightAutomatorV2:
                 }
                 return result;
             }""")
+            for _d in _diag_selects or []:      # a lista de Recentes traz partes e processos de outros cálculos
+                if re.match(r"\s*\d+\s*/", _d.get("first") or ""):
+                    _d["first"] = _d["blob"] = "(lista de cálculos)"
             self.log(f"  [DIAG-recentes] selects={_diag_selects}")
 
             _SELECT_RECENTES_JS = """() => {
@@ -1906,14 +1931,14 @@ class PlaywrightAutomatorV2:
             if found_idx is None:
                 # Log all Recentes items for diagnostics
                 all_texts = [
-                    (options.nth(i).text_content() or "").strip()[:80]
+                    _item_de_recentes_para_registro(options.nth(i).text_content() or "", num)
                     for i in range(min(n_opts, 10))
                 ]
                 self.log(f"  ⚠ Processo {num} não encontrado nos Recentes ({n_opts} itens)")
                 self.log(f"  ℹ Recentes items: {all_texts}")
                 return False
 
-            opt_text_chosen = (options.nth(found_idx).text_content() or "").strip()[:60]
+            opt_text_chosen = _item_de_recentes_para_registro(options.nth(found_idx).text_content() or "", num)
             self.log(f"  → Recentes: tentando reabrir item {found_idx+1}/{n_opts}: '{opt_text_chosen}'")
             opt_el = options.nth(found_idx)
             opt_el.click()
@@ -2217,7 +2242,7 @@ class PlaywrightAutomatorV2:
                 f"inválido (o correto seria {_dv}) — o PJE-Calc recusa o cálculo. "
                 f"Corrija o número na prévia e execute de novo."
             )
-            raise RuntimeError(
+            raise NumeroDoProcessoInvalido(
                 f"Número do processo com dígito verificador inválido: "
                 f"{proc.numero_processo} (esperado {_dv})"
             )
