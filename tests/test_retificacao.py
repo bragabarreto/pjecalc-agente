@@ -1,0 +1,437 @@
+"""Retificar cálculo (embargos de declaração): comparação com a planilha dos autos,
+origem do .PJC, plano, recusa sem o sim do usuário, original intacto, separação
+entre índice novo e correção, sigilo antes e depois do encerramento.
+
+Processo e partes fictícios. O PJE-Calc é substituído por um dublê: a função
+nunca monta .PJC — só entrega uma cópia ao acionador e confere o que ele devolve.
+"""
+import datetime as dt
+import hashlib
+import io
+import json
+import re
+import zipfile
+
+import pytest
+
+from modules import cofre_sessao as C
+from modules import encerramento as E
+from modules import pjc_leitura as L
+from modules import retificacao as R
+from modules import sigilo_sessao as S
+from tests.test_cofre_sessao import loja  # noqa: F401
+from tests.test_partes_pje import NUM, cen  # noqa: F401
+from tests.test_webapp_mcp import amb  # noqa: F401
+
+BRT = dt.timezone(dt.timedelta(hours=-3))
+VERBA = "HORAS EXTRAS 50%"
+BRUTO = 8452.89
+INDICE, CORRECAO = 120.00, -310.50          # o que o dublê do PJE-Calc acrescenta ao bruto em cada liquidação
+AUTOS = {"numero_calculo": "7", "data_liquidacao": "11/12/2026",
+         "totais": {"Bruto Devido ao Reclamante": BRUTO, "Líquido Devido ao Reclamante": 8000.00}}
+AJUSTES = [{"verba": "horas extras 50%", "competencia": "11/2025", "campo": "quantidade", "valor": 12,
+            "motivo": "Embargos acolhidos: em novembro de 2025 são 12 horas extras, não 20."}]
+
+
+def _ms(d: str) -> int:
+    dia, mes, ano = (int(x) for x in d.split("/"))
+    return int(dt.datetime(ano, mes, dia, tzinfo=BRT).timestamp() * 1000)
+
+
+def _pjc(qtd_nov="20.0000", bruto=BRUTO, liquidado=True) -> bytes:
+    ocs = "".join(
+        f"<OcorrenciaDeVerba><id>{i}</id><dataInicial>{_ms(d)}</dataInicial><dataFinal>{_ms(d)}</dataFinal>"
+        f"<quantidade>{q}</quantidade><devido>{float(q) * 15:.2f}</devido><pago>0E-25</pago><ativo>true</ativo>"
+        "</OcorrenciaDeVerba>"
+        for i, (d, q) in enumerate((("01/10/2025", "20.0000"), ("01/11/2025", qtd_nov), ("01/12/2025", "20.0000")), 11))
+    xml = f"""<?xml version="1.0" encoding="ISO-8859-1"?>
+<Calculo><id>7</id>{'<hashCodeLiquidacao>ABC</hashCodeLiquidacao>' if liquidado else ''}
+<dataAdmissao>{_ms('02/01/2025')}</dataAdmissao><dataDemissao>{_ms('09/09/2026')}</dataDemissao>
+<dataDeLiquidacao>{_ms('11/12/2026')}</dataDeLiquidacao>
+<verbas><Set><Calculada><id>1</id><nome>{VERBA}</nome><descricao>{VERBA}</descricao>
+<incidenciaINSS>true</incidenciaINSS><incidenciaIRPF>true</incidenciaIRPF><incidenciaFGTS>true</incidenciaFGTS>
+<ocorrenciaDePagamento>MENSAL</ocorrenciaDePagamento><gerarPrincipal>DEVIDO</gerarPrincipal>
+<periodoInicial>{_ms('01/10/2025')}</periodoInicial><periodoFinal>{_ms('31/12/2025')}</periodoFinal><ativo>true</ativo>
+<comporPrincipal>SIM</comporPrincipal><ocorrencias><List>{ocs}</List></ocorrencias></Calculada></Set></verbas>
+<custasJudiciais><CustasJudiciais><baseParaCustasCalculadas>BRUTO_DEVIDO_AO_RECLAMANTE</baseParaCustasCalculadas>
+<valorConhecimentoDoReclamado>{bruto * 0.02:.2f}</valorConhecimentoDoReclamado>
+<valorBaseCustasCalculadas>{bruto:.2f}</valorBaseCustasCalculadas></CustasJudiciais></custasJudiciais></Calculo>"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("PROCESSO_T_CALCULO_7.PJC", xml.encode("iso-8859-1"))
+    return buf.getvalue()
+
+
+def _br(v: float) -> str:
+    return f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _pdf(bruto=BRUTO, liquido=8000.00, ipca="10/2026") -> bytes:
+    return ("%PDF" + f"Processo: {NUM}  Cálculo: 7\n"
+            "Período do Cálculo: 02/01/2025 a 09/09/2026 Data Ajuizamento: 01/10/2026 Data Liquidação: 11/12/2026\n"
+            f"Bruto Devido ao Reclamante {_br(bruto)}\nLíquido Devido ao Reclamante {_br(liquido)}\n"
+            f"Última taxa 'IPCA' relativa a {ipca}\n").encode("utf-8")
+
+
+@pytest.fixture
+def ret(cen, loja, monkeypatch):
+    """Ambiente da retificação: leitura do "PDF" de teste, execução na hora, dublê do PJE-Calc."""
+    W2, WE, tmp = loja
+    monkeypatch.setattr(L, "texto_do_pdf", lambda caminho: C.bytes_de(caminho)[4:].decode("utf-8").split("\f"))
+    monkeypatch.setattr(R, "_disparar", lambda fn, *a: fn(*a))
+    monkeypatch.setattr(cen.M, "_calculo", lambda s: None)
+    R._em_curso.clear()
+    chamadas = []
+
+    def pjecalc(copia, ajustes, data_liquidacao, pasta, sid, log, aplica=True):
+        chamadas.append({"copia": copia.read_bytes(), "ajustes": ajustes, "data": data_liquidacao, "sid": sid})
+        log("importado; liquidado; ajustado; liquidado")
+        qtd = f"{ajustes[0]['depois']:.4f}" if aplica else "20.0000"
+        saida = {}
+        for nome, dados, pdf in (("base", _pjc(bruto=BRUTO + INDICE), _pdf(BRUTO + INDICE, 8100.00, "11/2026")),
+                                 ("retificado", _pjc(qtd, BRUTO + INDICE + CORRECAO),
+                                  _pdf(BRUTO + INDICE + CORRECAO, 7800.00, "11/2026"))):
+            (pasta / f"saida_{nome}.pjc").write_bytes(dados)
+            (pasta / f"saida_{nome}.pdf").write_bytes(pdf)
+            saida[nome] = {"pjc": pasta / f"saida_{nome}.pjc", "pdf": pasta / f"saida_{nome}.pdf"}
+        return saida
+    R.registrar_acionador(pjecalc)
+    yield type("Ret", (), {"cen": cen, "tmp": tmp, "chamadas": chamadas, "pjecalc": staticmethod(pjecalc)})
+    R.registrar_acionador(None)
+    R._em_curso.clear()
+
+
+def _guarda_calculo(cen, tmp, sigilo=None, pdf=True, bruto=BRUTO):
+    """Um cálculo liquidado guardado pelo Agente: .PJC, relatório e registro da execução."""
+    if sigilo:
+        S.marcar(cen.sid, sigilo, "t")
+    exp = tmp / "exports"
+    exp.mkdir(exist_ok=True)
+    pjc = exp / "PROCESSO_T_20261211_175400.pjc"
+    pjc.write_bytes(C.fecha(cen.sid, _pjc(bruto=bruto)))
+    if pdf:
+        pjc.with_suffix(".pdf").write_bytes(C.fecha(cen.sid, _pdf(bruto)))
+    (tmp / "previa" / "logs").mkdir(exist_ok=True)
+    (tmp / "previa" / "logs" / f"{cen.sid}_automation.log").write_text(
+        "\n".join(C.fecha_linha(cen.sid, l) for l in ("===== RUN 2026-12-11T17:20:00 =====", f"PJC_GERADO:{pjc}")) + "\n",
+        encoding="utf-8")
+    return pjc
+
+
+def _ids(txt):
+    return (re.search(r"sessao=([0-9a-f-]{36})", txt)[1], re.search(r"retificacao=(r\w+)", txt)[1],
+            re.search(r"codigo_do_plano=(\w+)", txt)[1])
+
+
+def _envia(cen, pjc: bytes, pdf: bytes, **a):
+    txt, erro = cen.usa("pjecalc_enviar_arquivo", **a)
+    assert not erro, txt
+    codigo = re.search(r"/mcp/envio/(\S+)", txt)[1]
+    arquivos = [("documentos", ("PROCESSO_T_CALCULO_7.PJC", pjc, "application/octet-stream"))]
+    if pdf:
+        arquivos.append(("documentos", ("relatorio.pdf", pdf, "application/pdf")))
+    assert cen.anon.post(f"/mcp/envio/{codigo}", files=arquivos).status_code == 200
+    return codigo
+
+
+def _pasta(tmp, sid):
+    return tmp / "previa" / "retificacoes" / sid
+
+
+# ── comparação com a planilha dos autos ─────────────────────────────────────
+
+def test_identidade_do_relatorio_e_hora_so_quando_os_dois_lados_trazem():
+    pag = _pdf()[4:].decode().split("\f")
+    assert R.identidade_do_relatorio(pag) == {"numero_calculo": "7", "data_liquidacao": "11/12/2026", "hora_liquidacao": None}
+    c = R.comparar_com_autos(R.validar_autos({**AUTOS, "hora_liquidacao": "14:54"}), pag, "11/12/2026")
+    assert c["coincide"] and c["hora_nao_comparada"]
+    com_hora = [pag[0].replace("Data Liquidação: 11/12/2026", "Data Liquidação: 11/12/2026 14:54")]
+    assert R.comparar_com_autos(R.validar_autos({**AUTOS, "hora_liquidacao": "14:54"}), com_hora, None)["coincide"]
+    c = R.comparar_com_autos(R.validar_autos({**AUTOS, "hora_liquidacao": "09:10"}), com_hora, None)
+    assert not c["coincide"] and [i["item"] for i in c["itens"] if not i["igual"]] == ["hora da liquidação"]
+    with pytest.raises(R.Recusa, match="totais"):
+        R.validar_autos({"numero_calculo": "7", "data_liquidacao": "11/12/2026"})
+
+
+def test_calculo_igual_ao_do_banco_usa_o_pjc_guardado_e_so_prepara(ret):
+    cen, tmp = ret.cen, ret.tmp
+    pjc = _guarda_calculo(cen, tmp)
+    antes = pjc.read_bytes()
+    txt, erro = cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)
+    assert not erro, txt
+    assert "é a mesma guardada no Agente" in txt and "NADA FOI ALTERADO" in txt
+    assert "Quantidade: de 20,00 para 12,00" in txt and "Embargos acolhidos" in txt
+    sid, rid, codigo = _ids(txt)
+    assert sid == cen.sid and ret.chamadas == []                 # o PJE-Calc não foi acionado
+    assert pjc.read_bytes() == antes
+    assert sorted(f.name for f in (_pasta(tmp, sid) / rid).iterdir()) == ["origem.pdf", "origem.pjc", "plano.json"]
+    txt, erro = cen.usa("pjecalc_retificar_resultado", sessao=cen.sid)
+    assert not erro and "ainda não executada" in txt and codigo in txt
+
+
+@pytest.mark.parametrize("autos, diferente", [
+    ({**AUTOS, "totais": {"Bruto Devido ao Reclamante": 8452.90}}, "total — Bruto Devido ao Reclamante"),
+    ({**AUTOS, "numero_calculo": "8"}, "número do cálculo"),
+    ({**AUTOS, "data_liquidacao": "12/12/2026"}, "data da liquidação"),
+    ({**AUTOS, "totais": {"Total Devido pelo Reclamado": 9000.00}}, "total — Total Devido pelo Reclamado"),
+])
+def test_calculo_diferente_do_banco_pede_os_arquivos(ret, autos, diferente):
+    cen, tmp = ret.cen, ret.tmp
+    _guarda_calculo(cen, tmp)
+    txt, erro = cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=autos, ajustes=AJUSTES)
+    assert not erro, txt
+    assert "NÃO dá para usar" in txt and "não é igual à guardada" in txt and "JUNTADOS AO PROCESSO" in txt
+    assert f"- {diferente}:" in txt and "DIFERENTE" in txt
+    assert not _pasta(tmp, cen.sid).exists() and ret.chamadas == []
+
+
+def test_sem_relatorio_guardado_ou_sem_dados_dos_autos_nao_presume_igualdade(ret):
+    cen, tmp = ret.cen, ret.tmp
+    _guarda_calculo(cen, tmp, pdf=False)
+    txt, erro = cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)
+    assert not erro and "relatório em PDF não está guardado" in txt
+    txt, erro = cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, ajustes=AJUSTES)
+    assert erro and "planilha juntada ao processo" in txt
+    assert not _pasta(tmp, cen.sid).exists()
+
+
+def test_sem_calculo_salvo_pede_os_arquivos_e_com_eles_abre_sessao_propria(ret):
+    cen, tmp = ret.cen, ret.tmp
+    txt, erro = cen.usa("pjecalc_retificar_preparar", autos=AUTOS, ajustes=AJUSTES)
+    assert not erro and "não há cálculo liquidado guardado" in txt
+    txt, erro = cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)
+    assert not erro and "não há cálculo liquidado guardado" in txt     # sessão sem execução
+    so_pjc = _envia(cen, _pjc(), b"")
+    txt, erro = cen.usa("pjecalc_retificar_preparar", ajustes=AJUSTES, envio=so_pjc)
+    assert erro and "DOIS arquivos" in txt and "só o .PJC" in txt
+    envio = _envia(cen, _pjc(), _pdf())
+    txt, erro = cen.usa("pjecalc_retificar_preparar", ajustes=AJUSTES, envio=envio)
+    assert not erro, txt
+    sid, rid, codigo = _ids(txt)
+    assert sid != cen.sid and "arquivos enviados pelo usuário" in txt
+    assert C.bytes_de(_pasta(tmp, sid) / rid / "origem.pjc") == _pjc()
+    assert cen.M._envio_ler(envio) is None                             # o envio foi consumido
+    txt, erro = cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid, codigo_do_plano=codigo,
+                        confirmado_pelo_usuario=True)
+    assert not erro, txt
+    txt, erro = cen.usa("pjecalc_retificar_resultado", sessao=sid, retificacao=rid)
+    assert not erro and "Retificação concluída" in txt
+
+
+def test_pjc_nao_liquidado_e_ajuste_fora_do_alcance_sao_recusados(ret):
+    cen, tmp = ret.cen, ret.tmp
+    _guarda_calculo(cen, tmp)
+    envio = _envia(cen, _pjc(liquidado=False), _pdf())
+    txt, erro = cen.usa("pjecalc_retificar_preparar", ajustes=AJUSTES, envio=envio)
+    assert erro and "não está liquidado" in txt
+    for ajuste, trecho in (
+            ({"campo": "periodo"}, "não é um ajuste que esta função faz"),
+            ({"verba": "ADICIONAL NOTURNO"}, "não existe neste cálculo"),
+            ({"competencia": "01/2026"}, "não tem ocorrência em 01/2026"),
+            ({"motivo": ""}, "falta o motivo"),
+            ({"valor": 20}, "Nenhum ajuste muda o cálculo"),
+            ({"valor": -1}, "negativo")):
+        txt, erro = cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=[{**AJUSTES[0], **ajuste}])
+        assert erro and trecho in txt, txt
+    assert not _pasta(tmp, cen.sid).exists()
+
+
+# ── execução: só com o sim; original intacto; índice × correção ─────────────
+
+def test_recusa_alterar_ou_liquidar_sem_o_sim_do_usuario(ret):
+    cen, tmp = ret.cen, ret.tmp
+    pjc = _guarda_calculo(cen, tmp)
+    sid, rid, codigo = _ids(cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)[0])
+    for a, trecho in (({"confirmado_pelo_usuario": False, "codigo_do_plano": codigo}, "só é feita com o sim do usuário"),
+                      ({"confirmado_pelo_usuario": "sim", "codigo_do_plano": codigo}, "só é feita com o sim do usuário"),
+                      ({"confirmado_pelo_usuario": True, "codigo_do_plano": "000000000000"}, "não confere com o plano"),
+                      ({"confirmado_pelo_usuario": True, "codigo_do_plano": ""}, "não confere com o plano")):
+        txt, erro = cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid, **a)
+        assert erro and trecho in txt, txt
+    # plano refeito com outro ajuste: o código antigo (o sim antigo) não serve para o novo
+    _, rid2, codigo2 = _ids(cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS,
+                                    ajustes=[{**AJUSTES[0], "valor": 5}])[0])
+    assert codigo2 != codigo
+    txt, erro = cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid2, codigo_do_plano=codigo,
+                        confirmado_pelo_usuario=True)
+    assert erro and "não confere com o plano" in txt
+    R.registrar_acionador(None)                                   # sem o PJE-Calc instalado, nem com o sim
+    txt, erro = cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid, codigo_do_plano=codigo,
+                        confirmado_pelo_usuario=True)
+    assert erro and "ainda não está instalada" in txt
+    assert ret.chamadas == [] and R.ler(sid, rid)["estado"] == "preparada"
+    assert sorted(f.name for f in (_pasta(tmp, sid) / rid).iterdir()) == ["origem.pdf", "origem.pjc", "plano.json"]
+    assert C.bytes_de(pjc) == _pjc()
+
+
+def test_executa_com_o_sim_original_intacto_e_separa_indice_novo_da_correcao(ret):
+    cen, tmp = ret.cen, ret.tmp
+    pjc = _guarda_calculo(cen, tmp)
+    antes = hashlib.sha256(pjc.read_bytes()).hexdigest(), hashlib.sha256(pjc.with_suffix(".pdf").read_bytes()).hexdigest()
+    sid, rid, codigo = _ids(cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)[0])
+    txt, erro = cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid, codigo_do_plano=codigo,
+                        confirmado_pelo_usuario=True)
+    assert not erro, txt
+    # o PJE-Calc recebeu uma CÓPIA do original, os ajustes do plano e a data da liquidação original
+    assert len(ret.chamadas) == 1 and ret.chamadas[0]["copia"] == _pjc() and ret.chamadas[0]["data"] == "11/12/2026"
+    assert ret.chamadas[0]["ajustes"][0]["depois"] == 12.0
+    # original intacto, no lugar; o retificado é outro arquivo
+    assert (hashlib.sha256(pjc.read_bytes()).hexdigest(), hashlib.sha256(pjc.with_suffix(".pdf").read_bytes()).hexdigest()) == antes
+    d = _pasta(tmp, sid) / rid
+    assert sorted(f.name for f in d.iterdir()) == ["base.pdf", "base.pjc", "origem.pdf", "origem.pjc", "plano.json",
+                                                   "resultado.json", "retificado.pdf", "retificado.pjc"]
+    assert (d / "retificado.pjc").read_bytes() != pjc.read_bytes()
+    r = R.ler(sid, rid)["resultado"]
+    assert r["estado"] == "concluida" and r["original_intacto"] and r["falhas"] == []
+    bruto = next(t for t in r["comparacao"]["totais"] if t["total"] == "Bruto devido ao reclamante (.PJC)")
+    assert (bruto["original"], bruto["sem_alteracao"], bruto["retificado"]) == (BRUTO, round(BRUTO + INDICE, 2),
+                                                                                 round(BRUTO + INDICE + CORRECAO, 2))
+    assert bruto["efeito_indice"] == INDICE and bruto["efeito_correcao"] == CORRECAO
+    liquido = next(t for t in r["comparacao"]["totais"] if t["total"].startswith("Líquido"))
+    assert (liquido["efeito_indice"], liquido["efeito_correcao"]) == (100.00, -300.00)
+    # a quantidade corrigida só aparece no efeito da correção, nunca no do índice
+    assert not any("11/2025" in json.dumps(x) for x in r["comparacao"]["indice"])
+    assert any("11/2025" in json.dumps(x) for x in r["comparacao"]["correcao"])
+    assert r["comparacao"]["ultimas_taxas"] == {"original": [{"indice": "IPCA", "competencia": "10/2026"}],
+                                                "sem_alteracao": [{"indice": "IPCA", "competencia": "11/2026"}]}
+    txt, erro = cen.usa("pjecalc_retificar_resultado", sessao=sid, retificacao=rid)
+    assert not erro and "índice novo: 120,00; correção: -310,50" in txt and "original está intacto" in txt
+    txt, erro = cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid, codigo_do_plano=codigo,
+                        confirmado_pelo_usuario=True)
+    assert erro and "já foi executada" in txt and len(ret.chamadas) == 1
+
+
+def test_resultado_do_pjecalc_sem_o_ajuste_nao_e_dado_como_concluido(ret, monkeypatch):
+    cen, tmp = ret.cen, ret.tmp
+    pjc = _guarda_calculo(cen, tmp)
+    R.registrar_acionador(lambda *a: ret.pjecalc(*a, aplica=False))
+    sid, rid, codigo = _ids(cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)[0])
+    cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid, codigo_do_plano=codigo, confirmado_pelo_usuario=True)
+    txt, erro = cen.usa("pjecalc_retificar_resultado", sessao=sid, retificacao=rid)
+    assert "NÃO foi concluída" in txt and "pedido 12,00, saiu 20,00" in txt and "está intacto" in txt
+    assert C.bytes_de(pjc) == _pjc() and not R.em_curso(sid)
+
+    def quebra(*a):
+        raise RuntimeError("a página de Importação não abriu")
+    R.registrar_acionador(quebra)
+    sid, rid, codigo = _ids(cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)[0])
+    cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid, codigo_do_plano=codigo, confirmado_pelo_usuario=True)
+    txt, _ = cen.usa("pjecalc_retificar_resultado", sessao=sid, retificacao=rid)
+    assert "NÃO foi concluída" in txt and "Importação não abriu" in txt
+    assert not (_pasta(tmp, sid) / rid / "trabalho").exists() and not R.em_curso(sid)
+
+
+def test_a_funcao_nao_monta_pjc(ret):
+    """Os únicos .PJC que a função grava são a cópia do original e os que o PJE-Calc devolveu."""
+    cen, tmp = ret.cen, ret.tmp
+    _guarda_calculo(cen, tmp)
+    sid, rid, codigo = _ids(cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)[0])
+    cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid, codigo_do_plano=codigo, confirmado_pelo_usuario=True)
+    d = _pasta(tmp, sid) / rid
+    assert (d / "origem.pjc").read_bytes() == _pjc()
+    assert (d / "base.pjc").read_bytes() == _pjc(bruto=BRUTO + INDICE)
+    assert (d / "retificado.pjc").read_bytes() == _pjc("12.0000", BRUTO + INDICE + CORRECAO)
+
+
+# ── sigilo ──────────────────────────────────────────────────────────────────
+
+def test_sigiloso_antes_do_encerramento_usa_a_copia_cifrada_e_nada_fica_legivel(ret):
+    cen, tmp = ret.cen, ret.tmp
+    pjc = _guarda_calculo(cen, tmp, sigilo="segredo")
+    assert pjc.read_bytes().startswith(C.MAGIA)
+    txt, erro = cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)
+    assert not erro and "na cópia cifrada" in txt, txt
+    sid, rid, codigo = _ids(txt)
+    txt, erro = cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid, codigo_do_plano=codigo,
+                        confirmado_pelo_usuario=True)
+    assert not erro, txt
+    d = _pasta(tmp, sid) / rid
+    assert len(list(d.iterdir())) == 8
+    for f in d.iterdir():
+        b = f.read_bytes()
+        assert b.startswith(C.MAGIA) and VERBA.encode() not in b and NUM.encode() not in b, f.name
+    assert ret.chamadas[0]["copia"] == _pjc()                    # o PJE-Calc recebe a cópia aberta, em pasta temporária
+    assert R.ler(sid, rid)["resultado"]["estado"] == "concluida"
+
+
+def test_encerramento_apaga_a_retificacao_e_guarda_so_o_codigo_de_conferencia(ret):
+    cen, tmp = ret.cen, ret.tmp
+    from tests.test_partes_pje import _previa
+    import modules.webapp_v2 as W2
+    pjc = _guarda_calculo(cen, tmp, sigilo="segredo")
+    W2._save_previa(cen.sid, _previa())
+    sid, rid, codigo = _ids(cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)[0])
+    cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid, codigo_do_plano=codigo, confirmado_pelo_usuario=True)
+    E.encerrar(cen.sid)
+    assert not pjc.exists() and not _pasta(tmp, cen.sid).exists()
+    sobras = [f for f in tmp.rglob("*") if f.is_file() and f.name not in ("chave", "acesso.json") and f.suffix != ".db"]
+    assert sobras == [], sobras
+    from infrastructure.database import SessaoSigilo, SessionLocal
+    db = SessionLocal()
+    try:
+        marca = db.query(SessaoSigilo).filter_by(sessao_id=cen.sid).first()
+        guardado = marca.codigos_pjc
+    finally:
+        db.close()
+    codigos = json.loads(guardado)
+    assert {c["sha256"] for c in codigos} == {hashlib.sha256(_pjc()).hexdigest(),
+                                              hashlib.sha256(_pjc("12.0000", BRUTO + INDICE + CORRECAO)).hexdigest()}
+    assert {c["tipo"] for c in codigos} == {"execucao", "retificacao"}
+    assert all(set(c) == {"sha256", "tipo", "gerado"} for c in codigos)          # só o código e a data
+    assert "PROCESSO" not in guardado and NUM not in guardado and VERBA not in guardado
+    for nome in ("pjecalc_retificar_resultado", "pjecalc_retificar_executar"):
+        txt, erro = cen.usa(nome, sessao=cen.sid, retificacao=rid, codigo_do_plano=codigo, confirmado_pelo_usuario=True)
+        assert erro and "ENCERRADO" in txt
+
+
+def test_sigiloso_depois_do_encerramento_sempre_pede_os_arquivos_e_confere_o_codigo(ret):
+    cen, tmp = ret.cen, ret.tmp
+    from tests.test_partes_pje import _previa
+    import modules.webapp_v2 as W2
+    _guarda_calculo(cen, tmp, sigilo="segredo")
+    W2._save_previa(cen.sid, _previa())
+    E.encerrar(cen.sid)
+    txt, erro = cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)
+    assert not erro and "sigiloso e já foi encerrado" in txt and "com o mesmo `sigilo`" in txt
+    # o mesmo arquivo que o Agente gerou: reconhecido pelo código
+    envio = _envia(cen, _pjc(), _pdf(), sigilo="segredo")
+    txt, erro = cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, ajustes=AJUSTES, envio=envio)
+    assert not erro and "é o mesmo que o Agente gerou" in txt, txt
+    sid, rid, codigo = _ids(txt)
+    assert sid != cen.sid and S.nivel(sid) == "segredo"          # sessão nova, com a mesma marca
+    for f in (_pasta(tmp, sid) / rid).iterdir():
+        assert f.read_bytes().startswith(C.MAGIA), f.name
+    # arquivo alterado depois: aceito (é o dos autos), mas avisado
+    envio = _envia(cen, _pjc(bruto=9000.00), _pdf(9000.00), sigilo="segredo")
+    txt, erro = cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, ajustes=AJUSTES, envio=envio)
+    assert not erro and "NÃO é igual a nenhum dos que o Agente gerou" in txt
+    # a sessão nova executa e depois é encerrada como qualquer cálculo sigiloso
+    txt, erro = cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid, codigo_do_plano=codigo,
+                        confirmado_pelo_usuario=True)
+    assert not erro, txt
+    assert R.ler(sid, rid)["resultado"]["estado"] == "concluida"
+    txt, erro = cen.usa("pjecalc_encerrar_sigiloso", sessao=sid, baixei_os_arquivos=True, confirmado_pelo_usuario=True)
+    assert not erro and "Cálculo encerrado" in txt
+    assert not _pasta(tmp, sid).exists() and R.codigos_guardados(sid)
+
+
+def test_encerramento_espera_a_retificacao_em_curso(ret):
+    cen, tmp = ret.cen, ret.tmp
+    _guarda_calculo(cen, tmp, sigilo="documento")
+    R._em_curso.add(cen.sid)
+    with pytest.raises(E.NaoPode, match="retificação deste cálculo em execução"):
+        E.encerrar(cen.sid)
+
+
+def test_retificacao_de_outra_conta_nao_abre(ret, monkeypatch):
+    """As três ferramentas passam pela mesma regra de dono da sessão das demais."""
+    import modules.acesso as A
+    cen, tmp = ret.cen, ret.tmp
+    _guarda_calculo(cen, tmp)
+    sid, rid, codigo = _ids(cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)[0])
+    monkeypatch.setattr(A, "pode_ver", lambda s: False)          # como se a sessão fosse de outra conta
+    for nome in ("pjecalc_retificar_preparar", "pjecalc_retificar_executar", "pjecalc_retificar_resultado"):
+        txt, erro = cen.usa(nome, sessao=sid, retificacao=rid, codigo_do_plano=codigo, confirmado_pelo_usuario=True,
+                            autos=AUTOS, ajustes=AJUSTES)
+        assert erro and "Sessão não encontrada" in txt
+    assert ret.chamadas == [] and R.ler(sid, rid)["estado"] == "preparada"

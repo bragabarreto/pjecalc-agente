@@ -9,11 +9,15 @@ memória. Só age em sessão marcada, e nunca com execução em curso.
 O cálculo dentro do PJE-Calc (banco interno) é excluído em seguida, em segundo
 plano, por modules/exclusao_pjecalc.py — só o que esta sessão criou.
 
+Fica no banco, além da marca de encerrado, só o código de conferência (SHA-256)
+de cada .PJC: serve para reconhecer o arquivo numa retificação posterior.
+
 O que NÃO alcança: as regras de aprendizado já gravadas (sem nomes); o registro
 geral do servidor; cópias de segurança do disco.
 """
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 from datetime import datetime
@@ -53,7 +57,7 @@ def _arquivos(sid: str) -> tuple[list[Path], list[Path]]:
                 arqs.append(Path(e["pdf"]))
     except Exception as e:  # noqa: BLE001
         logger.warning("encerramento(%s): registro da execução não lido: %s", sid, e)
-    return arqs, [WE._STORE_DIR / sid]
+    return arqs, [WE._STORE_DIR / sid, P / "retificacoes" / sid]
 
 
 def _no_pjecalc(sid: str) -> tuple[str, list[str]]:
@@ -84,6 +88,9 @@ def encerrar(sid: str) -> dict:
     import webapp
     if sid in webapp._sessoes_automacao or sid in webapp._sessoes_processando or sid in webapp._fila_exec:
         raise NaoPode("o cálculo está em execução ou na fila: espere terminar")
+    from modules import retificacao
+    if retificacao.em_curso(sid):
+        raise NaoPode("há uma retificação deste cálculo em execução: espere terminar")
     arqs, pastas = _arquivos(sid)
     processo, numeros = _no_pjecalc(sid)                 # lido antes de a chave ser apagada
     db = SessionLocal()
@@ -94,6 +101,10 @@ def encerrar(sid: str) -> dict:
                 v = getattr(calc, campo, None)
                 if v:
                     arqs += [Path(v), Path(v).with_suffix(".pdf")]
+        # Código de conferência de cada .PJC, para reconhecer o arquivo se o usuário o trouxer
+        # de volta numa retificação. Só o código: nenhum conteúdo do processo fica.
+        codigos = retificacao.codigos_para_o_encerramento(
+            sid, [f for f in dict.fromkeys(arqs) if f.suffix.lower() == ".pjc"])
         cofre_sessao.esquecer(sid)                       # (1) daqui em diante o cifrado não se lê
         apagados = 0
         for f in dict.fromkeys(arqs):                    # (2)
@@ -115,6 +126,7 @@ def encerrar(sid: str) -> dict:
         r = db.query(SessaoSigilo).filter_by(sessao_id=sid).first()
         if r is not None:
             r.encerrado_em = datetime.utcnow()
+            r.codigos_pjc = json.dumps(codigos) if codigos else None
         db.commit()
     finally:
         db.close()

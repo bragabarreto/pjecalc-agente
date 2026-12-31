@@ -344,6 +344,8 @@ MODO B — o app extrai (sempre nesta ordem):
 7b. Conferência do cálculo pronto: você não precisa (nem consegue) baixar os links. Leia o cálculo com pjecalc_ler_pjc (modo resumo: ocorrências de cada verba, FGTS por competência, contribuição social, imposto de renda, honorários, custas e totais) e o relatório com pjecalc_ler_relatorio, e confira os NÚMEROS contra a sentença e os documentos. Erro que se corrige pela prévia: mostre ao usuário, aplique com pjecalc_alterar_previa o que ele aprovar e reexecute SÓ a pedido dele; depois compare as duas execuções com pjecalc_ler_pjc modo=comparar. Ajuste que só pode ser feito dentro do PJE-Calc: o usuário corrige lá e devolve o cálculo (pjecalc_enviar_arquivo → pjecalc_enviar_calculo_corrigido), e o aplicativo aprende com a diferença entre os dois arquivos.
 8. Aprendizado (o aplicativo melhora com cada cálculo; nada disto altera o cálculo): ao corrigir a prévia com pjecalc_alterar_previa, preencha `motivo` em cada alteração (o trecho da sentença e o que o usuário disse). O que foi constatado na conversa e não virou alteração — erro de leitura da sentença corrigido no seu resumo (modo A), pendência da execução, divergência no .PJC ou no relatório — registre com pjecalc_registrar_aprendizado, só o que o usuário confirmou. Ao entregar o resultado, diga ao usuário que, se ele corrigir o cálculo no PJE-Calc, pode enviar o cálculo corrigido — o .PJC, o relatório em PDF, ou os dois — e dizer o que corrigiu, para o aplicativo aprender (pjecalc_enviar_arquivo → pjecalc_enviar_calculo_corrigido). Se ele não corrigiu nada, faça UMA pergunta — "Quer que este cálculo entre no aprendizado do aplicativo?" — e, com o sim, chame pjecalc_confirmar_sem_correcao; não presuma a resposta nem faça interrogatório. Leve junto o que você já sabe pela conversa: se o texto da sentença mudou depois do cálculo (`sentenca_alterada` + o texto novo) e o que o caso tem de próprio (`particularidades`) — o acerto só confirma as regras cuja condição este caso tem; nem tudo que se aprende vale para todos os casos. pjecalc_aprendizado mostra o que foi aprendido e as contradições que aguardam a decisão dele. Ao entregar o resultado, chame também pjecalc_lacunas: é a lista do que o cálculo precisou e a sentença não entregou pronto. Se houver nesta conversa o conector do Banco de sentenças do magistrado, o que a liquidação precisou e a sentença não fixou, e toda regra de cálculo que ele decidir aqui, confira com as orientações de liquidação de lá (orientacoes_de_revisao): havendo orientação que diga o contrário, mostre as duas e pergunte se a nova substitui a antiga ou vale para situação específica; o que faltou na sentença vira, com o sim dele, orientação de elaboração lá (registrar_orientacao).
 
+RETIFICAR CÁLCULO (decisão de embargos de declaração que muda um ponto de cálculo já liquidado e juntado): não refaça o cálculo pela prévia. (a) Leia nos autos, pelo conector de leitura do PJe, a planilha juntada: número do cálculo, data (e hora, se houver) da liquidação e os totais. (b) pjecalc_retificar_preparar com esses dados em `autos` e os `ajustes` que a decisão mandou, cada um com o trecho da decisão no `motivo`. Se a resposta pedir os arquivos, peça ao usuário o .PJC e o relatório em PDF juntados ao processo (pjecalc_enviar_arquivo) e repita com `envio`; em cálculo sigiloso já encerrado é sempre assim. (c) Mostre o plano INTEIRO ao usuário (de quanto para quanto) e espere o sim dele, com as palavras dele; nunca execute por iniciativa própria nem por "ok" dado a outra pergunta. (d) pjecalc_retificar_executar e depois pjecalc_retificar_resultado: apresente em separado o que mudou por índice novo e o que mudou pela correção. O cálculo original nunca é alterado.
+
 DADOS DO CÁLCULO: a sentença raramente traz todos (gozo de férias, salários mês a mês, FGTS depositado, valores pagos, jornada). Busque-os no processo inteiro, nesta ordem: o que o usuário informou ou anexou; os autos, por acesso direto, se houver na conversa um conector que leia o processo pelo número (o conector de leitura do PJe ou o Apoia, por exemplo) — contestação, recibos e avisos de férias, folhas, CTPS, extrato do FGTS, TRCT; e a sentença, que prevalece quando fixa o dado. Diga de que peça saiu cada dado. Só o que não estiver em lugar nenhum vira pergunta; se o usuário autorizar, fica o padrão do PJE-Calc, e você avisa o efeito.
 
 Nunca invente dados da sentença, não altere o que o usuário escreveu nas correções e relate as pendências exatamente como vierem."""
@@ -535,11 +537,41 @@ FERRAMENTAS = [
                 "o .PJC, o relatório e o registro da execução, e o cálculo deixa de abrir; em seguida exclui o cálculo "
                 "de dentro do PJE-Calc do servidor (em segundo plano: chame de novo para saber o resultado). NÃO TEM VOLTA. "
                 "Só chame quando o usuário pedir e disser que já baixou os arquivos; para retificar depois, "
-                "será preciso refazer o cálculo.",
+                "será preciso enviar de novo o .PJC e o relatório juntados ao processo (fica guardado só um código "
+                "de conferência de cada .PJC, sem conteúdo do processo).",
                 {**_SESSAO,
                  "baixei_os_arquivos": {"type": "boolean", "description": "O usuário disse, nesta conversa, que já baixou o .PJC e o relatório"},
                  "confirmado_pelo_usuario": {"type": "boolean", "description": "O usuário pediu, nesta conversa, o encerramento deste cálculo"}},
                 ["sessao", "baixei_os_arquivos", "confirmado_pelo_usuario"]),
+    _ferramenta("pjecalc_retificar_preparar",
+                "RETIFICAR CÁLCULO, passo 1 (só lê e compara; não altera nada): prepara a correção de um cálculo já "
+                "liquidado quando a decisão de embargos de declaração muda um ponto dele. Compara a planilha juntada "
+                "aos autos (`autos`: o que o conector de leitura do PJe leu dela) com a guardada no Agente. Se tudo "
+                "coincidir, usa o .PJC guardado; se algo diferir, se não houver cálculo guardado ou se o cálculo "
+                "sigiloso já foi encerrado, responde pedindo o .PJC e o relatório em PDF juntados ao processo "
+                "(pjecalc_enviar_arquivo → `envio`). Devolve o plano (antes → depois de cada ajuste) e o código do "
+                "plano. Versão atual: só ajustes nas Ocorrências de uma verba, por competência.",
+                {"sessao": {"type": "string", "description": "Sessão do cálculo guardado no Agente. Omitir se não houver"},
+                 "autos": {"type": "object", "description": "Da planilha juntada aos autos: numero_calculo, data_liquidacao (dd/mm/aaaa), hora_liquidacao (se o relatório trouxer) e totais {rótulo do relatório: valor}. Dispensado quando os arquivos vêm por `envio`"},
+                 "ajustes": {"type": "array", "items": {"type": "object"},
+                             "description": "Cada ajuste: verba (nome no PJE-Calc), competencia (MM/AAAA), campo (quantidade | valor_devido | valor_pago | ativa), valor, motivo (trecho da decisão de embargos)"},
+                 **_ENVIO, **_SIGILO},
+                ["ajustes"]),
+    _ferramenta("pjecalc_retificar_executar",
+                "RETIFICAR CÁLCULO, passo 2: importa no PJE-Calc uma CÓPIA do .PJC, liquida sem alterar, aplica os "
+                "ajustes do plano e liquida de novo. O cálculo original fica guardado, intacto. Só chame depois de "
+                "mostrar o plano ao usuário e de ele dizer, com as palavras dele, que sim.",
+                {**_SESSAO,
+                 "retificacao": {"type": "string", "description": "Identificador devolvido por pjecalc_retificar_preparar"},
+                 "codigo_do_plano": {"type": "string", "description": "Código do plano que o usuário viu"},
+                 "confirmado_pelo_usuario": {"type": "boolean", "description": "O usuário viu o plano e disse, nesta conversa, que pode alterar e liquidar"}},
+                ["sessao", "retificacao", "codigo_do_plano", "confirmado_pelo_usuario"]),
+    _ferramenta("pjecalc_retificar_resultado",
+                "RETIFICAR CÁLCULO, passo 3: situação e resultado da retificação — os totais antes e depois, com o "
+                "efeito de índice novo (tabelas atualizadas desde a liquidação original) separado do efeito da correção.",
+                {**_SESSAO,
+                 "retificacao": {"type": "string", "description": "Identificador da retificação. Padrão: a última da sessão"}},
+                ["sessao"]),
     _ferramenta("pjecalc_meus_calculos",
                 "Lista os cálculos da conta, do mais recente para o mais antigo.",
                 {"busca": {"type": "string", "description": "Número do processo ou nome da parte (opcional)"}},
@@ -1366,6 +1398,118 @@ def _t_encerrar_sigiloso(args: dict, base: str) -> str:
     return (f"Cálculo encerrado: {r['arquivos_apagados']} arquivo(s) apagado(s) do servidor e a chave descartada. "
             "A prévia, a sentença, os anexos, o .PJC e o relatório não abrem mais por aqui. "
             + exclusao_pjecalc.frase(sid) + " As regras de aprendizado já gravadas (sem nomes) permanecem.")
+
+
+# ── Retificar cálculo (embargos de declaração) ──────────────────────────────
+
+def _envio_do_calculo(args: dict):
+    """(código, .PJC, PDF) do envio; (None, None, None) sem `envio`."""
+    from pathlib import Path
+
+    from modules.acesso import usuario_atual
+    codigo = str(args.get("envio") or "").strip()
+    if not codigo:
+        return None, None, None
+    e = _envio_ler(codigo)
+    if e is None or e.get("usuario_id") != (usuario_atual() or {"id": 0})["id"]:
+        raise ErroFerramenta("Envio não encontrado ou vencido (o link vale 30 minutos). Gere outro com pjecalc_enviar_arquivo.")
+    pjc = pdf = None
+    for m in e.get("arquivos") or []:
+        suf = Path(m["nome"]).suffix.lower()
+        if suf == ".pjc":
+            pjc = pjc or m
+        elif suf == ".pdf":
+            pdf = pdf or m
+    if pjc is None or pdf is None:
+        raise ErroFerramenta("Para a retificação são precisos os DOIS arquivos juntados ao processo: o .PJC e o "
+                             "relatório em PDF. Chegou " + ("só o .PJC." if pjc else "só o PDF." if pdf else "nenhum dos dois.")
+                             + " Peça ao usuário o que falta, por um novo link de pjecalc_enviar_arquivo.")
+    return codigo, pjc, pdf
+
+
+def _t_retificar_preparar(args: dict, base: str) -> str:
+    import shutil
+    from pathlib import Path
+
+    from modules import encerramento
+    from modules import retificacao as R
+    from modules.acesso import registrar_dono, usuario_atual
+    sid = _exigir_sessao(args) if str(args.get("sessao") or "").strip() else None
+    marca = _sigilo_pedido(args) or _sigilo_do_envio(args) or (sigilo_sessao.nivel(sid) if sid else "")
+    codigo, pjc, pdf = _envio_do_calculo(args)
+    encerrada = bool(sid) and encerramento.encerrada(sid)
+    execs = _execucoes(sid) if sid and not encerrada else []
+    try:
+        o = R.escolher_origem(sid, args.get("autos"), execs, encerrada, pjc is not None)
+        if o["origem"] == "pedir":
+            return ("NÃO dá para usar um cálculo guardado no Agente: " + o["motivo"] + ".\n"
+                    + (R.texto_da_comparacao(o["comparacao"]) + "\n" if o.get("comparacao") else "")
+                    + "Peça ao usuário o .PJC e o relatório em PDF que foram JUNTADOS AO PROCESSO: gere um link com "
+                    "pjecalc_enviar_arquivo" + (" (com o mesmo `sigilo`)" if marca else "") + ", espere ele enviar os dois "
+                    "e chame esta ferramenta de novo com `envio`. Nada foi alterado.")
+        if o["origem"] == "banco":
+            e, alvo = o["execucao"], sid
+            p = R.preparar(sid, "banco", cofre_sessao.bytes_de(e["pjc"]), cofre_sessao.bytes_de(e["pdf"]),
+                           args.get("ajustes"), comparacao=o["comparacao"], execucao=e["n"], arquivo_original=e["pjc"])
+            cab = (f"A planilha dos autos é a mesma guardada no Agente (execução {e['n']}): a retificação parte do "
+                   ".PJC guardado" + (", na cópia cifrada." if marca else ".") + "\n" + R.texto_da_comparacao(o["comparacao"]))
+        else:
+            dados, dados_pdf = Path(pjc["caminho"]).read_bytes(), Path(pdf["caminho"]).read_bytes()
+            R._ler_pjc(dados)
+            R.montar_plano(dados, args.get("ajustes"))          # recusa antes de criar sessão ou consumir o envio
+            alvo = sid
+            if sid is None or encerrada:                        # sem cálculo guardado: sessão própria da retificação
+                alvo = str(uuid.uuid4())
+                registrar_dono(alvo, (usuario_atual() or {"id": 0})["id"])
+            sigilo_sessao.marcar(alvo, marca, "mcp:retificar")  # antes da primeira gravação
+            p = R.preparar(alvo, "arquivos", dados, dados_pdf, args.get("ajustes"),
+                           sessao_de_origem=sid if alvo != sid else None)
+            shutil.rmtree(_envios_dir() / codigo, ignore_errors=True)
+            cab = "A retificação parte dos arquivos enviados pelo usuário (os juntados ao processo)."
+            cc = p.get("conferencia_codigo")
+            if cc:
+                cab += ("\nCódigo de conferência: o .PJC enviado é o mesmo que o Agente gerou"
+                        + (f" em {cc['gerado']}." if cc.get("gerado") else ".") if cc["confere"] else
+                        "\nCódigo de conferência: o .PJC enviado NÃO é igual a nenhum dos que o Agente gerou para este "
+                        "cálculo (pode ter sido alterado no PJE-Calc depois). Diga isso ao usuário antes de seguir.")
+    except R.Recusa as ex:
+        raise ErroFerramenta(str(ex))
+    return (cab + "\n\n" + R.texto_do_plano(p) + "\n\nNADA FOI ALTERADO. Mostre o plano ao usuário e espere ele dizer, "
+            "com as palavras dele, que pode alterar e liquidar. Só então chame pjecalc_retificar_executar com "
+            f"sessao={alvo}, retificacao={p['id']}, codigo_do_plano={p['codigo']} e confirmado_pelo_usuario=true. "
+            "O cálculo original não é modificado: a alteração é feita numa cópia."
+            + ("\n\n" + _linha_sigilo(alvo)).rstrip())
+
+
+def _t_retificar_executar(args: dict, base: str) -> str:
+    from modules import retificacao as R
+    sid = _exigir_sessao(args)
+    _recusa_encerrado(sid)
+    rid = str(args.get("retificacao") or "").strip()
+    try:
+        R.autorizar(sid, rid, args.get("codigo_do_plano"), args.get("confirmado_pelo_usuario"))
+    except R.Recusa as ex:
+        raise ErroFerramenta(str(ex))
+    R._disparar(R.executar, sid, rid)
+    return ("Retificação iniciada no PJE-Calc, sobre uma cópia do cálculo (duas liquidações: uma sem alteração e uma "
+            "com os ajustes). Chame pjecalc_retificar_resultado em alguns minutos.")
+
+
+def _t_retificar_resultado(args: dict, base: str) -> str:
+    from modules import retificacao as R
+    sid = _exigir_sessao(args)
+    _recusa_encerrado(sid)
+    rid = str(args.get("retificacao") or "").strip()
+    try:
+        if not rid:
+            todas = R.listar(sid)
+            if not todas:
+                raise R.Recusa("Esta sessão não tem retificação preparada.")
+            rid = todas[-1]["id"]
+        p = R.ler(sid, rid)
+    except R.Recusa as ex:
+        raise ErroFerramenta(str(ex))
+    return R.texto_do_plano(p) + "\n\n" + R.texto_do_resultado(p) + ("\n\n" + _linha_sigilo(sid)).rstrip()
 
 
 # ── Marca de sigilo da sessão ───────────────────────────────────────────────
@@ -2439,6 +2583,9 @@ _EXEC = {
     "pjecalc_ler_relatorio": _t_ler_relatorio,
     "pjecalc_meus_calculos": _t_meus_calculos,
     "pjecalc_encerrar_sigiloso": _t_encerrar_sigiloso,
+    "pjecalc_retificar_preparar": _t_retificar_preparar,
+    "pjecalc_retificar_executar": _t_retificar_executar,
+    "pjecalc_retificar_resultado": _t_retificar_resultado,
     "pjecalc_registrar_aprendizado": _t_registrar_aprendizado,
     "pjecalc_enviar_calculo_corrigido": _t_enviar_calculo_corrigido,
     "pjecalc_confirmar_sem_correcao": _t_confirmar_sem_correcao,
@@ -2450,7 +2597,8 @@ _EXEC = {
 
 # O que foi lançado volta por estas: o CPF/CNPJ das partes não acompanha.
 _OCULTAM_DOCUMENTO = {"pjecalc_alterar_previa", "pjecalc_status", "pjecalc_acompanhar",
-                      "pjecalc_resultado", "pjecalc_ler_pjc", "pjecalc_ler_relatorio"}
+                      "pjecalc_resultado", "pjecalc_ler_pjc", "pjecalc_ler_relatorio",
+                      "pjecalc_retificar_preparar", "pjecalc_retificar_resultado"}
 
 
 # ── protocolo (JSON-RPC sobre HTTP) ──────────────────────────────────────────
