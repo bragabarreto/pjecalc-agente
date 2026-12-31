@@ -16,7 +16,7 @@ from tests.test_webapp_mcp import amb  # noqa: F401
 
 OUTRO = "0000007-77.2026.5.07.0003"
 
-_PRINCIPAL = """<html><body><ul><li id="li_calculo_buscar"><a href="/pjecalc/pages/buscar.jsf">Buscar</a></li></ul></body></html>"""
+_PRINCIPAL = """<html><body><ul style="display:none"><li id="li_calculo_buscar"><a href="/pjecalc/pages/buscar.jsf">Buscar</a></li></ul></body></html>"""
 _BUSCAR = """<html><body><form id="formulario" onsubmit="return false">
 <input id="formulario:numeroProcessoBusca"><input id="formulario:digitoProcessoBusca"><input id="formulario:anoProcessoBusca">
 <input id="formulario:regiaoBusca"><input id="formulario:varaProcessoBusca">
@@ -32,7 +32,7 @@ async function busca() {
 </script></body></html>"""
 _CALCULO = """<html><body><form id="formulario">
 <input id="formulario:numero" value="%(numero)s"><input id="formulario:digito" value="%(digito)s"><input id="formulario:ano" value="%(ano)s">
-</form><ul><li id="li_operacoes_excluir"><a href="#" onclick="document.getElementById('popup_ok').style.display='block';return false">Excluir</a></li></ul>
+</form><ul style="display:none"><li id="li_operacoes_excluir"><a href="#" onclick="document.getElementById('popup_ok').style.display='block';return false">Excluir</a></li></ul>
 <input type="button" id="popup_ok" value="OK" style="display:none" onclick="fetch('/excluir?id=%(id)s').then(() => location.href='/pjecalc/pages/principal.jsf')">
 </body></html>"""
 

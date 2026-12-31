@@ -74,11 +74,24 @@ def _espera(page, ms: int = 10000) -> None:
         pass
 
 
+def _clica_menu(page, li_id: str) -> None:
+    """Clica no item do menu lateral pelo script da página.
+
+    O menu do PJE-Calc fica recolhido: o link existe e não é visível, e o clique
+    do Playwright espera a visibilidade até estourar o tempo (visto em produção,
+    31/12/2026). A automação dos cálculos já clica assim.
+    """
+    ok = page.evaluate("""(id) => { const li = document.getElementById(id); const a = li && li.querySelector('a');
+                           if (!a) return false; a.click(); return true; }""", li_id)
+    if not ok:
+        raise RuntimeError(f"item de menu {li_id} não encontrado")
+
+
 def _buscar(page, base: str, processo: str) -> list[dict]:
     """Lista (primeira página) dos cálculos do processo no Buscar do PJE-Calc."""
     page.goto(f"{base}/pages/principal.jsf", wait_until="domcontentloaded", timeout=60000)
     _espera(page, 8000)
-    page.locator("#li_calculo_buscar a").first.click(timeout=15000)
+    _clica_menu(page, "li_calculo_buscar")
     page.wait_for_selector("[id='formulario:buscar']", timeout=20000)
     c = _cnj(processo)
     for campo, valor in (("numeroProcessoBusca", c["numero"]), ("digitoProcessoBusca", c["digito"]),
@@ -114,7 +127,7 @@ def _excluir_um(page, base: str, processo: str, numero: str, log) -> str:
     for k in ("numero", "digito", "ano"):
         if aberto.get(k) and aberto[k].lstrip("0") != c[k].lstrip("0"):
             return "o cálculo aberto é de outro processo: nada foi excluído"
-    page.locator("#li_operacoes_excluir a").first.click(timeout=10000)
+    _clica_menu(page, "li_operacoes_excluir")
     try:
         page.wait_for_selector("#popup_ok", state="visible", timeout=10000)
         page.locator("#popup_ok").first.click(timeout=5000)
