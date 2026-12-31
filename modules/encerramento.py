@@ -6,9 +6,11 @@ recupera, ainda que algum arquivo sobreviva; (2) apaga os arquivos; (3) limpa
 as colunas de conteúdo do banco e marca o cálculo como encerrado; (4) limpa a
 memória. Só age em sessão marcada, e nunca com execução em curso.
 
-O que NÃO alcança: o cálculo dentro do PJE-Calc (banco interno), que só sai
-quando o serviço reinicia; as regras de aprendizado já gravadas (sem nomes);
-o registro geral do servidor; cópias de segurança do disco.
+O cálculo dentro do PJE-Calc (banco interno) é excluído em seguida, em segundo
+plano, por modules/exclusao_pjecalc.py — só o que esta sessão criou.
+
+O que NÃO alcança: as regras de aprendizado já gravadas (sem nomes); o registro
+geral do servidor; cópias de segurança do disco.
 """
 from __future__ import annotations
 
@@ -54,6 +56,24 @@ def _arquivos(sid: str) -> tuple[list[Path], list[Path]]:
     return arqs, [WE._STORE_DIR / sid]
 
 
+def _no_pjecalc(sid: str) -> tuple[str, list[str]]:
+    """(número do processo, números dos cálculos que esta sessão criou no PJE-Calc)."""
+    from modules import cofre_sessao, exclusao_pjecalc
+    from modules import webapp_v2 as W2
+    processo, numeros = "", []
+    try:
+        processo = str(((W2._load_previa(sid) or {}).get("processo") or {}).get("numero_processo") or "").strip()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("encerramento(%s): prévia não lida: %s", sid, e)
+    try:
+        log = W2._STORE_DIR / "logs" / f"{sid}_automation.log"
+        if log.is_file():
+            numeros = exclusao_pjecalc.numeros_do_registro(cofre_sessao.texto_de_linhas(log))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("encerramento(%s): registro da execução não lido: %s", sid, e)
+    return processo, numeros
+
+
 def encerrar(sid: str) -> dict:
     from infrastructure.database import Calculo, SessaoSigilo, SessionLocal
     from modules import cofre_sessao, sigilo_sessao
@@ -65,6 +85,7 @@ def encerrar(sid: str) -> dict:
     if sid in webapp._sessoes_automacao or sid in webapp._sessoes_processando or sid in webapp._fila_exec:
         raise NaoPode("o cálculo está em execução ou na fila: espere terminar")
     arqs, pastas = _arquivos(sid)
+    processo, numeros = _no_pjecalc(sid)                 # lido antes de a chave ser apagada
     db = SessionLocal()
     try:
         calc = db.query(Calculo).filter_by(sessao_id=sid).first()
@@ -101,6 +122,14 @@ def encerrar(sid: str) -> dict:
     WE._SENT_TXT_CACHE.clear()
     webapp._automacao_runners.pop(sid, None)
     logger.info("encerramento: cálculo sob sigilo %s encerrado, %d arquivo(s) apagado(s)", sid, apagados)
+    from modules import exclusao_pjecalc
+    if not numeros:
+        exclusao_pjecalc.sem_numero(sid, "o cálculo não chegou a ser criado no PJE-Calc por esta sessão, "
+                                         "ou o número dele não ficou no registro da execução")
+    elif not processo:
+        exclusao_pjecalc.sem_numero(sid, "o número do processo não estava na prévia")
+    else:
+        exclusao_pjecalc.agendar(sid, processo, numeros)
     return {"arquivos_apagados": apagados}
 
 

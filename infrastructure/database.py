@@ -547,6 +547,7 @@ class SessaoSigilo(Base):
     nivel = Column(String(12), nullable=False)
     origem = Column(String(40))
     encerrado_em = Column(DateTime)   # cálculo encerrado: chave e arquivos apagados (modules/encerramento.py)
+    pjecalc = Column(Text)            # exclusão de dentro do PJE-Calc: JSON (modules/exclusao_pjecalc.py)
     chave = Column(Text)        # chave da sessão, cifrada pelo segredo do servidor (modules/cofre_sessao.py)
     criado_em = Column(DateTime, default=datetime.utcnow)
 
@@ -610,7 +611,7 @@ def criar_tabelas() -> None:
     try:
         from sqlalchemy import inspect, text
         _tem = {c["name"] for c in inspect(engine).get_columns("sessao_sigilo")}
-        for nome, tipo in (("chave", "TEXT"), ("encerrado_em", "TIMESTAMP")):
+        for nome, tipo in (("chave", "TEXT"), ("encerrado_em", "TIMESTAMP"), ("pjecalc", "TEXT")):
             if nome not in _tem:
                 with engine.begin() as conn:
                     conn.execute(text(f"ALTER TABLE sessao_sigilo ADD COLUMN {nome} {tipo}"))

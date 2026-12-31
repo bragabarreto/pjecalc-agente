@@ -529,7 +529,8 @@ FERRAMENTAS = [
                 ["sessao"]),
     _ferramenta("pjecalc_encerrar_sigiloso",
                 "Encerra um cálculo marcado como sigiloso: apaga do servidor a prévia, a sentença, os anexos, "
-                "o .PJC, o relatório e o registro da execução, e o cálculo deixa de abrir. NÃO TEM VOLTA. "
+                "o .PJC, o relatório e o registro da execução, e o cálculo deixa de abrir; em seguida exclui o cálculo "
+                "de dentro do PJE-Calc do servidor (em segundo plano: chame de novo para saber o resultado). NÃO TEM VOLTA. "
                 "Só chame quando o usuário pedir e disser que já baixou os arquivos; para retificar depois, "
                 "será preciso refazer o cálculo.",
                 {**_SESSAO,
@@ -1341,14 +1342,18 @@ def _t_encerrar_sigiloso(args: dict, base: str) -> str:
         raise ErroFerramenta("O encerramento apaga o cálculo do servidor e não tem volta. Só é feito quando o usuário pede "
                              "e confirma que já baixou o .PJC e o relatório. Pergunte a ele e chame de novo com "
                              "baixei_os_arquivos e confirmado_pelo_usuario verdadeiros.")
+    from modules import exclusao_pjecalc
+    if encerramento.encerrada(sid):                      # chamada repetida: só o que falta no PJE-Calc
+        if not exclusao_pjecalc.em_curso(sid) and exclusao_pjecalc.retomar(sid):
+            return "Este cálculo já estava encerrado. A exclusão de dentro do PJE-Calc foi posta para rodar de novo."
+        return "Este cálculo já estava encerrado. " + exclusao_pjecalc.frase(sid)
     try:
         r = encerramento.encerrar(sid)
     except encerramento.NaoPode as e:
         raise ErroFerramenta(str(e))
     return (f"Cálculo encerrado: {r['arquivos_apagados']} arquivo(s) apagado(s) do servidor e a chave descartada. "
             "A prévia, a sentença, os anexos, o .PJC e o relatório não abrem mais por aqui. "
-            "Limite: o cálculo ainda existe dentro do PJE-Calc do servidor até o serviço reiniciar, "
-            "e as regras de aprendizado já gravadas (sem nomes) permanecem.")
+            + exclusao_pjecalc.frase(sid) + " As regras de aprendizado já gravadas (sem nomes) permanecem.")
 
 
 # ── Marca de sigilo da sessão ───────────────────────────────────────────────
