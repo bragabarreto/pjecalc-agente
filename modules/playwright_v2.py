@@ -13412,6 +13412,31 @@ class PlaywrightAutomatorV2:
         except Exception:
             return 0.0
 
+    def _linha_do_dia_na_grade(self, data: str):
+        """Linha da Grade de Ocorrências do cartão cujo DIA é `data`.
+
+        Caixa de melhorias, registro 6: o seletor antigo (primeiro <tr> com a
+        data no texto) casa
+        o <tr> mais EXTERNO que contém a data — o da tabela de layout da
+        página, que contém a grade inteira — e os campos `entrada1`/`saida1`
+        vinham da PRIMEIRA linha da grade, não da linha do dia. Aqui o dia é
+        casado pela célula própria (`tabOcorrencias:N:ocorrencia`, de
+        apuracao-cartaodeponto.xhtml), por texto exato, e a linha é a que tem
+        aquele N. Zero ou mais de uma linha: falha, não adivinha.
+        """
+        self._page.wait_for_selector("[id*=':tabOcorrencias:'][id$=':ocorrencia']", state="attached", timeout=5000)
+        ids = self._page.evaluate(
+            """(data) => [...document.querySelectorAll("[id*=':tabOcorrencias:'][id$=':ocorrencia']")]
+                .filter(e => { const t = (e.textContent || '').replace(/\\s+/g, ' ').trim();
+                               return t === data || t.split(' ')[0] === data; })
+                .map(e => e.id)""",
+            data,
+        ) or []
+        if len(ids) != 1:
+            raise RuntimeError(f"dia {data}: {len(ids)} linha(s) na grade com essa data (esperada 1)")
+        prefixo = ids[0][: -len(":ocorrencia")]
+        return self._page.locator(f"tr:has([id='{prefixo}:ocorrencia'])").last
+
     def _ler_ocorrencias_cartao_apuradas(self) -> dict[str, dict[str, float]]:
         """#80-DN: lê a tabela OCORRÊNCIAS DO CARTÃO DE PONTO renderizada
         (`rich:dataTable id="tabOcorrencias"`, colunas dinâmicas de
@@ -13995,13 +14020,12 @@ class PlaywrightAutomatorV2:
                     self.log(f"    ⚠ Falha selecionar mês {mes_ano}: {e}")
                     continue
 
-                alterou = False
+                alterou, dias_falhos = False, []
                 for oc in ocs:
                     data = _campo(oc, "data")
                     turnos = _campo(oc, "turnos") or []
                     try:
-                        row = self._page.locator(f"tr:has(td:has-text('{data}'))").first
-                        row.wait_for(state="visible", timeout=5000)
+                        row = self._linha_do_dia_na_grade(data)
                         for t_idx, turno in enumerate(turnos[:6]):
                             m = t_idx + 1
                             ent = _campo(turno, "entrada", "")
@@ -14023,7 +14047,12 @@ class PlaywrightAutomatorV2:
                         alterou = True
                         self.log(f"    ✓ override {data}: {len(turnos)} turno(s)")
                     except Exception as e:
+                        dias_falhos.append(data)
                         self.log(f"    ⚠ Falha override {data}: {e}")
+                if dias_falhos:
+                    # um dia que não entrou não pode passar como mês confirmado
+                    self.log(f"    ⚠ {len(dias_falhos)} dia(s) do mês {mes_ano} não lançado(s): {', '.join(dias_falhos[:6])}")
+                    continue
                 if not alterou:
                     # Nenhuma row preenchida (tabela não renderizou?) — retry
                     continue
@@ -14055,7 +14084,7 @@ class PlaywrightAutomatorV2:
                     self._selecionar("mesAno", mes_ano, obrigatorio=True)
                     self._aguardar_ajax(3000)
                     self._page.wait_for_timeout(800)
-                    row = self._page.locator(f"tr:has(td:has-text('{_ver_data}'))").first
+                    row = self._linha_do_dia_na_grade(_ver_data)
                     atual = (row.locator("input[id$=':entrada1']").first.input_value(timeout=4000) or "").strip()
                     if atual == _ver_esperado:
                         self.log(f"  ✓ Mês {mes_ano} PERSISTIDO (grade re-lida: {_ver_data} entrada1={atual})")
