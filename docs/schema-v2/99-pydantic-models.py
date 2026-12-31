@@ -255,6 +255,10 @@ class ParametrosCalculo(BaseModel):
     sabado_dia_util: bool = False
     excecoes_sabado: list[ExcecaoSabado] = Field(default_factory=list)
     pontos_facultativos_codigo: list[int] = Field(default_factory=list)
+    # Pontos facultativos que a sentença NÃO manda contar como feriado (ex.:
+    # "Carnaval"): a automação os tira da lista de pontos facultativos do
+    # cálculo, pelo nome (caixa de melhorias, registro 5).
+    pontos_facultativos_excluir: list[str] = Field(default_factory=list)
     justica_gratuita: JusticaGratuita = Field(default_factory=JusticaGratuita)
     """Concessão de JG (true/false por parte). Auto-build de comentarios_jg
     quando há sucumbenciais contra parte beneficiária."""

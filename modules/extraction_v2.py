@@ -164,6 +164,7 @@ só se quiser enviar o cálculo ao PJe depois.
   "sabado_dia_util": false,
   "excecoes_sabado": [],
   "pontos_facultativos_codigo": [],
+  "pontos_facultativos_excluir": [],   // nomes dos pontos facultativos que a sentença NÃO manda contar como feriado (ex.: ["Carnaval"]); só quando a sentença listar os feriados a considerar ou excluir expressamente os pontos facultativos
   "comentarios_jg": null
 }
 ```

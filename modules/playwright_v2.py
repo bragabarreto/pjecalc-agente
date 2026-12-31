@@ -2356,6 +2356,7 @@ class PlaywrightAutomatorV2:
         # Feriados
         self._marcar_checkbox("consideraFeriadoEstadual", pc.considerar_feriado_estadual)
         self._marcar_checkbox("consideraFeriadoMunicipal", pc.considerar_feriado_municipal)
+        self._excluir_pontos_facultativos(list(getattr(pc, "pontos_facultativos_excluir", None) or []))
 
         # Carga horária
         self._preencher("valorCargaHorariaPadrao", _fmt_br(pc.carga_horaria.padrao_mensal))
@@ -13436,6 +13437,62 @@ class PlaywrightAutomatorV2:
             raise RuntimeError(f"dia {data}: {len(ids)} linha(s) na grade com essa data (esperada 1)")
         prefixo = ids[0][: -len(":ocorrencia")]
         return self._page.locator(f"tr:has([id='{prefixo}:ocorrencia'])").last
+    def _pontos_facultativos_do_calculo(self) -> list[str]:
+        """Nomes na lista "Pontos Facultativos" da tela de dados do cálculo
+        (`listagemPontosFacultativos`, calculo.xhtml)."""
+        return self._page.evaluate(
+            """() => [...document.querySelectorAll("table[id$=':listagemPontosFacultativos'] tbody tr")]
+                .map(tr => [...tr.querySelectorAll('td')].map(td => (td.textContent || '').replace(/\\s+/g, ' ').trim()))
+                .filter(c => c.length >= 2).map(c => c[1])"""
+        ) or []
+
+    def _excluir_pontos_facultativos(self, excluir: list[str]) -> None:
+        """Tira da lista de pontos facultativos do cálculo os que a sentença
+        não manda contar como feriado (caixa de melhorias, registro 5). O
+        registro diz o que havia na lista: se o nome pedido não estiver nela,
+        o PJE-Calc o conta por outra via (tabela de feriados) e o acerto é à
+        mão — isso é avisado, não escondido."""
+        import unicodedata as _ud
+
+        def _n(s: str) -> str:
+            return "".join(c for c in _ud.normalize("NFD", str(s or "")) if not _ud.combining(c)).upper().strip()
+
+        try:
+            lista = self._pontos_facultativos_do_calculo()
+        except Exception as e:
+            self.log(f"  ⚠ pontos facultativos: não li a lista ({str(e)[:100]})")
+            return
+        self.log(f"  [DIAG-facultativos] na lista do cálculo: {lista}")
+        if not excluir:
+            return
+        for termo in excluir:
+            alvo = _n(termo)
+            achou = [n for n in lista if alvo and alvo in _n(n)]
+            if not achou:
+                self.log(f"  ⚠ ponto facultativo '{termo}' não está na lista do cálculo — se o PJE-Calc o "
+                         "conta como feriado, retire à mão")
+                continue
+            for nome in achou:
+                ok = self._page.evaluate(
+                    """(nome) => {
+                        for (const tr of document.querySelectorAll("table[id$=':listagemPontosFacultativos'] tbody tr")) {
+                            const tds = [...tr.querySelectorAll('td')];
+                            if (tds.length >= 2 && (tds[1].textContent || '').replace(/\\s+/g, ' ').trim() === nome) {
+                                const a = tr.querySelector("a[id$=':excluirPontoFacultativo']");
+                                if (a) { a.click(); return true; }
+                            }
+                        }
+                        return false;
+                    }""",
+                    nome,
+                )
+                self._aguardar_ajax(6000)
+                self._page.wait_for_timeout(600)
+                ainda = nome in (self._pontos_facultativos_do_calculo() or [])
+                if ok and not ainda:
+                    self.log(f"  ✓ ponto facultativo retirado: {nome}")
+                else:
+                    self.log(f"  ⚠ ponto facultativo '{nome}' NÃO foi retirado — retire à mão")
 
     def _ler_ocorrencias_cartao_apuradas(self) -> dict[str, dict[str, float]]:
         """#80-DN: lê a tabela OCORRÊNCIAS DO CARTÃO DE PONTO renderizada
