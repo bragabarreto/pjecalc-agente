@@ -261,6 +261,8 @@ def frase(sid: str) -> str:
     e = estado(sid)
     est = e.get("estado")
     if est == "excluido":
+        if not e.get("excluidos"):
+            return "O cálculo já não existia dentro do PJE-Calc do servidor (o serviço reiniciou depois da execução)."
         return "O cálculo também foi excluído de dentro do PJE-Calc do servidor."
     if est == "pendente":
         return ("A exclusão de dentro do PJE-Calc do servidor está em andamento (espera a vez na fila de execução). "

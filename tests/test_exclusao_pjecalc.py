@@ -185,3 +185,13 @@ def test_falha_do_navegador_fica_registrada(cen, loja, monkeypatch):
     E.encerrar(cen.sid)
     _espera_fim(cen.sid)
     assert X.estado(cen.sid)["estado"] == "falhou" and "FALHOU" in X.frase(cen.sid)
+
+
+def test_calculo_que_ja_nao_existe_e_dito_assim(cen, loja, monkeypatch):
+    W2, WE, tmp = loja
+    _monta(cen, W2, WE, tmp)
+    _com_numero(cen, tmp, "5")
+    monkeypatch.setattr(X, "excluir", lambda p, n, **k: {"excluidos": [], "ausentes": n, "falhas": {}})
+    E.encerrar(cen.sid)
+    _espera_fim(cen.sid)
+    assert "já não existia" in X.frase(cen.sid)
