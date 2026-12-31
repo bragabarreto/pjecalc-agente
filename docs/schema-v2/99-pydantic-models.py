@@ -2019,6 +2019,26 @@ class PreviaCalculoV2(BaseModel):
                         f"CONFIRME no dispositivo antes de liquidar."
                     )
 
+        # Caixa de melhorias, registro 7: a opção "excluir aviso prévio da multa"
+        # tira da base dos 40% só o FGTS do próprio aviso. O FGTS do 13º salário
+        # que a projeção do aviso gera continua na base, e o PJE-Calc não tem
+        # opção para tirá-lo: o ajuste é à mão, e a prévia tem de dizer.
+        _m = self.fgts.multa
+        _pc = self.parametros_calculo
+        if (_m.ativa and _m.tipo_valor != "NAO_APURAR" and _m.excluir_aviso_da_multa
+                and _pc.projeta_aviso_indenizado
+                and str(getattr(_pc.apuracao_aviso_previo, "value", _pc.apuracao_aviso_previo) or "").upper() != "NAO_APURAR"):
+            _n13 = [v.nome_pjecalc or v.nome_sentenca or "" for v in self.verbas_principais
+                    if (v.nome_pjecalc or v.nome_sentenca or "").upper().startswith("13")
+                    or "CIMO TERCEIRO" in (v.nome_pjecalc or v.nome_sentenca or "").upper()]
+            if _n13:
+                avisos.append(
+                    "Multa do FGTS sem o aviso prévio: o PJE-Calc tira da base da multa só o FGTS do "
+                    f"próprio aviso. O FGTS do 13º salário da projeção do aviso ('{_n13[0]}') continua "
+                    "na base e não há opção para excluí-lo: se a sentença manda excluir a projeção "
+                    "inteira, esse ajuste é feito À MÃO no PJE-Calc, depois do cálculo."
+                )
+
         if avisos:
             self.meta.validacao.avisos.extend(avisos)
         if self.meta.validacao.campos_faltantes:
