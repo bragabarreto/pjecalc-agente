@@ -18513,7 +18513,18 @@ class PlaywrightAutomatorV2:
         """
         self.log("  ↻ Relatório PDF: liquidando de novo (o .PJC gravado não muda)")
         self._navegar_menu_via_click("li_operacoes_liquidar")
-        self._page.wait_for_selector("[id$='dataDeLiquidacaoInputDate']", state="attached", timeout=30000)
+        # Caixa de melhorias, registro 14: as três tentativas esgotavam 30 s à
+        # espera do campo da data. A tela de Liquidação demora minutos em
+        # cálculo pesado (#80-AY: o início dela é sincronizado no servidor);
+        # clicar de novo só aumenta a espera. Espera-se como na liquidação
+        # normal: até 3 min pela página, e então pelo campo.
+        for _p in range(18):
+            if "liquidacao.jsf" in (self._page.url or ""):
+                break
+            self._page.wait_for_timeout(10000)
+        else:
+            raise RuntimeError("a tela de Liquidação não abriu em 3 min para a nova liquidação do relatório")
+        self._page.wait_for_selector("[id$='dataDeLiquidacaoInputDate']", state="attached", timeout=90000)
         self._aguardar_ajax(8000)
         liq = self.previa.liquidacao
         if liq.data_de_liquidacao:
