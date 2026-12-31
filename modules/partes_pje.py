@@ -131,6 +131,34 @@ def aplicar(previa: dict, partes: dict) -> tuple[dict, dict]:
     return nova, situacao
 
 
+def aplicar_demais(previa: dict, partes) -> int:
+    """As outras reclamadas do polo passivo vão para `processo.demais_reclamadas`,
+    só com o NOME (caixa de melhorias, registro 9): o cálculo leva uma reclamada,
+    e as demais se perdiam. A responsabilidade de cada uma vem da sentença, não
+    do PJe: entra como NAO_INFORMADA. Sem documento, de propósito: a prévia só
+    oculta os números do reclamante e do reclamado. Não repete a que já está lá
+    nem a que identifica o cálculo; se esta não foi reconhecida no polo, nada é
+    gravado. Muda `previa` no lugar e devolve quantas acrescentou."""
+    proc = previa.get("processo")
+    polo = [p for p in ((partes or {}).get("PASSIVO") or []) if isinstance(p, dict) and _nome(p.get("nome"))]
+    if not isinstance(proc, dict) or len(polo) < 2 or not isinstance(proc.get("reclamado"), dict):
+        return 0
+    escolhida, _ = _escolher(proc["reclamado"].get("nome"), polo)
+    if escolhida is None:
+        return 0
+    lista = proc.get("demais_reclamadas")
+    if not isinstance(lista, list):
+        lista = proc["demais_reclamadas"] = []
+    tem = {_nome(x.get("nome")) for x in lista if isinstance(x, dict)} | {_nome(escolhida.get("nome"))}
+    n = 0
+    for p in polo:
+        if _nome(p.get("nome")) not in tem:
+            tem.add(_nome(p.get("nome")))
+            lista.append({"nome": " ".join(str(p["nome"]).split())[:200], "responsabilidade": "NAO_INFORMADA"})
+            n += 1
+    return n
+
+
 def aplicar_capa(previa: dict, capa) -> dict:
     """Valor da causa e data de autuação vindos da capa do PJe: a sentença
     quase nunca os traz, e a prévia saía sem eles. Preenche SÓ o que está

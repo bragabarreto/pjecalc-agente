@@ -178,8 +178,17 @@ class Parte(BaseModel):
     advogados: list[Advogado] = Field(default_factory=list)
 
 
+class DemaisReclamada(BaseModel):
+    """Reclamada que não identifica o cálculo (o PJE-Calc leva uma só). Só o
+    nome e a responsabilidade fixada na sentença; sem documento."""
+    nome: str
+    responsabilidade: Literal["SOLIDARIA", "SUBSIDIARIA", "NAO_INFORMADA"] = "NAO_INFORMADA"
+    observacao: Optional[str] = None
+
+
 class Processo(BaseModel):
     model_config = ConfigDict(extra="allow")  # tolera campos extras (ex: reclamado_subsidiario)
+    demais_reclamadas: list[DemaisReclamada] = Field(default_factory=list)
     numero_processo: str = Field(pattern=r"^\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}$")
     valor_da_causa_brl: float = Field(gt=0)
     data_autuacao: str  # DD/MM/YYYY
