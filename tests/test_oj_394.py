@@ -99,3 +99,68 @@ def test_verba_que_nao_e_hora_extra_nao_e_dividida_pelo_texto():
     _norm_oj_394(d, SENT)
     assert [x["nome_pjecalc"] for x in d["verbas_principais"]] == [
         "HORAS EXTRAS 50%", "HORAS EXTRAS 50% - OJ 394", "DIFERENÇA DE REMUNERAÇÃO VARIÁVEL"]
+
+
+def test_divisao_desfeita_pelo_usuario_nao_volta():
+    """Caixa de melhorias, registro 4: a regra roda a cada alteração e na
+    confirmação; a marca na verba desfaz a divisão e a impede de voltar."""
+    original = _previa("01/01/2022", "30/06/2024")
+    d = copy.deepcopy(original)
+    _norm_oj_394(d, SENT)
+    assert len(d["verbas_principais"]) == 2
+    for onde in (0, 1):                                   # a marca vale na 1ª ou na 2ª
+        e = copy.deepcopy(d)
+        e["verbas_principais"][onde]["parametros"]["nao_dividir_oj_394"] = True
+        _norm_oj_394(e, SENT)
+        (v,) = e["verbas_principais"]
+        assert v["id"] == "v1" and v["nome_pjecalc"] == "HORAS EXTRAS 50%"
+        assert (v["parametros"]["periodo_inicio"], v["parametros"]["periodo_fim"]) == ("01/01/2022", "30/06/2024")
+        assert [m["mes"] for m in v["ocorrencias_override"]["valores_mensais"]] == ["02/2023", "03/2023", "04/2023"]
+        assert [r["id"] for r in v["reflexos"]] == ["r1", "r2", "r3", "r4"]
+        assert all(not (r.get("parametros_override") or {}).get("bases_adicionais") for r in v["reflexos"])
+        depois = copy.deepcopy(e)
+        _norm_oj_394(e, SENT)                             # e não volta
+        assert e == depois
+    # marcada antes de qualquer divisão: nunca é dividida, nem ganha o repouso na base
+    e = copy.deepcopy(original)
+    e["verbas_principais"][0]["parametros"]["nao_dividir_oj_394"] = True
+    _norm_oj_394(e, SENT)
+    assert len(e["verbas_principais"]) == 1 and e["verbas_principais"][0]["parametros"]["periodo_fim"] == "30/06/2024"
+    e = _previa("01/05/2023", "30/06/2024")
+    e["verbas_principais"][0]["parametros"]["nao_dividir_oj_394"] = True
+    _norm_oj_394(e, SENT)
+    assert all(not (r.get("parametros_override") or {}).get("bases_adicionais") for r in e["verbas_principais"][0]["reflexos"])
+    # a outra verba de horas extras do mesmo cálculo, sem a marca, segue dividida
+    e = copy.deepcopy(original)
+    outra = copy.deepcopy(original["verbas_principais"][0])
+    outra.update(id="v2", nome_pjecalc="HORAS EXTRAS 100%", expresso_alvo="HORAS EXTRAS 100%")
+    e["verbas_principais"].append(outra)
+    e["verbas_principais"][0]["parametros"]["nao_dividir_oj_394"] = True
+    _norm_oj_394(e, SENT)
+    assert [x["nome_pjecalc"] for x in e["verbas_principais"]] == ["HORAS EXTRAS 50%", "HORAS EXTRAS 100%", "HORAS EXTRAS 100% - OJ 394"]
+
+
+def test_a_marca_sobrevive_ao_esquema_e_o_conector_ensina():
+    import importlib
+    W = importlib.import_module("modules.webapp_v2")
+    V = W.PreviaCalculoV2.model_fields["verbas_principais"].annotation.__args__[0]
+    P = [a for a in (getattr(V.model_fields["parametros"].annotation, "__args__", None) or [V.model_fields["parametros"].annotation]) if a is not type(None)][0]
+    assert P(nao_dividir_oj_394=True).model_dump()["nao_dividir_oj_394"] is True
+    from modules import mcp_server
+    desc = next(f["description"] for f in mcp_server.FERRAMENTAS if f["name"] == "pjecalc_alterar_previa")
+    assert "nao_dividir_oj_394" in desc
+
+
+def test_pelo_normalizador_inteiro_a_divisao_desfeita_nao_volta():
+    """O caminho do site e do conector: a regra roda em toda gravação da prévia."""
+    from modules.json_normalizer import normalize_v2_json
+    d = _previa("01/01/2022", "30/06/2024")
+    d["parametros_calculo"] = {"data_admissao": "01/01/2020", "data_demissao": "30/06/2024"}
+    d = normalize_v2_json(d, sentenca_texto=SENT)
+    assert [v["nome_pjecalc"] for v in d["verbas_principais"]] == ["HORAS EXTRAS 50%", "HORAS EXTRAS 50% - OJ 394"]
+    d["verbas_principais"][0]["parametros"]["nao_dividir_oj_394"] = True
+    for _ in range(3):                                    # alteração, nova alteração, confirmação
+        d = normalize_v2_json(copy.deepcopy(d), sentenca_texto=SENT)
+        assert [v["nome_pjecalc"] for v in d["verbas_principais"]] == ["HORAS EXTRAS 50%"]
+        assert d["verbas_principais"][0]["parametros"]["periodo_fim"] == "30/06/2024"
+

@@ -3516,6 +3516,56 @@ def _oj394_eh_hora_extra(v: dict) -> bool:
     return False
 
 
+_OJ394_NAO = "nao_dividir_oj_394"
+
+
+def _oj394_desfaz(verbas: list) -> None:
+    """Desfaz a divisão da verba marcada com `parametros.nao_dividir_oj_394`.
+
+    Caixa de melhorias, registro 4: a regra roda de novo a cada alteração e na
+    confirmação, de modo que apagar a 2ª verba e devolver o período à 1ª não
+    adiantava: a divisão voltava. Com a marca (na 1ª ou na 2ª), as duas voltam
+    a ser uma, com o período inteiro e os meses das duas, sem o repouso na
+    base dos reflexos; e a marca fica na verba, para a regra não a dividir de
+    novo."""
+    def _meses(alvo: Any, fonte: Any) -> None:
+        a = alvo.get("ocorrencias_override") if isinstance(alvo, dict) else None
+        f = fonte.get("ocorrencias_override") if isinstance(fonte, dict) else None
+        if isinstance(a, dict) and isinstance(f, dict) and isinstance(f.get("valores_mensais"), list):
+            a["valores_mensais"] = list(a.get("valores_mensais") or []) + f["valores_mensais"]
+
+    def _sem_repouso(v: dict) -> None:
+        for r in v.get("reflexos") or []:
+            ov = r.get("parametros_override") if isinstance(r, dict) else None
+            if isinstance(ov, dict) and isinstance(ov.get("bases_adicionais"), list):
+                ov["bases_adicionais"] = [b for b in ov["bases_adicionais"] if "REPOUSO" not in _sa_upper(b)]
+                if not ov["bases_adicionais"]:
+                    ov.pop("bases_adicionais")
+
+    def _marca(v: Any) -> bool:
+        return isinstance(v, dict) and isinstance(v.get("parametros"), dict) and bool(v["parametros"].get(_OJ394_NAO))
+
+    for a in [v for v in verbas if isinstance(v, dict) and isinstance(v.get("parametros"), dict)]:
+        if a not in verbas:
+            continue
+        pref = f"{a.get('id')}_oj394"
+        b = next((x for x in verbas if x is not a and isinstance(x, dict)
+                  and str(x.get("id") or "").rstrip("_") == pref), None)
+        if not (_marca(a) or _marca(b)):
+            continue
+        a["parametros"][_OJ394_NAO] = True
+        if isinstance(b, dict) and isinstance(b.get("parametros"), dict):
+            if b["parametros"].get("periodo_fim"):
+                a["parametros"]["periodo_fim"] = b["parametros"]["periodo_fim"]
+            _meses(a, b)
+            dos_b = {str(r.get("id")): r for r in b.get("reflexos") or [] if isinstance(r, dict)}
+            for r in a.get("reflexos") or []:
+                if isinstance(r, dict) and f"{r.get('id')}_oj394" in dos_b:
+                    _meses(r, dos_b[f"{r.get('id')}_oj394"])
+            verbas.remove(b)
+        _sem_repouso(a)
+
+
 def _norm_oj_394(data: dict[str, Any], sentenca_texto: str | None = None) -> None:
     """OJ 394 da SDI-1 (redação de 2023): o repouso majorado pelas horas extras
     entra na BASE dos reflexos em 13º, férias e aviso — só para horas extras
@@ -3575,6 +3625,7 @@ def _norm_oj_394(data: dict[str, Any], sentenca_texto: str | None = None) -> Non
             return (d < _date(2023, 3, 1)) if antes else (d >= _date(2023, 3, 1))
         obj["valores_mensais"] = [e for e in vm if _ok(e)]  # março/2023 fica na 2ª
 
+    _oj394_desfaz(verbas)
     novas: list[tuple[int, dict]] = []
     ids = {str(x.get("id")) for x in verbas if isinstance(x, dict)}
     nomes = {_sa_upper(x.get("nome_pjecalc")) for x in verbas if isinstance(x, dict)}
@@ -3583,6 +3634,8 @@ def _norm_oj_394(data: dict[str, Any], sentenca_texto: str | None = None) -> Non
             continue
         tipos = [_oj394_tipo_reflexo(r) for r in (v.get("reflexos") or []) if isinstance(r, dict)]
         if "RSR" not in tipos or "ALVO" not in tipos:
+            continue
+        if v["parametros"].get(_OJ394_NAO):      # o usuário desfez a divisão: ela não volta
             continue
         # Pelo texto da sentença, só as horas extras; a verba que a extração
         # marcou de propósito (repouso nas bases adicionais) segue valendo.

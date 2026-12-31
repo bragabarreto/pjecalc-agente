@@ -422,7 +422,10 @@ FERRAMENTAS = [
                 "As alterações de uma chamada são aplicadas em ordem e gravadas todas ou nenhuma; a "
                 "prévia é validada pelas regras do sistema antes de gravar. Não confirma a prévia: "
                 "depois de alterar, o usuário revisa e confirma (no site ou pedindo a você). Altere "
-                "só o que o usuário aprovou.",
+                "só o que o usuário aprovou. Verba dividida em 20/03/2023 pela regra da OJ 394 / Tema 9 "
+                "do TST (a 2ª termina em \" - OJ 394\") que a sentença não mandou dividir: não apague a 2ª "
+                "nem mexa nos períodos, que a regra divide de novo; defina `parametros.nao_dividir_oj_394` "
+                "= true na 1ª, e as duas voltam a ser uma, de vez.",
                 {**_SESSAO,
                  "alteracoes": {"type": "array", "description":
                      "Lista de alterações. Definir campo: {\"caminho\": \"verbas_principais[2].parametros.periodo_inicio\", "
