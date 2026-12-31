@@ -122,6 +122,41 @@ def aplicar(previa: dict, partes: dict) -> tuple[dict, dict]:
     return nova, situacao
 
 
+def aplicar_capa(previa: dict, capa) -> dict:
+    """Valor da causa e data de autuação vindos da capa do PJe: a sentença
+    quase nunca os traz, e a prévia saía sem eles. Preenche SÓ o que está
+    vazio; devolve a situação de cada um. Muda `previa` no lugar."""
+    situacao = {"valor_da_causa": "sem_dado", "data_autuacao": "sem_dado"}
+    proc = previa.get("processo")
+    if not isinstance(capa, dict) or not isinstance(proc, dict):
+        return situacao
+    try:
+        valor = round(float(capa.get("valor")), 2)
+    except (TypeError, ValueError):
+        valor = 0.0
+    if valor > 0:
+        try:
+            tem = float(proc.get("valor_da_causa_brl") or 0) > 0
+        except (TypeError, ValueError):
+            tem = False
+        if tem:
+            situacao["valor_da_causa"] = "ja_estava"
+        else:
+            proc["valor_da_causa_brl"] = valor
+            situacao["valor_da_causa"] = "preenchido"
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", str(capa.get("autuado") or "")) or None
+    data = f"{m.group(3)}/{m.group(2)}/{m.group(1)}" if m else None
+    if data is None and re.fullmatch(r"\d{2}/\d{2}/\d{4}", str(capa.get("autuado") or "")):
+        data = str(capa["autuado"])
+    if data:
+        if re.fullmatch(r"\d{2}/\d{2}/\d{4}", str(proc.get("data_autuacao") or "").strip()):
+            situacao["data_autuacao"] = "ja_estava"
+        else:
+            proc["data_autuacao"] = data
+            situacao["data_autuacao"] = "preenchido"
+    return situacao
+
+
 # ── o número também não volta à conversa ─────────────────────────────────────
 
 _RE_DOC = re.compile(r"(?<![\d.])(?:\d{3}\.\d{3}\.\d{3}-\d{2}|\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2})(?!\d)")

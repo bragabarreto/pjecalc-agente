@@ -1439,13 +1439,14 @@ def _gravar_partes(codigo: str, corpo: bytes) -> tuple[int, dict]:
     # o conector do PJe é quem sabe do sigilo: a marca dele vale mesmo que o assistente a tenha omitido
     vigente = sigilo_sessao.marcar(sid, marca, "pje:partes")
     nova, situacao = partes_pje.aplicar(previa, partes)
-    gravou = any(s.startswith("preenchido") for s in situacao.values())
+    capa = partes_pje.aplicar_capa(nova, d.get("capa"))
+    gravou = any(s.startswith("preenchido") for s in list(situacao.values()) + list(capa.values()))
     desfeita = gravou and bool((previa.get("meta") or {}).get("confirmada"))
     if gravou:
         nova.setdefault("meta", {})["confirmada"] = False
         _save_previa(sid, nova)
     logger.info("mcp: partes da prévia %s recebidas do PJe: %s", sid, situacao)
-    return 200, {"situacao": situacao, "confirmacao_desfeita": desfeita,
+    return 200, {"situacao": situacao, "capa": capa, "confirmacao_desfeita": desfeita,
                  "sem_empregador_cs": not previa.get("empregador_cs"), "sigilo": vigente}
 
 

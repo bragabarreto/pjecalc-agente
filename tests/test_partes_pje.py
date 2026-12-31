@@ -201,3 +201,32 @@ def test_credor_dos_sucumbenciais_com_nome():
         assert c("RECLAMADO", n, proc) == "ADVOGADO DO RECLAMANTE"
     assert c("RECLAMANTE", None, types.SimpleNamespace()) == "ADVOGADO DO RECLAMADO"
     assert c("RECLAMANTE_ARCADO_PELA_UNIAO", "X", proc) is None
+
+
+def test_capa_preenche_valor_da_causa_e_autuacao_so_quando_vazios(cen):
+    """Defeito da prévia: saía sem valor da causa e sem data de autuação, que a
+    sentença não traz. Vêm da capa do PJe, junto com as partes."""
+    r = cen.anon.post(f"/mcp/partes/{cen.bilhete()}", json={
+        "numero": NUM, "partes": PARTES, "capa": {"valor": 45210.5, "autuado": "2026-03-19T10:22:00"}})
+    assert r.status_code == 200, r.text
+    assert r.json()["capa"] == {"valor_da_causa": "preenchido", "data_autuacao": "preenchido"}
+    proc = cen.loja[cen.sid]["processo"]
+    assert proc["valor_da_causa_brl"] == 45210.5 and proc["data_autuacao"] == "19/03/2026"
+    # o que já está na prévia não é sobrescrito
+    r = cen.anon.post(f"/mcp/partes/{cen.bilhete()}", json={
+        "numero": NUM, "partes": PARTES, "capa": {"valor": 1.0, "autuado": "01/01/2020"}})
+    assert r.json()["capa"] == {"valor_da_causa": "ja_estava", "data_autuacao": "ja_estava"}
+    assert cen.loja[cen.sid]["processo"]["valor_da_causa_brl"] == 45210.5
+
+
+def test_capa_ausente_ou_ruim_nao_muda_nada():
+    for capa in (None, "x", {}, {"valor": "abc", "autuado": "ontem"}, {"valor": -5, "autuado": None}):
+        p = _previa()
+        assert P.aplicar_capa(p, capa) == {"valor_da_causa": "sem_dado", "data_autuacao": "sem_dado"}
+        assert p == _previa()
+
+
+def test_correcao_pede_o_resumo_em_texto():
+    src = open("modules/webapp_extracao.py", encoding="utf-8").read()
+    corpo = src.split("def _worker_correcao")[1].split("\ndef ")[0]
+    assert "NÃO gere o JSON ainda" in corpo and corpo.index("NÃO gere o JSON") < corpo.index("_chamar_claude")

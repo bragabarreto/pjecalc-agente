@@ -725,6 +725,11 @@ def _worker_correcao(sessao_id: str, turno: dict) -> None:
     "texto_original": ...} montado em `corrigir_ia`."""
     estado = _load_estado(sessao_id) or {}
     try:
+        # Sem este lembrete, a correção só com palavras do usuário voltava em
+        # JSON cru no lugar do resumo de validação.
+        if "NÃO gere o JSON" not in str(turno.get("texto") or ""):
+            turno["texto"] = (str(turno.get("texto") or "") + "\n\n(Refaça o resumo de validação da ETAPA 1, "
+                              "em texto, no mesmo formato do anterior, já com estas correções. NÃO gere o JSON ainda.)")
         estado.setdefault("conversa", []).append(turno)
         _save_estado(sessao_id, estado)
         resumo, usage = _chamar_claude(_montar_messages(estado), _MAX_TOKENS_ETAPA1)
