@@ -555,6 +555,13 @@ def test_ajuste_de_parametro_usa_a_previa_e_so_pagina_ja_medida():
     h = R._item_parametro(previa, {**a, "parametro": "honorarios.0.aliquota_pct"}, 1, set())
     assert (h["fase"], h["limpar"]) == ("fase_honorarios", "li_calculo_honorarios")   # lista: exclui antes de recriar
     assert item["limpar"] is None
+    # medidos em 01/01/2027: IR direto; Multas e Indenizações excluindo e recriando
+    pv = {"imposto_de_renda": {"apurar_irpf": True}, "multas_indenizacoes": [{"valor_brl": 500.0}], "faltas": [{"justificada": False}]}
+    assert R._item_parametro(pv, {"parametro": "imposto_de_renda.apurar_irpf", "valor": False, "motivo": "m"}, 1, set())["limpar"] is None
+    assert R._item_parametro(pv, {"parametro": "multas_indenizacoes.0.valor_brl", "valor": 800.0, "motivo": "m"}, 1, set())["limpar"] \
+        == "li_calculo_multas_e_indenizacoes"
+    with pytest.raises(R.Recusa, match="pjecalc_alterar_previa"):        # faltas: a antiga permanece (medido)
+        R._item_parametro(pv, {"parametro": "faltas.0.justificada", "valor": True, "motivo": "m"}, 1, set())
     with pytest.raises(R.Recusa, match="prévia do cálculo guardada"):    # sem prévia: ajuste no PJE-Calc
         R._item_parametro(None, {**a, "parametro": "correcao_juros_multa.juros"}, 1, set())
     with pytest.raises(R.Recusa, match="não existe na prévia"):
@@ -594,7 +601,9 @@ def _pjc_com_jornada() -> bytes:
         xml = z.read(nome).decode("iso-8859-1")
     xml = xml.replace("<comporPrincipal>SIM</comporPrincipal>",
                       "<comporPrincipal>SIM</comporPrincipal><cartoes><CartaoDePontoDaVerba><id>1</id></CartaoDePontoDaVerba></cartoes>")
-    xml = xml.replace("</Calculo>", "<apuracoes><ApuracaoDiariaCartao><id>1</id></ApuracaoDiariaCartao></apuracoes></Calculo>")
+    xml = xml.replace("</Calculo>", "<apuracoes><ApuracaoCartaoDePonto><id>9</id><versao>0</versao><dataInicial>1761966000000</dataInicial>"
+                      "<dataFinal>1764471600000</dataFinal></ApuracaoCartaoDePonto>"   # cartão de 01/11 a 30/11/2025
+                      "<ApuracaoDiariaCartao><id>1</id></ApuracaoDiariaCartao></apuracoes></Calculo>")
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         z.writestr(nome, xml.encode("iso-8859-1"))
@@ -612,6 +621,9 @@ def test_jornada_por_horarios_so_em_calculo_com_jornada_diaria_e_no_formato_do_m
             R.montar_plano(_pjc_com_jornada(), [{"jornada": ruim, "motivo": "decisão"}])
     with pytest.raises(R.Recusa, match="motivo"):
         R.montar_plano(_pjc_com_jornada(), [{"jornada": [dia]}])
+    # dia fora do período dos cartões: o PJE-Calc o ignora sem aviso (medido), então a função recusa
+    with pytest.raises(R.Recusa, match="fora do período dos cartões de ponto deste cálculo .01/11/2025 a 30/11/2025"):
+        R.montar_plano(_pjc_com_jornada(), [{"jornada": [{"data": "01/12/2025", "horarios": []}], "motivo": "decisão"}])
     folga = {"data": "04/11/2025", "horarios": []}
     (it,) = R.montar_plano(_pjc_com_jornada(), [{"jornada": [dia, folga], "motivo": "decisão"}])
     linhas = it["csv"].split("\r\n")

@@ -4785,8 +4785,11 @@ Cada rotina do robô foi reaplicada, sem mudança, sobre caso real importado no 
 | Custas | nada muda; com mudança só as custas | direto | — (§20) |
 | FGTS | nada muda; multa desligada: só FGTS, custas e honorários (bases) | direto | — (§13) |
 | Honorários | DUPLICA os registros (rotina clica "Novo") | limpar: exclui os existentes e recria pela prévia; alíquota 5→15% mediu só o honorário | — (§19 só descreve Novo + Salvar) |
-| Imposto de Renda, Férias, Dados do Cálculo, Processo | nada muda | prévia (falta medir COM mudança) | Férias: "Regerar Férias" (§7) e Regerar das verbas |
-| Multas, Faltas | nada muda, mas nenhum caso real tinha dados | prévia | Faltas: férias, verbas, FGTS, CS (§6) |
+| Imposto de Renda | nada muda; "apurar" de sim para não gravou no .PJC e nada mais mudou | direto | — |
+| Multas e Indenizações | a rotina não edita a existente ("já está na listagem") | limpar: exclui e recria; 500 → 800 mudou só a multa e as bases de custas e honorários | — (§18 só descreve Novo + Salvar) |
+| Faltas | a falta nova entra, mas a antiga PERMANECE e as verbas não são refeitas | prévia | férias, verbas, FGTS, CS (§6) |
+| Dados do Processo | sozinha grava; depois de outra página a tela não abre ("DOM ID não encontrado: numero") | prévia | — |
+| Férias, Dados do Cálculo | nada muda | prévia | Férias: "Regerar Férias" (§7) e Regerar das verbas |
 | Contribuição Social (parâmetros) | o "Confirmar" regera as ocorrências (§14) e apaga os salários pagos | prévia | relançar salários pagos |
 | Histórico Salarial | DUPLICA a base (FGTS em dobro) | prévia | verbas, FGTS, CS (§8) |
 | Verbas (parâmetros) | DUPLICA as verbas (total em dobro) | prévia | Regerar Ocorrências (§9.9) |
@@ -4816,5 +4819,13 @@ Cada rotina do robô foi reaplicada, sem mudança, sobre caso real importado no 
   existe quando o .PJC vem do usuário (e poderia abrir outro cálculo do mesmo processo).
   Medido em caso real (PJE-Calc 2.16.0 local): 5 dias com saída às 21h → horas do mês 60 → 65; um dia sem
   trabalho + um de meio expediente → o mês caiu; nos dois, os reflexos da verba acompanharam, nada mais mudou e
-  a cópia foi excluída. Sem medição: cálculo com mais de uma verba ligada ao cartão, vínculo de Divisor,
-  adicional noturno/intervalos, mês inteiro novo. O robô de cálculo novo continua gravando dia a dia na grade.
+  a cópia foi excluída. Em caso FICTÍCIO gerado pelo robô (dois cartões, três verbas ligadas: horas extras,
+  adicional noturno, intervalo intrajornada; falta, multa e IR): os três vínculos repostos, cada um na sua
+  coluna; dia com saída às 23h30 → adicional noturno e horas extras do mês sobem; mês inteiro trocado para
+  turno noturno → adicional noturno 10,78 → 356,72, horas extras 1.525,61 → 139,34, intervalo → 0; só essas
+  verbas e os reflexos mudaram. **Dia fora do período dos cartões é ignorado pelo PJE-Calc sem aviso**
+  (importa, apura e nada muda): `_item_jornada` recusa no plano, lendo os períodos no .PJC; jornada que não
+  muda nenhuma quantidade termina como falha. Pelo conector (preparar → autorizar → executar → resultado,
+  pasta e banco temporários, PJE-Calc local): jornada + multa + quantidade de ocorrência + multa de 40% do
+  FGTS num só plano, concluído, sem mudança não pedida. Sem medição: vínculo de Divisor; execução no servidor.
+  O robô de cálculo novo continua gravando dia a dia na grade.

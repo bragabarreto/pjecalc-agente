@@ -1,5 +1,5 @@
-"""Retificar cálculo: corrigir um cálculo já liquidado quando a decisão de
-embargos de declaração muda um ponto dele.
+"""Retificar cálculo: qualquer ajuste ou correção num cálculo já liquidado (decisão de
+embargos de declaração que muda um ponto dele, outra decisão, erro percebido depois).
 
 Etapas (nenhuma altera o cálculo original):
 1. `preparar`: compara a planilha juntada aos autos (número do cálculo, data e
@@ -76,9 +76,9 @@ PAGINAS = {
     "empregador_cs":        dict(rota="previa", nome="Contribuição Social (empregador)",
                                  fase="fase_contribuicao_social",
                                  refaz=["Salários pagos das Ocorrências (o Confirmar os regera)"]),
-    "imposto_de_renda":     dict(rota="previa", nome="Imposto de Renda", fase="fase_imposto_de_renda", refaz=[]),
-    "multas_indenizacoes":  dict(rota="previa", nome="Multas e Indenizações", fase="fase_multas_indenizacoes",
-                                 refaz=[]),
+    "imposto_de_renda":     dict(rota="direto", nome="Imposto de Renda", fase="fase_imposto_de_renda", refaz=[]),
+    "multas_indenizacoes":  dict(rota="limpar", nome="Multas e Indenizações", fase="fase_multas_indenizacoes",
+                                 menu="li_calculo_multas_e_indenizacoes", refaz=[]),
     "honorarios":           dict(rota="limpar", nome="Honorários", fase="fase_honorarios",
                                  menu="li_calculo_honorarios", refaz=[]),
     "custas_judiciais":     dict(rota="direto", nome="Custas Judiciais", fase="fase_custas_judiciais", refaz=[]),
@@ -329,7 +329,7 @@ def montar_plano(pjc_bytes: bytes, ajustes, previa: dict | None = None) -> list[
     Três tipos: Ocorrências de verba ou de reflexo (por competência), salário pago na Contribuição
     Social (por competência) e parâmetro de página já medida (`parametro` = campo da prévia)."""
     if not isinstance(ajustes, list) or not ajustes:
-        raise Recusa("Informe em `ajustes` o que a decisão de embargos mudou, com o trecho da decisão no `motivo`. "
+        raise Recusa("Informe em `ajustes` o que muda no cálculo, com a razão no `motivo` (trecho da decisão, de embargos ou outra, ou o erro que se corrige). "
                      "Numa competência de verba ou de reflexo: verba, competencia (MM/AAAA), campo (quantidade, "
                      "valor_devido, valor_pago ou ativa) e valor. Salário já pago no mês, para a alíquota do INSS: "
                      "campo salario_pago, competencia e valor. FGTS, honorários, custas e correção, juros e multa: parametro "
@@ -382,7 +382,7 @@ def montar_plano(pjc_bytes: bytes, ajustes, previa: dict | None = None) -> list[
                 raise Recusa(f"Ajuste {i}: valor negativo.")
         motivo = " ".join(str(a.get("motivo") or "").split())
         if not motivo:
-            raise Recusa(f"Ajuste {i}: falta o motivo (o trecho da decisão de embargos que manda a mudança).")
+            raise Recusa(f"Ajuste {i}: falta o motivo (a razão do ajuste: o trecho da decisão que manda a mudança ou o erro que se corrige).")
         k = (_chave(v["nome"]), comp, campo)
         if k in vistos:
             raise Recusa(f"Ajuste {i}: repetido ({v['nome']}, {comp}, {campo}).")
@@ -452,7 +452,7 @@ def _item_parametro(previa: dict | None, a: dict, i: int, vistos: set) -> dict:
         raise Recusa(f"Ajuste {i}: falta o valor novo de \"{caminho}\".")
     motivo = " ".join(str(a.get("motivo") or "").split())
     if not motivo:
-        raise Recusa(f"Ajuste {i}: falta o motivo (o trecho da decisão de embargos que manda a mudança).")
+        raise Recusa(f"Ajuste {i}: falta o motivo (a razão do ajuste: o trecho da decisão que manda a mudança ou o erro que se corrige).")
     no, k = _no_da_previa(previa, caminho)
     antes = no.get(k) if isinstance(no, dict) else no[k]
     if isinstance(antes, (dict, list)) or isinstance(a["valor"], (dict, list)):
@@ -478,7 +478,7 @@ def _item_jornada(pjc_bytes: bytes, verbas: dict, a: dict, i: int, vistos: set) 
     from modules import pjc_leitura as L
     motivo = str(a.get("motivo") or "").strip()
     if not motivo:
-        raise Recusa(f"Ajuste {i}: informe no `motivo` o trecho da decisão que fixou a jornada.")
+        raise Recusa(f"Ajuste {i}: informe no `motivo` a razão do ajuste (o trecho da decisão que fixou a jornada ou o erro que se corrige).")
     if SECAO_JORNADA in vistos:
         raise Recusa(f"Ajuste {i}: informe todos os dias da jornada num único ajuste.")
     vistos.add(SECAO_JORNADA)
@@ -490,6 +490,13 @@ def _item_jornada(pjc_bytes: bytes, verbas: dict, a: dict, i: int, vistos: set) 
     if not isinstance(dias, list) or not dias:
         raise Recusa(f"Ajuste {i}: `jornada` é a lista dos dias alterados: data (DD/MM/AAAA) e horarios "
                      "(entrada, saída, entrada, saída…; lista vazia = dia sem trabalho).")
+    # O PJE-Calc ignora, sem aviso, dia importado que cai fora do período dos cartões (medido).
+    import datetime as _dt
+    _brt = _dt.timezone(_dt.timedelta(hours=-3))
+    periodos = []
+    for m in re.finditer(r"<ApuracaoCartaoDePonto><id>\d+</id><versao>\d+</versao><dataInicial>(\d+)</dataInicial>"
+                         r"<dataFinal>(\d+)</dataFinal>", L.xml_do_pjc(pjc_bytes)[1]):
+        periodos.append(tuple(_dt.datetime.fromtimestamp(int(g) / 1000, _brt).date() for g in m.groups()))
     linhas, datas = [], set()
     for d in dias:
         data, hs = str((d or {}).get("data") or "").strip(), list((d or {}).get("horarios") or [])
@@ -500,6 +507,12 @@ def _item_jornada(pjc_bytes: bytes, verbas: dict, a: dict, i: int, vistos: set) 
         if data in datas:
             raise Recusa(f"Ajuste {i}: o dia {data} aparece duas vezes.")
         datas.add(data)
+        dia = _dt.datetime.strptime(data, "%d/%m/%Y").date()
+        if periodos and not any(ini <= dia <= fim for ini, fim in periodos):
+            raise Recusa(f"Ajuste {i}: o dia {data} está fora do período dos cartões de ponto deste cálculo ("
+                         + "; ".join(f"{a:%d/%m/%Y} a {b:%d/%m/%Y}" for a, b in sorted(periodos)) + "). O PJE-Calc "
+                         "ignoraria esse dia sem avisar. Para alcançar período novo é preciso criar ou ampliar o "
+                         "cartão: " + _VIA_PREVIA)
         if len(hs) % 2 or len(hs) > 12 or any(not _RE_HORA.fullmatch(str(h)) for h in hs):
             raise Recusa(f"Ajuste {i}: os horários de {data} são pares entrada/saída em HH:MM (até 6 pares).")
         linhas.append(";".join([data, *map(str, hs), *[""] * (12 - len(hs))]))
@@ -547,7 +560,7 @@ def _item_cs(pjc_bytes: bytes, a: dict, i: int, vistos: set) -> dict:
         raise Recusa(f"Ajuste {i}: valor negativo.")
     motivo = " ".join(str(a.get("motivo") or "").split())
     if not motivo:
-        raise Recusa(f"Ajuste {i}: falta o motivo (o trecho da decisão de embargos que manda a mudança).")
+        raise Recusa(f"Ajuste {i}: falta o motivo (a razão do ajuste: o trecho da decisão que manda a mudança ou o erro que se corrige).")
     k = (SECAO_CS, comp, "salario_pago")
     if k in vistos:
         raise Recusa(f"Ajuste {i}: repetido ({NOME_CS}, {comp}).")
@@ -814,6 +827,10 @@ def executar(sid: str, rid: str) -> dict:
         def pdf(nome):
             return d / f"{nome}.pdf" if (d / f"{nome}.pdf").is_file() else None
         comparacao = comparar_abc(a, arqs["base"], arqs["retificado"], pdf("origem"), pdf("base"), pdf("retificado"))
+        if not falhas and any(x.get("secao") == SECAO_JORNADA for x in p["plano"]) and len(p["plano"]) == 1 \
+                and not comparacao["correcao"]:
+            falhas = ["os horários foram importados e o cartão apurado, mas nenhuma quantidade mudou no cálculo "
+                      "(os dias informados podem já ter essa jornada)"]
         fora = [] if falhas else mudancas_nao_pedidas(p["plano"], comparacao["correcao"])
         if fora:
             falhas = ["mudou sem ter sido pedido: " + f for f in fora]
