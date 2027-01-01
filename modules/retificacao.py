@@ -45,7 +45,8 @@ SECAO_PARAMETRO = "parametro"
 # Medido em 01/01/2027 reaplicando cada rotina do robô, sem mudança, sobre caso real importado:
 #   "direto"  = a página regrava os próprios campos; sem mudança nada muda, com mudança só o pedido;
 #   "limpar"  = a página é uma LISTA de registros e a rotina clica "Novo" (duplicaria): os registros
-#               são excluídos antes e recriados pela prévia (manual §18/§19: registro se altera ou exclui);
+#               são excluídos antes e recriados pela prévia (o manual, §18/§19, só descreve "Novo" + Salvar;
+#               Alterar e Excluir existem na listagem da tela, e foi com o Excluir que se mediu);
 #   "previa"  = reaplicar duplica ou é recusado; vai pela prévia alterada + reexecução completa.
 # `refaz` = o que o manual manda rever depois (§6, §9.9, §10.3, §14 e a ordem de preenchimento).
 PAGINAS = {
@@ -61,9 +62,11 @@ PAGINAS = {
     "verbas_principais":    dict(rota="previa", nome="Verbas", fase="fase_verbas",
                                  refaz=["Regerar Ocorrências", "FGTS", "Contribuição Social"]),
     "cartao_de_ponto":      dict(rota="previa", nome="Cartão de Ponto", fase="fase_cartao_de_ponto",
-                                 refaz=["Visualizar Cartão: Excluir e Apurar", "Verbas (Regerar)"]),
+                                 refaz=["Visualizar Cartão: Excluir e Apurar", "vínculo da coluna em cada verba do cartão",
+                                        "Verbas (Regerar)"]),
     "cartoes_de_ponto":     dict(rota="previa", nome="Cartão de Ponto", fase="fase_cartao_de_ponto",
-                                 refaz=["Visualizar Cartão: Excluir e Apurar", "Verbas (Regerar)"]),
+                                 refaz=["Visualizar Cartão: Excluir e Apurar", "vínculo da coluna em cada verba do cartão",
+                                        "Verbas (Regerar)"]),
     "planilha_cartao_ponto": dict(rota="previa", nome="Cartão de Ponto (planilha de quantidades)",
                                   fase="fase_cartao_de_ponto", refaz=["Verbas (Regerar)"]),
     "fgts":                 dict(rota="direto", nome="FGTS", fase="fase_fgts", refaz=[]),

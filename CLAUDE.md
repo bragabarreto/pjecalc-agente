@@ -4773,3 +4773,36 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 > desligados o PJE-Calc apaga a combinação de juros: ao religar, ela é recriada pela prévia.
 > ⚠️ Sem execução no servidor nem pelo conector com PJE-Calc real; FGTS, honorários, custas e
 > demais páginas ainda não medidas sobre cálculo importado. Testes: `tests/test_retificacao.py`.
+
+### Tabela das páginas (`retificacao.PAGINAS`) — medida em 01/01/2027, conferida com o manual
+
+Cada rotina do robô foi reaplicada, sem mudança, sobre caso real importado no PJE-Calc 2.16.0 local
+(sem números de processo aqui). "direto" = entra em `pjecalc_retificar_preparar` com `parametro`.
+
+| página | reaplicar sem mudança | rota | depois dela (manual) |
+|---|---|---|---|
+| Correção, Juros e Multa | nada muda | direto | — (§21: honorários e multas têm atualização própria) |
+| Custas | nada muda; com mudança só as custas | direto | — (§20) |
+| FGTS | nada muda; multa desligada: só FGTS, custas e honorários (bases) | direto | — (§13) |
+| Honorários | DUPLICA os registros (rotina clica "Novo") | limpar: exclui os existentes e recria pela prévia; alíquota 5→15% mediu só o honorário | — (§19 só descreve Novo + Salvar) |
+| Imposto de Renda, Férias, Dados do Cálculo, Processo | nada muda | prévia (falta medir COM mudança) | Férias: "Regerar Férias" (§7) e Regerar das verbas |
+| Multas, Faltas | nada muda, mas nenhum caso real tinha dados | prévia | Faltas: férias, verbas, FGTS, CS (§6) |
+| Contribuição Social (parâmetros) | o "Confirmar" regera as ocorrências (§14) e apaga os salários pagos | prévia | relançar salários pagos |
+| Histórico Salarial | DUPLICA a base (FGTS em dobro) | prévia | verbas, FGTS, CS (§8) |
+| Verbas (parâmetros) | DUPLICA as verbas (total em dobro) | prévia | Regerar Ocorrências (§9.9) |
+| Cartão de Ponto (critérios) | o cartão não salva em cálculo que já o tem | prévia | Excluir + Apurar (§10.3) |
+
+**Jornada (pedido do usuário, 01/01/2027):**
+- **Só a quantidade de horas de alguns meses** → ajuste de OCORRÊNCIA da verba (`campo: quantidade`). Medido:
+  60 → 50 horas num mês, reflexos acompanharam, nada mais mudou. É o caminho pronto.
+- **Planilha de quantidades** (Visualizar Cartão > Importar, §10.3) sobre cálculo que já existe: em cálculo com
+  jornada diária o PJE-Calc devolve erro interno (`ConcurrentModificationException` em
+  `CartaoDePonto.gerarCartaoDePontoEOcorrenciasDoCartaoDePonto`); em cálculo só de quantidades importa, mas TODAS
+  as verbas perdem o vínculo ("não há cartão de ponto selecionado"). Não usar em retificação; fica para a prévia.
+- **Planilha de horários** (Grade de Ocorrências > aba "Importar Jornada", §10.2; modelo
+  `templateCartaoDePonto/ExemploJornadaCartaoDePonto.csv`: Data + 6 pares Entrada/Saída, `;`, ISO-8859-1): só
+  existe quando o cálculo tem jornada diária. Medido: importou ("Sucesso"), Excluir + Apurar funcionou, a verba
+  perdeu o vínculo e teve de ser salva de novo; as horas do mês mudaram (60 → 65) SEM Regerar. ⚠ Mas a rotina do
+  robô usada para refazer o vínculo (`_configurar_parametros_pos_expresso`) regerou as outras verbas e trocou os
+  avos do 13º e das férias (6 → 7, quantidade que estava digitada nas ocorrências). Ainda NÃO está na função:
+  falta refazer o vínculo sem regerar. O robô não tem rotina de "Importar Jornada" (grava dia a dia na grade).
