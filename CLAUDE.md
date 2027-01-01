@@ -4829,9 +4829,13 @@ Cada rotina do robô foi reaplicada, sem mudança, sobre caso real importado no 
   pasta e banco temporários, PJE-Calc local): jornada + multa + quantidade de ocorrência + multa de 40% do
   FGTS num só plano, concluído, sem mudança não pedida. Sem medição: vínculo de Divisor; execução no servidor.
   O robô de cálculo novo continua gravando dia a dia na grade.
-  ⚠ **Defeito medido no cálculo NOVO (01/01/2027, ainda sem correção):** `_aplicar_ocorrencias_override` só
-  digita os turnos preenchidos e não limpa os demais. Dia com `turnos=[]` (sem trabalho) e dia com menos
-  turnos que a jornada padrão ficam com os horários antigos, e o registro diz "✓ … CONFIRMADOS" (a releitura
-  só olha a 1ª entrada do 1º dia). Caso fictício: folga e meio expediente continuaram com 11,5 h; só o dia
-  com entrada antecipada mudou. Correção proposta: trocar a digitação pela planilha de horários (mesma
-  rotina `importar_jornada`, que substitui o dia inteiro) e conferir cada dia na grade.
+  **Dias de jornada no cálculo NOVO — corrigido em 01/01/2027 — NÃO REVERTER.** `_aplicar_ocorrencias_override`
+  só digitava os turnos preenchidos e não limpava os demais: dia com `turnos=[]` (sem trabalho) e dia com
+  menos turnos que a jornada padrão ficavam com os horários antigos, e o registro dizia "✓ … CONFIRMADOS"
+  (a releitura só olhava a 1ª entrada do 1º dia). Medido em caso fictício: folga e meio expediente ficaram com
+  11,5 h. Agora os dias sobem pela planilha de horários (aba "Importar Jornada", que substitui o dia inteiro e
+  funciona antes da apuração), `_dias_divergentes_na_grade` relê os 6 pares de cada dia, a digitação fica de
+  reserva (escreve os 6 pares; vazio limpa) e dia que não confere vira mês não confirmado (#80-BE). Medido
+  com o robô completo: folga 0 h, meio expediente 4 h, entrada antecipada 12,5 h; horas extras do mês
+  86,06 → 80,06. Sem medição: a digitação de reserva e execução no servidor.
+  Testes: `tests/test_jornada_dias_planilha.py`.

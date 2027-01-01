@@ -13985,63 +13985,58 @@ class PlaywrightAutomatorV2:
             dd, mm, yyyy = data.split("/")
             por_mes[f"{mm}/{yyyy}"].append(oc)
 
-        # 1. Navegar DIRETO para a listagem de Cartão de Ponto (URL específica)
+        if not self._abrir_grade_de_ocorrencias():
+            return
+
+        # 3b. Planilha de horários (aba "Importar Jornada", manual §10.2): substitui o DIA INTEIRO.
+        # A digitação abaixo só escrevia os turnos preenchidos: dia sem trabalho e dia com menos
+        # turnos que a jornada padrão ficavam com os horários antigos (medido em 01/01/2027).
+        esperado = {}
+        for oc in overrides:
+            data = _campo(oc, "data")
+            if not data or "/" not in data:
+                continue
+            hs = []
+            for t in (_campo(oc, "turnos") or [])[:6]:
+                hs += [(_campo(t, "entrada", "") or "").strip(), (_campo(t, "saida", "") or "").strip()]
+            esperado[data] = hs + [""] * (12 - len(hs))
+        divergentes = None
         try:
-            conv = self._calculo_conversation_id
-            if conv:
-                url_list = (
-                    f"{self.pjecalc_url}/pages/cartaodeponto/"
-                    f"apuracao-cartaodeponto.jsf?conversationId={conv}"
-                )
-                self._page.goto(url_list, wait_until="domcontentloaded", timeout=15000)
-                self._aguardar_ajax(5000)
-                self._page.wait_for_timeout(1000)
+            linhas = sorted(esperado, key=lambda d: d[6:10] + d[3:5] + d[:2])
+            csv = "\r\n".join(["Data;" + ";".join(f"Entrada{n};Saída{n}" for n in range(1, 7))]
+                               + [";".join([d, *esperado[d]]) for d in linhas]) + "\r\n"
+            self._aguardar_envios()
+            self._page.locator("td[id$='tabImportar_lbl']").first.click()
+            campo = self._page.locator("input[type=file]").first
+            campo.wait_for(state="attached", timeout=15000)
+            campo.set_input_files({"name": "jornada.csv", "mimeType": "text/csv", "buffer": csv.encode("iso-8859-1")})
+            self._page.wait_for_function("() => /Feito/.test(document.body.textContent)", timeout=30000)
+            self._aguardar_envios()
+            with self._page.expect_navigation(wait_until="domcontentloaded", timeout=120000):
+                self._page.locator("input[id$=':confirmarImportacao']").first.click()
+            self._aguardar_ajax(8000)
+            msg = self._page.evaluate(
+                "() => [...document.querySelectorAll('.rich-messages, [id*=painelMensagens]')].map(e => e.textContent).join(' ').replace(/\\s+/g, ' ').trim()")
+            if "Sucesso" in (msg or ""):
+                self.log(f"  ✓ Planilha de horários importada: {len(esperado)} dia(s)")
             else:
-                self._navegar_menu("li_calculo_cartao_ponto")
-                self._aguardar_ajax(5000)
-        except Exception as e:
-            self.log(f"  ⚠ Falha navegar para apuracao-cartaodeponto: {e}")
-            return
-
-        # 2. Clicar botão "Grade de Ocorrências" (deve estar visível na listagem)
-        try:
-            clicou_grade = self._page.evaluate(
-                """() => {
-                    // Botão pode ser <input type=submit value="Grade de Ocorrências">
-                    // ou similar — usar value/texto + onclick exec
-                    const cands = [...document.querySelectorAll('input[type=submit], input[type=button], button, a')]
-                        .filter(el => /grade\\s+de\\s+ocorr/i.test((el.value||el.textContent||'').trim()));
-                    if (!cands.length) return null;
-                    const btn = cands[0];
-                    const onclickStr = btn.getAttribute('onclick') || '';
-                    if (onclickStr) {
-                        try {
-                            const fn = new Function('event', onclickStr);
-                            fn.call(btn, new MouseEvent('click', {bubbles:true, cancelable:true, view:window}));
-                            return 'onclick-exec:' + (btn.id||btn.value||'').slice(0,40);
-                        } catch(_) {}
-                    }
-                    btn.click();
-                    return 'click:' + (btn.id||btn.value||'').slice(0,40);
-                }"""
-            )
-            if not clicou_grade:
-                self.log("  ⚠ Botão 'Grade de Ocorrências' não encontrado")
+                self.log(f"  ⚠ Planilha de horários não confirmada pelo PJE-Calc: {(msg or 'sem mensagem')[:200]}")
+            if self._page.locator("select[id$=':mesAno']").count() == 0 and not self._abrir_grade_de_ocorrencias():
+                raise RuntimeError("grade não reabriu depois da importação")
+            divergentes = self._dias_divergentes_na_grade(esperado)
+        except Exception as e_imp:
+            self.log(f"  ⚠ Importação da planilha de horários falhou ({type(e_imp).__name__}: {str(e_imp)[:160]}) — digitando na grade")
+            if self._page.locator("select[id$=':mesAno']").count() == 0 and not self._abrir_grade_de_ocorrencias():
+                self._overrides_meses_falhos = sorted(por_mes)
+                self.log("  🛑 #80-BE Grade de Ocorrências não reabriu — jornada dos dias NÃO lançada")
                 return
-            self.log(f"  ✓ click Grade de Ocorrências ({clicou_grade})")
-            self._aguardar_ajax(6000)
-            self._page.wait_for_timeout(1000)
-        except Exception as e:
-            self.log(f"  ⚠ Erro ao clicar Grade: {e}")
+        if divergentes is not None and not divergentes:
+            self.log(f"  ✓ Overrides aplicados e CONFIRMADOS dia a dia na grade: {len(esperado)} dia(s) em {len(por_mes)} mês(es)")
             return
-
-        # 3. Aguardar select mesAno aparecer (sinal definitivo de que a Grade carregou)
-        try:
-            self._page.wait_for_selector("select[id$=':mesAno']", state="visible", timeout=10000)
-            self.log("  ✓ Grade carregada (select mesAno visível)")
-        except Exception:
-            self.log("  ⚠ select mesAno não apareceu em 10s — abortando overrides")
-            return
+        if divergentes:
+            self.log(f"  ⚠ {len(divergentes)} dia(s) diferentes da prévia depois da importação: {', '.join(sorted(divergentes)[:6])} — digitando")
+            meses = {d[3:] for d in divergentes}
+            por_mes = {m: ocs for m, ocs in por_mes.items() if m in meses}
 
         # 4. Para cada mês, selecionar dropdown → editar → SALVAR antes de mudar
         #
@@ -14083,23 +14078,20 @@ class PlaywrightAutomatorV2:
                     turnos = _campo(oc, "turnos") or []
                     try:
                         row = self._linha_do_dia_na_grade(data)
-                        for t_idx, turno in enumerate(turnos[:6]):
-                            m = t_idx + 1
-                            ent = _campo(turno, "entrada", "")
-                            sai = _campo(turno, "saida", "")
-                            if ent:
-                                inp = row.locator(f"input[id$=':entrada{m}']").first
-                                inp.click()
-                                inp.press("Control+a"); inp.press("Delete")
-                                inp.type(ent, delay=20)
-                                inp.press("Tab")
-                                self._page.wait_for_timeout(200)
-                            if sai:
-                                inp = row.locator(f"input[id$=':saida{m}']").first
-                                inp.click()
-                                inp.press("Control+a"); inp.press("Delete")
-                                inp.type(sai, delay=20)
-                                inp.press("Tab")
+                        hs = esperado[data]
+                        for m in range(1, 7):
+                            for c, v in (("entrada", hs[2 * m - 2]), ("saida", hs[2 * m - 1])):
+                                inp = row.locator(f"input[id$=':{c}{m}']")
+                                if not inp.count():
+                                    continue
+                                atual = (inp.first.input_value(timeout=4000) or "").replace("__:__", "").strip()
+                                if atual == v:
+                                    continue
+                                inp.first.click()
+                                inp.first.press("Control+a"); inp.first.press("Delete")
+                                if v:
+                                    inp.first.type(v, delay=20)
+                                inp.first.press("Tab")
                                 self._page.wait_for_timeout(200)
                         alterou = True
                         self.log(f"    ✓ override {data}: {len(turnos)} turno(s)")
@@ -14154,6 +14146,15 @@ class PlaywrightAutomatorV2:
             if not persistiu:
                 meses_falhos.append(mes_ano)
 
+        try:
+            ainda = self._dias_divergentes_na_grade({d: h for d, h in esperado.items() if d[3:] in por_mes})
+        except Exception as e_cf:  # noqa: BLE001
+            ainda = {}
+            self.log(f"  ⚠ Conferência final da jornada falhou: {e_cf}")
+            meses_falhos = sorted(set(meses_falhos) | set(por_mes))
+        for d_, lido in sorted(ainda.items()):
+            self.log(f"    ✗ {d_}: prévia {' '.join(x for x in esperado[d_] if x) or 'sem trabalho'} × grade {' '.join(x for x in lido if x) or 'vazio'}")
+        meses_falhos = sorted(set(meses_falhos) | {d_[3:] for d_ in ainda})
         if meses_falhos:
             self._overrides_meses_falhos = meses_falhos
             self.log(
@@ -14162,6 +14163,90 @@ class PlaywrightAutomatorV2:
             )
         else:
             self.log(f"  ✓ Overrides aplicados e CONFIRMADOS em {len(por_mes)} mês(es)")
+
+    def _abrir_grade_de_ocorrencias(self) -> bool:
+        """Cartão de Ponto > Grade de Ocorrências, até o seletor de mês aparecer."""
+        # 1. Navegar DIRETO para a listagem de Cartão de Ponto (URL específica)
+        try:
+            conv = self._calculo_conversation_id
+            if conv:
+                url_list = (
+                    f"{self.pjecalc_url}/pages/cartaodeponto/"
+                    f"apuracao-cartaodeponto.jsf?conversationId={conv}"
+                )
+                self._page.goto(url_list, wait_until="domcontentloaded", timeout=15000)
+                self._aguardar_ajax(5000)
+                self._page.wait_for_timeout(1000)
+            else:
+                self._navegar_menu("li_calculo_cartao_ponto")
+                self._aguardar_ajax(5000)
+        except Exception as e:
+            self.log(f"  ⚠ Falha navegar para apuracao-cartaodeponto: {e}")
+            return False
+
+        # 2. Clicar botão "Grade de Ocorrências" (deve estar visível na listagem)
+        try:
+            clicou_grade = self._page.evaluate(
+                """() => {
+                    // Botão pode ser <input type=submit value="Grade de Ocorrências">
+                    // ou similar — usar value/texto + onclick exec
+                    const cands = [...document.querySelectorAll('input[type=submit], input[type=button], button, a')]
+                        .filter(el => /grade\\s+de\\s+ocorr/i.test((el.value||el.textContent||'').trim()));
+                    if (!cands.length) return null;
+                    const btn = cands[0];
+                    const onclickStr = btn.getAttribute('onclick') || '';
+                    if (onclickStr) {
+                        try {
+                            const fn = new Function('event', onclickStr);
+                            fn.call(btn, new MouseEvent('click', {bubbles:true, cancelable:true, view:window}));
+                            return 'onclick-exec:' + (btn.id||btn.value||'').slice(0,40);
+                        } catch(_) {}
+                    }
+                    btn.click();
+                    return 'click:' + (btn.id||btn.value||'').slice(0,40);
+                }"""
+            )
+            if not clicou_grade:
+                self.log("  ⚠ Botão 'Grade de Ocorrências' não encontrado")
+                return False
+            self.log(f"  ✓ click Grade de Ocorrências ({clicou_grade})")
+            self._aguardar_ajax(6000)
+            self._page.wait_for_timeout(1000)
+        except Exception as e:
+            self.log(f"  ⚠ Erro ao clicar Grade: {e}")
+            return False
+
+        # 3. Aguardar select mesAno aparecer (sinal definitivo de que a Grade carregou)
+        try:
+            self._page.wait_for_selector("select[id$=':mesAno']", state="visible", timeout=10000)
+            self.log("  ✓ Grade carregada (select mesAno visível)")
+        except Exception:
+            self.log("  ⚠ select mesAno não apareceu em 10s — abortando overrides")
+            return False
+        return True
+
+    def _dias_divergentes_na_grade(self, esperado: dict) -> dict:
+        """Relê na Grade de Ocorrências os 6 pares entrada/saída de cada dia de
+        `esperado` ({data: [12 horários]}) e devolve {data: lido} dos que diferem."""
+        fora = {}
+        for mes in sorted({d[3:] for d in esperado}, key=lambda m: m[3:] + m[:2]):
+            self._aguardar_envios()
+            self._selecionar("mesAno", mes, obrigatorio=True)
+            self._aguardar_ajax(3000)
+            self._page.wait_for_timeout(800)
+            for data in [d for d in esperado if d[3:] == mes]:
+                try:
+                    row = self._linha_do_dia_na_grade(data)
+                    lido = []
+                    for m in range(1, 7):
+                        for c in ("entrada", "saida"):
+                            inp = row.locator(f"input[id$=':{c}{m}']")
+                            lido.append((inp.first.input_value(timeout=4000) or "").strip() if inp.count() else "")
+                except Exception as e:  # noqa: BLE001
+                    lido = [f"não lido: {str(e)[:80]}"]
+                if [x.replace("__:__", "") for x in lido] != esperado[data]:
+                    fora[data] = lido
+        return fora
 
     def _ler_faltas_lancadas(self, esperar: tuple | None = None) -> list[tuple]:
         """Linhas da listagem de `falta.jsf`: (início, fim, justificada,
