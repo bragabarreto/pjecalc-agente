@@ -4829,3 +4829,9 @@ Cada rotina do robô foi reaplicada, sem mudança, sobre caso real importado no 
   pasta e banco temporários, PJE-Calc local): jornada + multa + quantidade de ocorrência + multa de 40% do
   FGTS num só plano, concluído, sem mudança não pedida. Sem medição: vínculo de Divisor; execução no servidor.
   O robô de cálculo novo continua gravando dia a dia na grade.
+  ⚠ **Defeito medido no cálculo NOVO (01/01/2027, ainda sem correção):** `_aplicar_ocorrencias_override` só
+  digita os turnos preenchidos e não limpa os demais. Dia com `turnos=[]` (sem trabalho) e dia com menos
+  turnos que a jornada padrão ficam com os horários antigos, e o registro diz "✓ … CONFIRMADOS" (a releitura
+  só olha a 1ª entrada do 1º dia). Caso fictício: folga e meio expediente continuaram com 11,5 h; só o dia
+  com entrada antecipada mudou. Correção proposta: trocar a digitação pela planilha de horários (mesma
+  rotina `importar_jornada`, que substitui o dia inteiro) e conferir cada dia na grade.
