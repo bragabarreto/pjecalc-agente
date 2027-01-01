@@ -331,6 +331,90 @@ def _abrir_ocorrencias(page, env: _Envios, verba: str) -> list[dict]:
     return page.evaluate(_JS_GRADE)
 
 
+_JS_GRADE_REFLEXO = """(nome) => {
+    const chave = s => (s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim().toUpperCase();
+    const secs = [];
+    for (const painel of document.querySelectorAll('[id*=":reflexos:"][id$=":panelReflexo"]')) {
+        const lab = painel.querySelector('label.labelOcorrencia');
+        if (lab && chave(lab.textContent) === chave(nome)) secs.push(painel.id.replace(/:panelReflexo$/, ''));
+    }
+    if (secs.length !== 1) return {secoes: secs.length, linhas: []};
+    const out = [];
+    for (const inp of document.querySelectorAll('input[id^="' + secs[0] + ':listagem:"][id$=":valorDevidoReflexo"]')) {
+        const pre = inp.id.replace(/:valorDevidoReflexo$/, '');
+        const tr = inp.closest('tr');
+        const txt = tr ? (tr.textContent + ' ' + [...tr.querySelectorAll('input')].map(x => x.value || '').join(' ')) : '';
+        const d = txt.match(/\\d{2}\\/\\d{2}\\/\\d{4}/);
+        const g = s => document.getElementById(pre + ':' + s);
+        const cb = g('ativo'), q = g('termoQuantReflexo'), p = g('valorPagoReflexo');
+        const trava = e => !e || e.disabled || e.readOnly;
+        out.push({prefixo: pre, data: d ? d[0] : '', valorDevidoReflexo: (inp.value || '').trim(),
+                  termoQuantReflexo: q ? (q.value || '').trim() : null, valorPagoReflexo: p ? (p.value || '').trim() : null,
+                  ativo: cb ? cb.checked : null,
+                  bloqueado: {valorDevidoReflexo: trava(inp), termoQuantReflexo: trava(q), valorPagoReflexo: trava(p)}});
+    }
+    return {secoes: 1, linhas: out};
+}"""
+
+_SUFIXO_REFLEXO = {"quantidade": "termoQuantReflexo", "valor_devido": "valorDevidoReflexo", "valor_pago": "valorPagoReflexo"}
+
+
+def _principal_do_reflexo(page, env: _Envios, reflexo: str) -> str:
+    """Nome da verba principal em cuja linha da página Verbas o reflexo está."""
+    env.quieto(60000)
+    _menu(page, "li_calculo_verbas")
+    page.wait_for_selector("a.linkOcorrencias", state="attached", timeout=60000)
+    _espera(page, 10000)
+    env.quieto(30000)
+    donos = page.evaluate("""(nome) => {
+        const chave = s => (s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim().toUpperCase();
+        const donos = new Set();
+        for (const e of document.querySelectorAll('[id*=":listaReflexo:"]')) {
+            const m = e.id.match(/^(.*:listagem:\\d+):listaReflexo:\\d+:/); if (!m) continue;
+            const linha = e.closest('tr') || e.parentElement;
+            if (!linha || !chave(linha.textContent).includes(chave(nome))) continue;
+            const a = document.getElementById(m[1] + ':linkOcorrencias') ||
+                [...document.querySelectorAll('a.linkOcorrencias')].find(x => x.id.startsWith(m[1] + ':') && !x.id.includes(':listaReflexo:'));
+            const tr = a && a.closest('tr'); if (!tr) continue;
+            const tds = [...tr.children].filter(td => td.tagName === 'TD' && !td.querySelector('table'));
+            const nomes = tds.map(td => td.textContent.replace(/\\s+/g, ' ').trim()).filter(t => t.length > 3 && !/^\\d/.test(t));
+            if (nomes.length) donos.add(nomes[0]);
+        }
+        return [...donos]; }""", reflexo)
+    if len(donos) != 1:
+        raise FalhaNoPJECalc(f"não foi possível achar a verba principal do reflexo \"{reflexo}\" na página Verbas "
+                             f"({len(donos)} candidata(s))")
+    return donos[0]
+
+
+def _abrir_ocorrencias_do_reflexo(page, env: _Envios, reflexo: str, principal: str) -> list[dict]:
+    _abrir_ocorrencias(page, env, principal)
+    g = page.evaluate(_JS_GRADE_REFLEXO, reflexo)
+    if g["secoes"] != 1:
+        raise FalhaNoPJECalc(f"o reflexo \"{reflexo}\" aparece {g['secoes']} vez(es) nas Ocorrências de \"{principal}\"")
+    return g["linhas"]
+
+
+def _linha_reflexo(grade: list[dict], item: dict) -> dict:
+    """Linha do reflexo: pela data quando a tela a mostra; senão pela ordem, conferida pelo valor atual."""
+    com_data = [g for g in grade if g["data"]]
+    if len(com_data) == len(grade) and grade:
+        ls = [g for g in grade if g["data"][3:] == item["competencia"]]
+        if len(ls) == 1:
+            return ls[0]
+        raise FalhaNoPJECalc(f"\"{item['verba']}\", {item['competencia']}: {len(ls)} linha(s) na grade do reflexo")
+    if len(grade) != item.get("n_ocorrencias") or item.get("ordem") is None:
+        raise FalhaNoPJECalc(f"\"{item['verba']}\": a grade do reflexo tem {len(grade)} linha(s) e o .PJC, "
+                             f"{item.get('n_ocorrencias')}")
+    ln = grade[item["ordem"]]
+    if item["campo"] != "ativa":
+        lido = _num(ln[_SUFIXO_REFLEXO[item["campo"]]])
+        if lido is None or all(abs(lido - float(x)) > 0.006 for x in (item["antes"], item["depois"])):
+            raise FalhaNoPJECalc(f"\"{item['verba']}\", {item['competencia']}: a linha {item['ordem'] + 1} da grade do "
+                                 f"reflexo traz {ln[_SUFIXO_REFLEXO[item['campo']]]}, e o .PJC, {item['antes']}")
+    return ln
+
+
 def _linha(grade: list[dict], competencia: str, verba: str) -> dict:
     ls = [g for g in grade if g["data"][3:] == competencia]
     if len(ls) != 1:
@@ -341,7 +425,7 @@ def _linha(grade: list[dict], competencia: str, verba: str) -> dict:
 def _confere(linha: dict, item: dict) -> bool:
     if item["campo"] == "ativa":
         return linha["ativo"] is bool(item["depois"])
-    lido = _num(linha[_SUFIXO[item["campo"]]])
+    lido = _num(linha[(_SUFIXO_REFLEXO if item.get("reflexo") else _SUFIXO)[item["campo"]]])
     return lido is not None and abs(lido - float(item["depois"])) < 0.006
 
 
@@ -352,7 +436,7 @@ def _grava_campo(page, env: _Envios, linha: dict, item: dict) -> None:
             page.evaluate("(id) => document.getElementById(id).click()", linha["prefixo"] + ":ativo")
             env.quieto(60000)
         return
-    suf = _SUFIXO[campo]
+    suf = (_SUFIXO_REFLEXO if item.get("reflexo") else _SUFIXO)[campo]
     if linha["bloqueado"].get(suf):
         raise FalhaNoPJECalc(f"\"{item['verba']}\", {item['competencia']}: o PJE-Calc não deixa alterar esse campo nesta verba")
     loc = page.locator(f"[id='{linha['prefixo']}:{suf}']").first
@@ -362,25 +446,108 @@ def _grava_campo(page, env: _Envios, linha: dict, item: dict) -> None:
     env.quieto(60000)
 
 
+_JS_GRADE_CS = """() => [...document.querySelectorAll("input[id$=':baseHistoricoDevido']")].map(el => {
+    const p = el.id.slice(0, -'baseHistoricoDevido'.length);
+    const o = document.getElementById(p + 'ocorrencia');
+    return {id: el.id, valor: (el.value || '').trim(), mes: ((o && o.textContent) || '').trim(),
+            decimo: !!(o && o.classList.contains('flag13Salario')), bloqueado: el.disabled || el.readOnly,
+            tipo: ((document.getElementById(p + 'tipoDeBaseDevido') || {}).textContent || '').trim()};
+})"""
+
+
+def _abrir_ocorrencias_cs(page, env: _Envios) -> dict[str, dict]:
+    """Contribuição Social > Ocorrências (Salários Devidos): {MM/AAAA: linha}, sem a linha do 13º."""
+    env.quieto(60000)
+    _menu(page, "li_calculo_inss")
+    page.wait_for_selector("input[id='formulario:ocorrencias']", state="attached", timeout=60000)
+    _espera(page, 10000)
+    env.quieto(30000)
+    page.locator("input[id='formulario:ocorrencias']").first.click()
+    try:
+        page.wait_for_selector("input[id$=':baseHistoricoDevido']", state="attached", timeout=60000)
+    except Exception:  # noqa: BLE001
+        raise FalhaNoPJECalc("as Ocorrências da Contribuição Social não abriram")
+    _espera(page, 10000)
+    env.quieto(30000)
+    return {r["mes"]: r for r in page.evaluate(_JS_GRADE_CS) if not r["decimo"]}
+
+
+def _digita_cs(page, env: _Envios, id_campo: str, valor: float) -> None:
+    page.evaluate("""([id, v]) => { const el = document.getElementById(id); el.focus(); el.value = v; el.blur(); }""",
+                  [id_campo, _br(valor)])
+    env.quieto(60000, 500)
+
+
+def aplicar_cs(page, env: _Envios, itens: list[dict], log) -> None:
+    """Salário pago no mês, nas Ocorrências da Contribuição Social. O valor só vale na liquidação
+    com o Tipo "Informado", que o PJE-Calc põe ao sair do campo com valor diferente do que estava."""
+    def ok(grade, it):
+        ln = grade.get(it["competencia"])
+        lido = _num(ln["valor"]) if ln else None
+        return (lido is not None and abs(lido - float(it["depois"])) < 0.006
+                and ln["tipo"].upper().startswith("INFORM"))
+    for tentativa in (1, 2, 3):
+        grade = _abrir_ocorrencias_cs(page, env)
+        for it in itens:
+            ln = grade.get(it["competencia"])
+            if ln is None:
+                raise FalhaNoPJECalc(f"Contribuição Social: não há ocorrência de {it['competencia']} no cálculo importado")
+            if ln["bloqueado"]:
+                raise FalhaNoPJECalc(f"Contribuição Social, {it['competencia']}: o PJE-Calc não deixa alterar o salário pago")
+            if ok(grade, it):
+                continue
+            if abs((_num(ln["valor"]) or 0.0) - float(it["depois"])) < 0.006:
+                _digita_cs(page, env, ln["id"], float(it["depois"]) + 0.01)   # força o Tipo "Informado"
+            _digita_cs(page, env, ln["id"], float(it["depois"]))
+        page.locator("input[id='formulario:salvar']").first.click()
+        _espera(page, 30000)
+        env.quieto(120000, 800)
+        msg = _mensagens(page)
+        relida = _abrir_ocorrencias_cs(page, env)
+        faltam = [it for it in itens if not ok(relida, it)]
+        if not faltam and "erro" not in msg.lower():
+            log(f"Contribuição Social: salário pago de {len(itens)} mês(es) gravado e relido na tela")
+            return
+        log(f"Contribuição Social: {len(faltam)} mês(es) não ficaram gravados (tentativa {tentativa}/3) {msg[:160]}")
+    raise FalhaNoPJECalc("o PJE-Calc não gravou o salário pago nas Ocorrências da Contribuição Social")
+
+
 def aplicar(page, env: _Envios, plano: list[dict], log) -> None:
-    """Grava os ajustes na grade de Ocorrências de cada verba, salva e relê."""
+    """Grava os ajustes na grade de Ocorrências de cada verba (ou reflexo), salva e relê."""
     verbas: dict[str, list[dict]] = {}
     for item in plano:
-        verbas.setdefault(item["verba"], []).append(item)
+        if item.get("secao") not in ("contribuicao_social", "parametro"):
+            verbas.setdefault(item["verba"], []).append(item)
+    cs = [item for item in plano if item.get("secao") == "contribuicao_social"]
+    if cs:
+        aplicar_cs(page, env, cs, log)
     for verba, itens in verbas.items():
+        reflexo = bool(itens[0].get("reflexo"))
+        principal = _principal_do_reflexo(page, env, verba) if reflexo else None
+
+        def abrir():
+            return _abrir_ocorrencias_do_reflexo(page, env, verba, principal) if reflexo \
+                else _abrir_ocorrencias(page, env, verba)
+
+        def achar(grade, item):
+            return _linha_reflexo(grade, item) if reflexo else _linha(grade, item["competencia"], verba)
+
+        def reler():
+            return page.evaluate(_JS_GRADE_REFLEXO, verba)["linhas"] if reflexo else page.evaluate(_JS_GRADE)
         for tentativa in (1, 2, 3):
-            grade = _abrir_ocorrencias(page, env, verba)
+            grade = abrir()
             for item in itens:
-                _grava_campo(page, env, _linha(grade, item["competencia"], verba), item)
-                grade = page.evaluate(_JS_GRADE)          # cada envio re-renderiza a linha
+                _grava_campo(page, env, achar(grade, item), item)
+                grade = reler()                           # cada envio re-renderiza a linha
             page.locator("input[id$=':salvar']").first.click()
             _espera(page, 30000)
             env.quieto(120000, 800)
             msg = _mensagens(page)
-            relida = _abrir_ocorrencias(page, env, verba)
-            faltam = [i for i in itens if not _confere(_linha(relida, i["competencia"], verba), i)]
+            relida = abrir()
+            faltam = [i for i in itens if not _confere(achar(relida, i), i)]
             if not faltam and "erro" not in msg.lower():
-                log(f"Ocorrências de \"{verba}\": {len(itens)} ajuste(s) gravado(s) e relido(s) na tela")
+                onde = f"reflexo \"{verba}\" (em \"{principal}\")" if reflexo else f"\"{verba}\""
+                log(f"Ocorrências de {onde}: {len(itens)} ajuste(s) gravado(s) e relido(s) na tela")
                 break
             log(f"Ocorrências de \"{verba}\": {len(faltam)} ajuste(s) não ficaram gravados (tentativa {tentativa}/3) {msg[:160]}")
         else:
@@ -419,41 +586,87 @@ def excluir_aberto(page, env: _Envios, ident: dict, log) -> bool:
 
 # ── entrada ──────────────────────────────────────────────────────────────────
 
+def aplicar_paginas(bot, env: _Envios, plano: list[dict], log) -> None:
+    """Reaplica, no cálculo importado, a página do PJE-Calc de cada parâmetro do plano, com a mesma
+    rotina que monta o cálculo novo. Qualquer parada (🛑) ou campo que a rotina não achou é falha."""
+    fases = []
+    for it in plano:
+        if it.get("secao") == "parametro" and it["fase"] not in fases:
+            fases.append(it["fase"])
+    for fase in fases:
+        avisos: list[str] = []
+        original = bot.log
+
+        def ouvir(m, _orig=original, _av=avisos):
+            if "🛑" in str(m):
+                _av.append(str(m).strip())
+            _orig(m)
+        bot.log = ouvir
+        try:
+            bot._capturar_conversation_id()
+            getattr(bot, fase)()
+        finally:
+            bot.log = original
+        env.quieto(60000)
+        if avisos:
+            raise FalhaNoPJECalc("a página não ficou como pedido: " + " | ".join(avisos)[:400])
+        log(f"Página reaplicada no cálculo importado ({fase})")
+
+
+def _retificar_na_pagina(page, copia: Path, plano: list[dict], data_liquidacao: str, pasta: Path, log,
+                         bot=None) -> dict:
+    out: dict = {}
+    env = _Envios(page)
+    ident = importar(page, env, Path(copia), log)
+    try:
+        liquidar(page, env, data_liquidacao, log)
+        out["base"] = {"pjc": str(exportar(page, env, pasta / "base.pjc", log))}
+        pdf = imprimir(page, env, pasta / "base.pdf", data_liquidacao, log)
+        out["base"]["pdf"] = str(pdf) if pdf else None
+        if bot is not None:
+            aplicar_paginas(bot, env, plano, log)
+        aplicar(page, env, plano, log)
+        liquidar(page, env, data_liquidacao, log)
+        out["retificado"] = {"pjc": str(exportar(page, env, pasta / "retificado.pjc", log))}
+        pdf = imprimir(page, env, pasta / "retificado.pdf", data_liquidacao, log)
+        out["retificado"]["pdf"] = str(pdf) if pdf else None
+    except Exception as e:  # noqa: BLE001
+        if not excluir_aberto(page, env, ident, log):
+            e.calculos_no_pjecalc = ident.get("sobras") or [ident["calculo"]]
+        raise
+    out["copia_excluida"] = excluir_aberto(page, env, ident, log)
+    if not out["copia_excluida"]:
+        out["calculos_no_pjecalc"] = ident.get("sobras") or [ident["calculo"]]
+    return out
+
+
 def retificar(copia: Path, plano: list[dict], data_liquidacao: str, pasta: Path, sid: str, log,
               pjecalc_url: str = URL) -> dict:
-    """Contrato do acionador de modules/retificacao.py. Navegador próprio."""
-    from playwright.sync_api import sync_playwright
+    """Contrato do acionador de modules/retificacao.py. Navegador próprio; havendo ajuste de
+    parâmetro, o navegador é o do robô, com a prévia já alterada (`pasta/previa.json`)."""
     global URL
     URL = pjecalc_url
     pasta = Path(pasta)
-    out: dict = {}
+    if any(it.get("secao") == "parametro" for it in plano):
+        import json
+        from modules import playwright_v2 as P
+        arq = pasta / "previa.json"
+        if not arq.is_file():
+            raise FalhaNoPJECalc("a prévia alterada não acompanhou a retificação")
+        previa = P.PreviaCalculoV2.model_validate(json.loads(arq.read_text(encoding="utf-8")))
+        base = pjecalc_url[:-len("/pages/principal.jsf")] if pjecalc_url.endswith("/pages/principal.jsf") else pjecalc_url
+        with P.PlaywrightAutomatorV2(previa, log_fn=log, pjecalc_url=base, sessao_id=f"retificar-{sid}") as bot:
+            bot._abrir_pjecalc()
+            return _retificar_na_pagina(bot._page, copia, plano, data_liquidacao, pasta, log, bot=bot)
+    from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         nav = pw.firefox.launch(headless=True)
         try:
             page = nav.new_context(viewport={"width": 1366, "height": 900}, accept_downloads=True).new_page()
             page.on("dialog", lambda d: d.accept())
-            env = _Envios(page)
-            ident = importar(page, env, Path(copia), log)
-            try:
-                liquidar(page, env, data_liquidacao, log)
-                out["base"] = {"pjc": str(exportar(page, env, pasta / "base.pjc", log))}
-                pdf = imprimir(page, env, pasta / "base.pdf", data_liquidacao, log)
-                out["base"]["pdf"] = str(pdf) if pdf else None
-                aplicar(page, env, plano, log)
-                liquidar(page, env, data_liquidacao, log)
-                out["retificado"] = {"pjc": str(exportar(page, env, pasta / "retificado.pjc", log))}
-                pdf = imprimir(page, env, pasta / "retificado.pdf", data_liquidacao, log)
-                out["retificado"]["pdf"] = str(pdf) if pdf else None
-            except Exception as e:  # noqa: BLE001
-                if not excluir_aberto(page, env, ident, log):
-                    e.calculos_no_pjecalc = ident.get("sobras") or [ident["calculo"]]
-                raise
-            out["copia_excluida"] = excluir_aberto(page, env, ident, log)
-            if not out["copia_excluida"]:
-                out["calculos_no_pjecalc"] = ident.get("sobras") or [ident["calculo"]]
+            return _retificar_na_pagina(page, copia, plano, data_liquidacao, pasta, log)
         finally:
             nav.close()
-    return out
 
 
 def _ocupar_fila() -> None:

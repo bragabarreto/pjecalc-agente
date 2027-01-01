@@ -4734,7 +4734,25 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 > excluída do PJE-Calc. Original × base = índice novo; base × retificado = correção.
 >
 > - Só executa com `confirmado_pelo_usuario=true` e o código do plano. `PJECALC_RETIFICAR=0` desliga.
-> - Campos: quantidade, valor devido, valor pago, ativa — por verba PRINCIPAL e competência.
+> - **Três tipos de ajuste feitos direto no cálculo importado:**
+>   1. Ocorrência de verba PRINCIPAL ou de REFLEXO, por competência: quantidade, valor devido,
+>      valor pago, ativa. O reflexo fica na grade de Ocorrências da principal (`formulario:reflexos:N:`,
+>      campos `termoQuantReflexo|valorDevidoReflexo|valorPagoReflexo|ativo`); a linha não traz data,
+>      casa pela ordem e pelo valor "antes" do .PJC.
+>   2. Salário já pago no mês, nas Ocorrências da Contribuição Social (`campo=salario_pago`):
+>      `baseHistoricoDevido`, Tipo tem de ficar "Informado", linha do 13º fora.
+>   3. Parâmetro de página já MEDIDA (`parametro` = campo da prévia; `PAGINAS_MEDIDAS`): a prévia
+>      guardada recebe a mudança e a fase do robô daquela página roda sobre o cálculo importado
+>      (`aplicar_paginas`). Qualquer 🛑 da fase é falha. Hoje: Correção, Juros e Multa.
+> - **Todo o resto do cálculo** (jornada, base, período, FGTS, honorários, verba nova) vai pela
+>   prévia guardada + reexecução + `pjecalc_ler_pjc modo=comparar`, depois da conferência com os
+>   autos. Cálculo alterado à mão depois: o ajuste é feito no PJE-Calc sobre o .PJC dos autos.
+> - Para incluir uma página em `PAGINAS_MEDIDAS`: rodar a fase sobre um cálculo IMPORTADO e conferir
+>   o resultado. As fases foram escritas para cálculo novo; em cálculo que já existe podem apagar e
+>   recriar o que estava certo. Na de juros foram precisos dois ajustes no robô: não regravar a
+>   Tabela de Juros igual (o change limpa as combinações) e manter a combinação que já confere.
+> - Parada automática: ocorrência de verba que mudou sem depender do ajuste pedido
+>   (`mudancas_nao_pedidas`) → falha, arquivos guardados sem entrega.
 > - Um envio A4J por vez (`_Envios`); cada ajuste é relido na grade depois do Salvar e conferido
 >   de novo no .PJC exportado.
 > - A tela do cálculo importado não mostra o número dele: vem da lista de Recentes (outra aba).
@@ -4745,5 +4763,13 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 > **Medido em 01/01/2027** no PJE-Calc 2.16.0 fora do servidor, caso fictício (HE 50%, 6 meses):
 > os quatro campos gravados e relidos; bruto 1.309,34 → 1.309,34 → 1.177,51; cópia excluída.
 > Alertas esperados: "Quantidade foi alterado após a geração das ocorrências" e "divergência
-> entre os valores gravados no campo valor pago". ⚠️ Sem execução no servidor; sem cálculo com
-> reflexos ajustados, cartão de ponto ou arquivo grande. Testes: `tests/test_retificacao.py`.
+> entre os valores gravados no campo valor pago".
+>
+> **Medido em 01/01/2027 com casos reais** (PJE-Calc 2.16.0 fora do servidor, .PJC baixados do
+> Agente; gabarito = a execução seguinte do próprio caso): reflexo de férias, quantidade 7 → 8 =
+> 83,66; original × cópia sem alteração = nenhuma diferença; salários pagos na Contribuição Social
+> em dois casos, ida e volta, INSS do reclamante e total iguais ao centavo; juros da fase
+> pré-judicial de não para sim = juros 295,96 e total 7.732,63. Com os juros da fase pré-judicial
+> desligados o PJE-Calc apaga a combinação de juros: ao religar, ela é recriada pela prévia.
+> ⚠️ Sem execução no servidor nem pelo conector com PJE-Calc real; FGTS, honorários, custas e
+> demais páginas ainda não medidas sobre cálculo importado. Testes: `tests/test_retificacao.py`.

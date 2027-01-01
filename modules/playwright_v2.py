@@ -16946,8 +16946,19 @@ class PlaywrightAutomatorV2:
         # ── Tabela de Juros (ID real: juros — NÃO taxaJuros) ─────────────────
         # (aplicarJurosFasePreJudicial é configurado mais abaixo, lendo c.aplicar_juros_fase_pre_judicial)
         juros_val = _JUROS_MAP.get(c.juros, c.juros)
-        self._selecionar("juros", juros_val)
-        self._aguardar_ajax(1000)
+        # Só regrava a Tabela de Juros se mudou: o change dela faz o PJE-Calc limpar as
+        # combinações já gravadas (medido em cálculo importado, 01/01/2027).
+        try:
+            _juros_atual = self._page.evaluate(
+                """() => { const s = document.querySelector("select[id$=':juros']"); return s ? s.value : null; }""")
+        except Exception:
+            _juros_atual = None
+        if _juros_atual == juros_val:
+            self.log(f"  ✓ select juros já = {juros_val}")
+        else:
+            self._selecionar("juros", juros_val)
+            self._aguardar_ajax(1000)
+            self._aguardar_envios()
 
         # ── Aplicar Juros na Fase Pré-Judicial (controla se TabelaJuros aplica
         # DESDE o vencimento — modelo CLT — ou SÓ a partir do ajuizamento — Fazenda).
@@ -16956,6 +16967,7 @@ class PlaywrightAutomatorV2:
             aplicar_pre = bool(getattr(c, "aplicar_juros_fase_pre_judicial", True))
             self._marcar_checkbox("aplicarJurosFasePreJudicial", aplicar_pre)
             self._aguardar_ajax(800)
+            self._aguardar_envios()
         except Exception:
             pass
 
@@ -17001,7 +17013,51 @@ class PlaywrightAutomatorV2:
         # 1. Se fases_juros == [] e DOM tem rows na tabela de combinações,
         #    clicar nos ícones ❌ para remover cada linha
         # 2. Em seguida desmarcar checkbox combinarOutroJuros (se possível)
+        # Labels humanos do JurosEnum (extraídos do JAR 11/06/2026) —
+        # usados na VERIFICAÇÃO da linha adicionada na listagem renderizada.
+        _LABEL_JUROS = {
+            "TAXA_LEGAL": "Taxa Legal",
+            "SELIC": "SELIC (Receita Federal)",
+            "SELIC_FAZENDA": "SELIC Simples",
+            "SELIC_BACEN": "SELIC Composta",
+            "JUROS_PADRAO": "Juros Padrão",
+            "JUROS_POUPANCA": "Juros Caderneta de Poupança",
+            "FAZENDA_PUBLICA": "Juros Fazenda Pública",
+            "SEM_JUROS": "Sem Juros",
+            "JUROS_DOIS_AA": "2,0% a.a.",
+            "JUROS_PRECATORIO_EC_136_2025": "EC 136/2025",
+            "TRD_SIMPLES": "TRD",
+            "TRD_COMPOSTOS": "TRD",
+        }
+        # Cálculo já existente (retificação sobre .PJC importado): se a listagem já traz
+        # exatamente as fases da prévia, não remover nem recriar. Remover e recriar sem
+        # esperar a resposta do PJE-Calc perdia a combinação (medido em 01/01/2027).
+        juros_ja_conferem = False
         try:
+            pares = []
+            for fase in fases_juros:
+                t = getattr(fase, "tabela", None) or (fase.get("tabela") if isinstance(fase, dict) else None)
+                d = getattr(fase, "data_inicio", None) or (fase.get("data_inicio") if isinstance(fase, dict) else None)
+                t = _JUROS_MAP.get(t, t)
+                pares.append([_LABEL_JUROS.get(t, t), d or ""])
+            juros_ja_conferem = bool(pares) and bool(self._page.evaluate(
+                """(pares) => {
+                    const cont = document.querySelector("[id$=':listagemJurosCombinados']");
+                    if (!cont) return false;
+                    const linhas = [...cont.querySelectorAll('tbody tr')]
+                        .map(tr => (tr.textContent || '').replace(/\\s+/g, ' ').trim()).filter(t => t);
+                    return linhas.length === pares.length
+                        && pares.every(([lbl, dt]) => linhas.some(l => l.includes(lbl) && (!dt || l.includes(dt))));
+                }""", pares))
+        except Exception as _e:
+            self.log(f"  ⚠ conferência das combinações de juros existentes: {str(_e)[:120]}")
+            juros_ja_conferem = False
+        if juros_ja_conferem:
+            self.log(f"  ✓ combinações de juros já conferem com a prévia ({len(fases_juros)}) — mantidas")
+            fases_juros = []
+        try:
+            if juros_ja_conferem:
+                raise RuntimeError("sem remoção")
             removidas = self._page.evaluate("""() => {
                 // Procurar todos links/imagens de "remover" na tabela de combinações de juros
                 // (ações da listaDeCombinacaoDeJuros)
@@ -17025,7 +17081,7 @@ class PlaywrightAutomatorV2:
         except Exception:
             pass
 
-        if not fases_juros:
+        if not fases_juros and not juros_ja_conferem:
             # Desmarcar combinarOutroJuros (estava marcado por state anterior)
             try:
                 checked = self._page.evaluate("""() => {
@@ -17045,22 +17101,6 @@ class PlaywrightAutomatorV2:
                 self._aguardar_ajax(1500)
             except Exception as e:
                 self.log(f"  ⚠ combinarOutroJuros checkbox falhou: {e}")
-            # Labels humanos do JurosEnum (extraídos do JAR 11/06/2026) —
-            # usados na VERIFICAÇÃO da linha adicionada na listagem renderizada.
-            _LABEL_JUROS = {
-                "TAXA_LEGAL": "Taxa Legal",
-                "SELIC": "SELIC (Receita Federal)",
-                "SELIC_FAZENDA": "SELIC Simples",
-                "SELIC_BACEN": "SELIC Composta",
-                "JUROS_PADRAO": "Juros Padrão",
-                "JUROS_POUPANCA": "Juros Caderneta de Poupança",
-                "FAZENDA_PUBLICA": "Juros Fazenda Pública",
-                "SEM_JUROS": "Sem Juros",
-                "JUROS_DOIS_AA": "2,0% a.a.",
-                "JUROS_PRECATORIO_EC_136_2025": "EC 136/2025",
-                "TRD_SIMPLES": "TRD",
-                "TRD_COMPOSTOS": "TRD",
-            }
             for idx, fase in enumerate(fases_juros):
                 tabela_in = getattr(fase, "tabela", None) or (fase.get("tabela") if isinstance(fase, dict) else None)
                 data_in = getattr(fase, "data_inicio", None) or (fase.get("data_inicio") if isinstance(fase, dict) else None)

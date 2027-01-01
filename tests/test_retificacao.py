@@ -520,3 +520,51 @@ def test_etapa_do_pjecalc_entra_e_sai_da_fila_unica(monkeypatch):
     assert X.acionar("c.pjc", [], "31/01/2027", ".", "s", print) == {"ok": True}
     assert visto == {"fila": [X.SESSAO_FILA], "dono": X.SESSAO_FILA}
     assert X.SESSAO_FILA not in webapp._fila_exec and not webapp._automacao_global_lock.get("sessao")
+
+
+def test_mudanca_em_verba_que_nao_depende_do_ajuste_e_apontada():
+    from modules import retificacao as R
+    plano = [{"verba": "HORAS EXTRAS 50%", "competencia": "09/2024", "campo": "quantidade", "antes": 10, "depois": 4}]
+    dif = [{"secao": "Verba", "item": "HORAS EXTRAS 50%", "competencia": "01/09/2024", "campo": "devido", "antes": 1, "depois": 2},
+           {"secao": "Verba", "item": "13º SALÁRIO SOBRE HORAS EXTRAS 50%", "competencia": "20/12/2024", "campo": "devido", "antes": 1, "depois": 2},
+           {"secao": "Verba", "item": "FÉRIAS + 1/3 SOBRE HORAS EXTRAS 50% E REPOUSO SEMANAL REMUNERADO E FERIADO", "competencia": "x", "campo": "devido", "antes": 1, "depois": 2},
+           {"secao": "Totais", "item": "custas", "competencia": "", "campo": "valor", "antes": 1, "depois": 2}]
+    assert R.mudancas_nao_pedidas(plano, dif) == []
+    dif.append({"secao": "Verba", "item": "ADICIONAL NOTURNO 20%", "competencia": "01/09/2024", "campo": "devido", "antes": 5, "depois": 6})
+    fora = R.mudancas_nao_pedidas(plano, dif)
+    assert len(fora) == 1 and "ADICIONAL NOTURNO 20%" in fora[0]
+
+
+def test_ajuste_de_parametro_usa_a_previa_e_so_pagina_ja_medida():
+    previa = {"correcao_juros_multa": {"aplicar_juros_fase_pre_judicial": False, "juros": "TRD_SIMPLES"},
+              "honorarios": [{"aliquota_pct": 0.05}]}
+    item = R._item_parametro(previa, {"parametro": "correcao_juros_multa.aplicar_juros_fase_pre_judicial",
+                                      "valor": True, "motivo": "embargos: juros desde o vencimento"}, 1, set())
+    assert (item["secao"], item["fase"], item["antes"], item["depois"]) == (
+        "parametro", "fase_correcao_juros_multa", False, True)
+    nova = R.previa_com_parametros(previa, [item])
+    assert nova["correcao_juros_multa"]["aplicar_juros_fase_pre_judicial"] is True
+    assert previa["correcao_juros_multa"]["aplicar_juros_fase_pre_judicial"] is False    # a guardada não muda
+    assert "de não para sim" in R.texto_do_plano({"id": "r", "data_liquidacao": "31/12/2026", "plano": [item], "codigo": "c"})
+    assert R._conferir_ajustes([item], _pjc()) == [] and R.mudancas_nao_pedidas([item], [{"secao": "Verba"}]) == []
+    a = {"valor": 0.1, "motivo": "embargos"}
+    with pytest.raises(R.Recusa, match="pjecalc_alterar_previa"):        # página não medida: caminho geral, pela prévia
+        R._item_parametro(previa, {**a, "parametro": "honorarios.0.aliquota_pct"}, 1, set())
+    with pytest.raises(R.Recusa, match="prévia do cálculo guardada"):    # sem prévia: ajuste no PJE-Calc
+        R._item_parametro(None, {**a, "parametro": "correcao_juros_multa.juros"}, 1, set())
+    with pytest.raises(R.Recusa, match="não existe na prévia"):
+        R._item_parametro(previa, {**a, "parametro": "correcao_juros_multa.nao_existe.x"}, 1, set())
+    with pytest.raises(R.Recusa, match="já está com esse valor"):
+        R._item_parametro(previa, {"parametro": "correcao_juros_multa.juros", "valor": "TRD_SIMPLES", "motivo": "m"}, 1, set())
+
+
+def test_salario_pago_na_contribuicao_social_entra_no_plano_e_e_conferido(monkeypatch):
+    monkeypatch.setattr(R, "salarios_pagos_cs", lambda b: {"04/2026": 2000.0, "05/2026": 0.0})
+    a = {"campo": "salario_pago", "competencia": "05/2026", "valor": 1500, "motivo": "embargos: salário pago em maio"}
+    item = R._item_cs(b"", a, 1, set())
+    assert (item["secao"], item["verba"], item["antes"], item["depois"]) == ("contribuicao_social", "Contribuição Social", 0.0, 1500.0)
+    with pytest.raises(R.Recusa, match="não tem ocorrência em 06/2026"):
+        R._item_cs(b"", {**a, "competencia": "06/2026"}, 1, set())
+    assert R._conferir_ajustes([item], _pjc())                      # o .PJC que saiu traz 0,00 em maio: acusa
+    monkeypatch.setattr(R, "salarios_pagos_cs", lambda b: {"05/2026": 1500.0})
+    assert R._conferir_ajustes([item], _pjc()) == []

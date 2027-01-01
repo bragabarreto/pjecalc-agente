@@ -37,7 +37,27 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-CAMPOS = {"quantidade": "Quantidade", "valor_devido": "Devido", "valor_pago": "Pago", "ativa": "Ativa"}
+CAMPOS = {"quantidade": "Quantidade", "valor_devido": "Devido", "valor_pago": "Pago", "ativa": "Ativa",
+          "salario_pago": "Salário pago no mês (Contribuição Social)"}
+SECAO_CS = "contribuicao_social"
+SECAO_PARAMETRO = "parametro"
+# Página do PJE-Calc reaplicada sobre o cálculo importado, por seção da prévia. Só entra aqui a página
+# já MEDIDA em cálculo importado (a rotina do robô tem de ser segura em cálculo que já existe).
+PAGINAS_MEDIDAS = {"correcao_juros_multa": ("fase_correcao_juros_multa", "Correção, Juros e Multa")}
+_VIA_PREVIA = ("Este ponto entra pelo caminho geral, que alcança qualquer campo do cálculo: altere a prévia "
+               "(pjecalc_alterar_previa), peça ao usuário que a confira e reexecute, e compare o resultado com o "
+               "cálculo anterior (pjecalc_ler_pjc, modo=comparar). Esse caminho só vale quando o cálculo dos autos é "
+               "o mesmo guardado no Agente; se o cálculo foi alterado à mão depois, o ajuste é feito no PJE-Calc "
+               "sobre o .PJC dos autos e o arquivo corrigido é enviado para conferência.")
+NOME_CS = "Contribuição Social"
+
+
+def salarios_pagos_cs(pjc_bytes: bytes) -> dict[str, float]:
+    """{MM/AAAA: salário pago lançado nas Ocorrências da Contribuição Social} (sem a linha do 13º)."""
+    from modules import pjc_leitura as L
+    cs = L.resumo(pjc_bytes).get("contribuicao_social") or {}
+    return {o["competencia"]: float(o.get("salario_pago") or 0.0)
+            for o in cs.get("competencias") or [] if not o.get("decimo_terceiro") and o.get("competencia")}
 _RE_RID = re.compile(r"r\d{14}[a-f0-9]{4}")
 _RE_COMP = re.compile(r"(0[1-9]|1[0-2])/(\d{4})")
 _RE_DATA = re.compile(r"(\d{2})/(\d{2})/(\d{4})")
@@ -262,23 +282,33 @@ def _ler_pjc(dados: bytes) -> dict:
 
 # ── plano ───────────────────────────────────────────────────────────────────
 
-def montar_plano(pjc_bytes: bytes, ajustes) -> list[dict]:
+def montar_plano(pjc_bytes: bytes, ajustes, previa: dict | None = None) -> list[dict]:
     """Valida cada ajuste contra o .PJC e devolve antes → depois.
-    Versão 1: só Ocorrências de verba, por competência."""
+    Três tipos: Ocorrências de verba ou de reflexo (por competência), salário pago na Contribuição
+    Social (por competência) e parâmetro de página já medida (`parametro` = campo da prévia)."""
     if not isinstance(ajustes, list) or not ajustes:
-        raise Recusa("Informe em `ajustes` o que a decisão de embargos mudou: verba, competencia (MM/AAAA), "
-                     "campo (quantidade, valor_devido, valor_pago ou ativa), valor e motivo (o trecho da decisão).")
+        raise Recusa("Informe em `ajustes` o que a decisão de embargos mudou, com o trecho da decisão no `motivo`. "
+                     "Numa competência de verba ou de reflexo: verba, competencia (MM/AAAA), campo (quantidade, "
+                     "valor_devido, valor_pago ou ativa) e valor. Salário já pago no mês, para a alíquota do INSS: "
+                     "campo salario_pago, competencia e valor. Correção, juros e multa: parametro (campo da prévia, "
+                     "por exemplo correcao_juros_multa.aplicar_juros_fase_pre_judicial) e valor. " + _VIA_PREVIA)
     verbas = ocorrencias_do_pjc(pjc_bytes)
     plano, vistos = [], set()
     for i, a in enumerate(ajustes, 1):
         if not isinstance(a, dict):
             raise Recusa(f"Ajuste {i}: formato inválido.")
+        if a.get("parametro"):
+            plano.append(_item_parametro(previa, a, i, vistos))
+            continue
         campo = str(a.get("campo") or "").strip().lower()
+        if campo == "salario_pago" or str(a.get("secao") or "").strip().lower() == SECAO_CS:
+            plano.append(_item_cs(pjc_bytes, a, i, vistos))
+            continue
         if campo not in CAMPOS:
             raise Recusa(f"Ajuste {i}: \"{a.get('campo')}\" não é um ajuste que esta função faz. Ela altera, nas "
-                         "Ocorrências de uma verba, a quantidade, o valor devido, o valor pago ou a marca Ativa "
-                         "de uma competência. Mudança de outro tipo (período, base, reflexo, índice, honorários, "
-                         "data) pede novo cálculo pela prévia.")
+                         "Ocorrências de uma verba ou de um reflexo, a quantidade, o valor devido, o valor pago ou "
+                         "a marca Ativa de uma competência; o salário pago no mês, na Contribuição Social; e os "
+                         "campos de Correção, Juros e Multa. " + _VIA_PREVIA)
         v = verbas.get(_chave(a.get("verba")))
         if v is None:
             raise Recusa(f"Ajuste {i}: a verba \"{a.get('verba')}\" não existe neste cálculo. Verbas: "
@@ -314,11 +344,116 @@ def montar_plano(pjc_bytes: bytes, ajustes) -> list[dict]:
         if not linhas[0]["ativa"] and campo != "ativa":
             raise Recusa(f"Ajuste {i}: a ocorrência de {comp} da verba \"{v['nome']}\" está inativa; alterar o valor "
                          "dela não muda o cálculo. Se a decisão a tornou devida, ajuste primeiro o campo ativa.")
-        plano.append({"verba": v["nome"], "competencia": comp, "campo": campo,
-                      "antes": linhas[0][campo], "depois": valor, "motivo": motivo[:500]})
+        item = {"verba": v["nome"], "competencia": comp, "campo": campo,
+                "antes": linhas[0][campo], "depois": valor, "motivo": motivo[:500]}
+        if v["tipo"] == "Reflexo":
+            item.update(reflexo=True, ordem=v["ocorrencias"].index(linhas[0]), n_ocorrencias=len(v["ocorrencias"]))
+        plano.append(item)
     if all(p["antes"] == p["depois"] for p in plano):
         raise Recusa("Nenhum ajuste muda o cálculo: os valores pedidos são os que já estão no .PJC.")
+    if isinstance(previa, dict):
+        _validar_previa_alterada(previa, plano)
     return plano
+
+
+def _no_da_previa(previa: dict, caminho: str):
+    """(pai, chave) do campo `a.b.0.c` da prévia; Recusa se o caminho não existe."""
+    partes = [x for x in str(caminho).split(".") if x != ""]
+    no = previa
+    for k in partes[:-1]:
+        try:
+            no = no[int(k)] if isinstance(no, list) else no[k]
+        except (KeyError, IndexError, ValueError, TypeError):
+            raise Recusa(f"O campo \"{caminho}\" não existe na prévia deste cálculo (parou em \"{k}\").")
+    ult = partes[-1]
+    if isinstance(no, list):
+        try:
+            ult = int(ult)
+            no[ult]
+        except (ValueError, IndexError):
+            raise Recusa(f"O campo \"{caminho}\" não existe na prévia deste cálculo.")
+    elif not isinstance(no, dict):
+        raise Recusa(f"O campo \"{caminho}\" não existe na prévia deste cálculo.")
+    return no, ult
+
+
+def previa_com_parametros(previa: dict, plano: list[dict]) -> dict:
+    """Cópia da prévia com os ajustes de parâmetro do plano aplicados."""
+    import copy
+    d = copy.deepcopy(previa)
+    for it in plano:
+        if it.get("secao") == SECAO_PARAMETRO:
+            no, k = _no_da_previa(d, it["campo"])
+            no[k] = it["depois"]
+    return d
+
+
+def _item_parametro(previa: dict | None, a: dict, i: int, vistos: set) -> dict:
+    """Mudança num campo da prévia; a página correspondente é reaplicada no cálculo importado."""
+    caminho = str(a.get("parametro") or "").strip()
+    secao = caminho.split(".")[0]
+    if secao not in PAGINAS_MEDIDAS:
+        raise Recusa(f"Ajuste {i}: \"{caminho}\" ainda não é alterado direto no cálculo importado. " + _VIA_PREVIA)
+    if not isinstance(previa, dict):
+        raise Recusa(f"Ajuste {i}: para alterar \"{caminho}\" é preciso a prévia do cálculo guardada no Agente, e "
+                     "esta retificação não tem uma (cálculo sem sessão no Agente ou já encerrado). O ajuste é feito "
+                     "no PJE-Calc sobre o .PJC dos autos.")
+    if "valor" not in a:
+        raise Recusa(f"Ajuste {i}: falta o valor novo de \"{caminho}\".")
+    motivo = " ".join(str(a.get("motivo") or "").split())
+    if not motivo:
+        raise Recusa(f"Ajuste {i}: falta o motivo (o trecho da decisão de embargos que manda a mudança).")
+    no, k = _no_da_previa(previa, caminho)
+    antes = no.get(k) if isinstance(no, dict) else no[k]
+    if isinstance(antes, (dict, list)) or isinstance(a["valor"], (dict, list)):
+        raise Recusa(f"Ajuste {i}: informe um campo por ajuste (\"{caminho}\" é um grupo de campos).")
+    if antes == a["valor"]:
+        raise Recusa(f"Ajuste {i}: \"{caminho}\" já está com esse valor.")
+    if (SECAO_PARAMETRO, caminho) in vistos:
+        raise Recusa(f"Ajuste {i}: repetido ({caminho}).")
+    vistos.add((SECAO_PARAMETRO, caminho))
+    fase, pagina = PAGINAS_MEDIDAS[secao]
+    return {"secao": SECAO_PARAMETRO, "verba": pagina, "competencia": "", "campo": caminho, "fase": fase,
+            "antes": antes, "depois": a["valor"], "motivo": motivo[:500]}
+
+
+def _validar_previa_alterada(previa: dict, plano: list[dict]) -> None:
+    if not any(it.get("secao") == SECAO_PARAMETRO for it in plano):
+        return
+    from modules.playwright_v2 import PreviaCalculoV2
+    try:
+        m = PreviaCalculoV2.model_validate(previa_com_parametros(previa, plano))
+    except Exception as e:  # noqa: BLE001
+        raise Recusa("Com esses ajustes a prévia deixa de ser válida: " + " ".join(str(e).split())[:400])
+    falta = list(getattr(getattr(m, "meta", None), "campos_faltantes", None) or [])
+    if falta:
+        raise Recusa("Com esses ajustes a prévia fica incompleta: " + "; ".join(str(x) for x in falta)[:400])
+
+
+def _item_cs(pjc_bytes: bytes, a: dict, i: int, vistos: set) -> dict:
+    """Salário já pago no mês, nas Ocorrências da Contribuição Social (define a alíquota do segurado)."""
+    pagos = salarios_pagos_cs(pjc_bytes)
+    comp = str(a.get("competencia") or "").strip()
+    if not _RE_COMP.fullmatch(comp):
+        raise Recusa(f"Ajuste {i}: competência \"{comp}\" inválida (use MM/AAAA).")
+    if comp not in pagos:
+        raise Recusa(f"Ajuste {i}: a Contribuição Social deste cálculo não tem ocorrência em {comp}. Competências: "
+                     + ", ".join(pagos) + ".")
+    try:
+        valor = round(float(a.get("valor")), 2)
+    except (TypeError, ValueError):
+        raise Recusa(f"Ajuste {i}: valor \"{a.get('valor')}\" não é número.")
+    if valor < 0:
+        raise Recusa(f"Ajuste {i}: valor negativo.")
+    motivo = " ".join(str(a.get("motivo") or "").split())
+    if not motivo:
+        raise Recusa(f"Ajuste {i}: falta o motivo (o trecho da decisão de embargos que manda a mudança).")
+    k = (SECAO_CS, comp, "salario_pago")
+    if k in vistos:
+        raise Recusa(f"Ajuste {i}: repetido ({NOME_CS}, {comp}).")
+    vistos.add(k)
+    return {"secao": SECAO_CS, "verba": NOME_CS, "competencia": comp, "campo": "salario_pago",
+            "antes": pagos[comp], "depois": valor, "motivo": motivo[:500]}
 
 
 def codigo_do_plano(sha_origem: str, data_liquidacao: str, plano: list[dict]) -> str:
@@ -375,11 +510,12 @@ def escolher_origem(sid: str | None, autos, execs: list[dict], encerrada: bool, 
 
 def preparar(sid: str, origem: str, pjc_bytes: bytes, pdf_bytes: bytes | None, ajustes,
              comparacao: dict | None = None, execucao: int | None = None,
-             sessao_de_origem: str | None = None, arquivo_original: str | None = None) -> dict:
+             sessao_de_origem: str | None = None, arquivo_original: str | None = None,
+             previa: dict | None = None) -> dict:
     """Grava a retificação preparada (cópia do .PJC + plano). Não altera nada do cálculo."""
     from modules import cofre_sessao
     res = _ler_pjc(pjc_bytes)
-    plano = montar_plano(pjc_bytes, ajustes)
+    plano = montar_plano(pjc_bytes, ajustes, previa)
     data_liq = res["totais"].get("data_liquidacao")
     if not data_liq:
         raise Recusa("O .PJC não traz a data da liquidação.")
@@ -395,6 +531,9 @@ def preparar(sid: str, origem: str, pjc_bytes: bytes, pdf_bytes: bytes | None, a
     (d / "origem.pjc").write_bytes(cofre_sessao.fecha(sid, pjc_bytes))
     if pdf_bytes:
         (d / "origem.pdf").write_bytes(cofre_sessao.fecha(sid, pdf_bytes))
+    if any(it.get("secao") == SECAO_PARAMETRO for it in plano):
+        (d / "previa.json").write_bytes(cofre_sessao.fecha(
+            sid, json.dumps(previa_com_parametros(previa, plano), ensure_ascii=False).encode("utf-8")))
     p = {"id": rid, "estado": "preparada", "origem": origem, "execucao": execucao,
          "sessao_de_origem": sessao_de_origem, "arquivo_original": arquivo_original,
          "sha256_origem": sha, "data_liquidacao": data_liq, "plano": plano,
@@ -469,7 +608,11 @@ def _conferir_ajustes(plano: list[dict], retificado: bytes) -> list[str]:
     """O .PJC retificado que saiu do PJE-Calc tem de trazer cada ajuste como pedido."""
     c, falhas = ocorrencias_do_pjc(retificado), []
 
+    pagos = salarios_pagos_cs(retificado) if any(p.get("secao") == SECAO_CS for p in plano) else {}
+
     def valor(verbas, p):
+        if p.get("secao") == SECAO_CS:
+            return pagos.get(p["competencia"], "ausente")
         v = verbas.get(_chave(p["verba"]))
         ls = [o for o in (v or {}).get("ocorrencias", []) if o["competencia"] == p["competencia"]]
         return ls[0][p["campo"]] if len(ls) == 1 else "ausente"
@@ -479,10 +622,29 @@ def _conferir_ajustes(plano: list[dict], retificado: bytes) -> list[str]:
             return x == y
         return abs(float(x) - float(y)) < 0.006
     for p in plano:
+        if p.get("secao") == SECAO_PARAMETRO:      # conferido na tela pela própria página (relido e salvo)
+            continue
         rot = f"{p['verba']}, {p['competencia']}, {CAMPOS[p['campo']]}"
         if not igual(valor(c, p), p["depois"]):
             falhas.append(f"{rot}: pedido {_fmt(p['depois'])}, saiu {_fmt(valor(c, p)) if valor(c, p) != 'ausente' else 'ausente'}")
     return falhas
+
+
+def mudancas_nao_pedidas(plano: list[dict], correcao: list[dict]) -> list[str]:
+    """Ocorrências de verba que mudaram entre a cópia sem alteração e a retificada e que não
+    são das verbas ajustadas nem de reflexo delas (nome "... SOBRE <verba ajustada>")."""
+    if any(p.get("secao") == SECAO_PARAMETRO for p in plano):   # página inteira: alcança várias verbas
+        return []
+    pedidas = {_chave(p["verba"]) for p in plano if not p.get("secao")}
+    fora = []
+    for d in correcao:
+        if d.get("secao") != "Verba":
+            continue
+        k = _chave(d.get("item"))
+        if any(k == v or (" SOBRE " + v) in k or k.endswith(" SOBRE " + v) for v in pedidas):
+            continue
+        fora.append(f"{d.get('item')}, {d.get('competencia')}, {d.get('campo')}: {_fmt(d.get('antes'))} → {_fmt(d.get('depois'))}")
+    return fora
 
 
 def _totais(res: dict, paginas: list[str] | None) -> dict:
@@ -529,6 +691,8 @@ def executar(sid: str, rid: str) -> dict:
         trabalho.mkdir(exist_ok=True)
         copia = trabalho / "origem.pjc"
         copia.write_bytes(a)
+        if (d / "previa.json").is_file():
+            (trabalho / "previa.json").write_bytes(cofre_sessao.bytes_de(d / "previa.json"))
         saida = acionador()(copia, p["plano"], p["data_liquidacao"], trabalho, sid, registro.append)
         sobras = saida.get("calculos_no_pjecalc")
         arqs = {}
@@ -548,11 +712,18 @@ def executar(sid: str, rid: str) -> dict:
 
         def pdf(nome):
             return d / f"{nome}.pdf" if (d / f"{nome}.pdf").is_file() else None
+        comparacao = comparar_abc(a, arqs["base"], arqs["retificado"], pdf("origem"), pdf("base"), pdf("retificado"))
+        fora = [] if falhas else mudancas_nao_pedidas(p["plano"], comparacao["correcao"])
+        if fora:
+            falhas = ["mudou sem ter sido pedido: " + f for f in fora]
         res = {"estado": "concluida" if not falhas else "falhou", "falhas": falhas,
-               "comparacao": comparar_abc(a, arqs["base"], arqs["retificado"], pdf("origem"), pdf("base"), pdf("retificado")),
+               "comparacao": comparacao,
                "sha256_retificado": codigo_de_conferencia(arqs["retificado"]),
                "tem_relatorio": pdf("retificado") is not None}
-        if falhas:
+        if fora:
+            res["erro"] = ("o cálculo retificado mudou em verba que não depende dos ajustes pedidos; "
+                           "confira antes de usar (os arquivos ficaram guardados, sem entrega)")
+        elif falhas:
             res["erro"] = "o cálculo exportado pelo PJE-Calc não traz os ajustes como pedidos"
     except Exception as e:  # noqa: BLE001
         logger.warning("retificacao(%s/%s): %s", sid, rid, e)
@@ -618,8 +789,9 @@ def texto_da_comparacao(c: dict | None) -> str:
 def texto_do_plano(p: dict) -> str:
     linhas = [f"Plano da retificação {p['id']} (data da liquidação mantida: {p['data_liquidacao']}):"]
     for i, a in enumerate(p["plano"], 1):
-        linhas.append(f"{i}. {a['verba']} — {a['competencia']} — {CAMPOS[a['campo']]}: "
-                      f"de {_fmt(a['antes'])} para {_fmt(a['depois'])}. Motivo: {a['motivo']}")
+        onde = (f"{a['verba']} — campo {a['campo']}" if a.get("secao") == SECAO_PARAMETRO
+                else f"{a['verba']} — {a['competencia']} — {CAMPOS[a['campo']]}")
+        linhas.append(f"{i}. {onde}: de {_fmt(a['antes'])} para {_fmt(a['depois'])}. Motivo: {a['motivo']}")
     linhas.append(f"Código do plano: {p['codigo']}")
     return "\n".join(linhas)
 
