@@ -694,9 +694,13 @@ def arquivos_retificados(sid: str) -> list[dict]:
         except Exception:  # noqa: BLE001
             r = {}
         base = Path(p["arquivo_original"]).stem if p.get("arquivo_original") else "CALCULO"
-        nome = f"{base}_RETIFICADO_{p['id'][1:9]}_{p['id'][9:13]}"
+        # O servidor grava em UTC; o usuário vê o horário de Brasília (na página, na conversa e no nome do arquivo).
+        from modules.pjc_leitura import _hora_brt
+        quando = _hora_brt(r.get("concluida_em")) if r.get("concluida_em") else None
+        marca = re.sub(r"\D", "", quando or "")[:12] or p["id"][1:13]
+        nome = f"{base}_RETIFICADO_{marca[:8]}_{marca[8:12]}"
         pdf = d / "retificado.pdf"
-        out.append({"id": p["id"], "ordem": len(out) + 2, "concluida_em": r.get("concluida_em"),
+        out.append({"id": p["id"], "ordem": len(out) + 2, "concluida_em": quando,
                     "pjc": d / "retificado.pjc", "pdf": pdf if pdf.is_file() else None,
                     "nome_pjc": nome + ".PJC", "nome_pdf": nome + ".pdf"})
     return out
@@ -720,7 +724,7 @@ def texto_dos_arquivos(sid: str, base_url: str, rid: str | None = None) -> str:
     linhas = ["Arquivos retificados, guardados junto do cálculo, sem prazo (abrem com o login do site do Agente). "
               f"Página do cálculo: {base_url}/instrucoes/v2/{sid}"]
     for a in arqs:
-        linhas.append(f"- {a['ordem']}º .PJC (retificado em {a['concluida_em'] or '?'}): "
+        linhas.append(f"- {a['ordem']}º .PJC (retificado em {a['concluida_em'] or '?'}, horário de Brasília): "
                       f"{base_url}/download/{sid}/retificado/{a['id']}/pjc"
                       + (f" · {a['ordem']}º relatório em PDF: {base_url}/download/{sid}/retificado/{a['id']}/pdf"
                          if a["pdf"] else " · sem relatório em PDF"))

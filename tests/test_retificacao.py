@@ -666,10 +666,14 @@ def test_liquidacao_da_retificacao_parte_da_pagina_verbas():
     assert "range(1, 4)" in src and "_abrir_liquidacao(page, env, log)" in inspect.getsource(RP.liquidar)
 
 
-def test_arquivos_retificados_ficam_junto_do_calculo_sem_prazo(tmp_path, monkeypatch):
+def test_arquivos_retificados_ficam_junto_do_calculo_sem_prazo(tmp_path, monkeypatch, request):
     """Decisão do usuário (01/01/2027): o retificado fica no link do cálculo como 2º .PJC e 2º PDF, sem prazo."""
     import json
     from modules import retificacao as R
+    import time
+    monkeypatch.setenv("TZ", "UTC")            # o servidor roda em UTC
+    time.tzset()
+    request.addfinalizer(lambda: (monkeypatch.undo(), time.tzset()))
     monkeypatch.setattr(R, "pasta_da_sessao", lambda sid: tmp_path / sid)
     monkeypatch.setattr(R, "_ler_json", lambda arq: json.loads(arq.read_text()))
     sid = "11111111-1111-1111-1111-111111111111"
@@ -684,7 +688,9 @@ def test_arquivos_retificados_ficam_junto_do_calculo_sem_prazo(tmp_path, monkeyp
             (d / "retificado.pdf").write_bytes(b"%PDF")
     arqs = R.arquivos_retificados(sid)
     assert [(a["id"], a["ordem"]) for a in arqs] == [("r20270101130000bbbb", 2), ("r20270102090000cccc", 3)]
-    assert arqs[0]["nome_pjc"] == "PROCESSO_1_CALCULO_1_RETIFICADO_20270101_1300.PJC" and arqs[1]["pdf"] is None
+    # o servidor grava em UTC (13:05); página, conversa e nome do arquivo mostram Brasília (10:05)
+    assert arqs[0]["concluida_em"] == "2027-01-01 10:05:00"
+    assert arqs[0]["nome_pjc"] == "PROCESSO_1_CALCULO_1_RETIFICADO_20270101_1005.PJC" and arqs[1]["pdf"] is None
     assert R.arquivo_retificado(sid, "r20270101120000aaaa", "pjc") is None          # a que falhou não é entregue
     assert R.arquivo_retificado(sid, "r20270102090000cccc", "pdf") is None
     t = R.texto_dos_arquivos(sid, "https://s", "r20270101130000bbbb")
