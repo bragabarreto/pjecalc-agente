@@ -41,6 +41,18 @@ from modules import partes_pje
 from modules import cofre_sessao
 from modules import sigilo_sessao
 
+
+def _registrar_retificacao() -> None:
+    """Liga "Retificar cálculo" à etapa que roda dentro do PJE-Calc.
+    PJECALC_RETIFICAR=0 desliga: as ferramentas preparam e recusam a execução."""
+    if os.environ.get("PJECALC_RETIFICAR", "1") == "0":
+        return
+    from modules import retificacao, retificacao_pjecalc
+    retificacao.registrar_acionador(retificacao_pjecalc.acionar)
+
+
+_registrar_retificacao()
+
 logger = logging.getLogger(__name__)
 
 router_mcp = APIRouter()

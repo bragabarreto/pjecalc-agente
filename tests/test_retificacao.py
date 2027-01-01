@@ -435,3 +435,88 @@ def test_retificacao_de_outra_conta_nao_abre(ret, monkeypatch):
                             autos=AUTOS, ajustes=AJUSTES)
         assert erro and "Sessão não encontrada" in txt
     assert ret.chamadas == [] and R.ler(sid, rid)["estado"] == "preparada"
+
+
+# ── etapa dentro do PJE-Calc (modules/retificacao_pjecalc.py) ────────────────
+
+def test_totais_do_relatorio_pegam_so_o_valor_do_rotulo():
+    """Linhas do quadro-resumo do Relatório do Cálculo 2.16.0 (caso fictício)."""
+    pag = ["   Descrição do Bruto Devido ao Reclamante     Valor Corrigido      Juros     Total\n"
+           "        Bruto Devido ao Reclamante 1.309,34            IRPF DEVIDO PELO RECLAMANTE        0,00\n"
+           "        Total de Descontos  (67,50)                    Total Devido pelo Reclamado 1.618,90\n"
+           "        Líquido Devido ao Reclamante 1.241,84\n"
+           "   Composição de Base: Bruto Devido ao Reclamante\n"]
+    assert R.valores_do_rotulo(pag, "Bruto Devido ao Reclamante") == [1309.34]
+    assert R.valores_do_rotulo(pag, "Líquido Devido ao Reclamante") == [1241.84]
+    assert R.valores_do_rotulo(pag, "Total Devido pelo Reclamado") == [1618.90]
+    assert R.valores_do_rotulo(pag, "IRPF devido pelo reclamante") == [0.0]
+
+
+def test_grade_de_ocorrencias_linha_formato_e_conferencia():
+    from modules import retificacao_pjecalc as X
+    assert X._br(4, 4) == "4,00" and X._br(12.5, 4) == "12,50" and X._br(1.3333, 4) == "1,3333"
+    assert X._br(1234.5) == "1.234,50"
+    assert X._num("1.234,50") == 1234.5 and X._num("") is None
+    grade = [{"prefixo": "f:listagem:0", "data": "01/08/2024", "termoQuant": "10,00", "valorDevido": "", "valorPago": "50,00", "ativo": True},
+             {"prefixo": "f:listagem:1", "data": "01/09/2024", "termoQuant": "4,00", "valorDevido": "60,00", "valorPago": "0,00", "ativo": False}]
+    assert X._linha(grade, "09/2024", "V")["prefixo"] == "f:listagem:1"
+    with pytest.raises(X.FalhaNoPJECalc):
+        X._linha(grade, "10/2024", "V")
+    with pytest.raises(X.FalhaNoPJECalc):                       # competência repetida: não adivinha
+        X._linha(grade + [dict(grade[1])], "09/2024", "V")
+    ok = lambda campo, v, i: X._confere(grade[i], {"campo": campo, "depois": v})
+    assert ok("quantidade", 4, 1) and not ok("quantidade", 10, 1)
+    assert ok("valor_pago", 50, 0) and ok("ativa", False, 1) and not ok("ativa", False, 0)
+    assert not ok("valor_devido", 99.5, 0)                       # campo vazio = calculado, não confere
+
+
+def test_conector_liga_a_etapa_do_pjecalc_e_a_variavel_desliga(monkeypatch):
+    from modules import mcp_server, retificacao_pjecalc as X
+    R.registrar_acionador(None)
+    monkeypatch.setenv("PJECALC_RETIFICAR", "0")
+    mcp_server._registrar_retificacao()
+    assert R.acionador() is None
+    monkeypatch.delenv("PJECALC_RETIFICAR")
+    mcp_server._registrar_retificacao()
+    assert R.acionador() is X.acionar
+    R.registrar_acionador(None)
+
+
+def test_copia_que_ficou_no_pjecalc_vai_ao_resultado_e_ao_encerramento(ret):
+    """A exclusão automática da cópia importada falhou: o número fica no resultado
+    (também quando a execução falha) e entra na exclusão do encerramento."""
+    cen, tmp = ret.cen, ret.tmp
+    _guarda_calculo(cen, tmp)
+
+    def roda(acionador):
+        R.registrar_acionador(acionador)
+        sid, rid, codigo = _ids(cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)[0])
+        cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid, codigo_do_plano=codigo,
+                confirmado_pelo_usuario=True)
+        return sid, cen.usa("pjecalc_retificar_resultado", sessao=sid, retificacao=rid)[0]
+
+    def deixa(*a):
+        return {**ret.pjecalc(*a), "calculos_no_pjecalc": ["77"]}
+    sid, txt = roda(deixa)
+    assert "Retificação concluída" in txt and "cálculo nº 77" in txt
+
+    def quebra(*a):
+        e = RuntimeError("o PJE-Calc recusou a liquidação")
+        e.calculos_no_pjecalc = ["78"]
+        raise e
+    sid, txt = roda(quebra)
+    assert "NÃO foi concluída" in txt and "cálculo nº 78" in txt and "está intacto" in txt
+    assert R.calculos_deixados_no_pjecalc(sid) == ["77", "78"]
+    from modules import encerramento
+    assert encerramento._no_pjecalc(sid)[1][-2:] == ["77", "78"]
+
+
+def test_etapa_do_pjecalc_entra_e_sai_da_fila_unica(monkeypatch):
+    import webapp
+    from modules import retificacao_pjecalc as X
+    visto = {}
+    monkeypatch.setattr(X, "retificar", lambda *a: visto.update(
+        fila=list(webapp._fila_exec), dono=webapp._automacao_global_lock.get("sessao")) or {"ok": True})
+    assert X.acionar("c.pjc", [], "31/01/2027", ".", "s", print) == {"ok": True}
+    assert visto == {"fila": [X.SESSAO_FILA], "dono": X.SESSAO_FILA}
+    assert X.SESSAO_FILA not in webapp._fila_exec and not webapp._automacao_global_lock.get("sessao")

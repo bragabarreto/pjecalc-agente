@@ -75,6 +75,11 @@ def _no_pjecalc(sid: str) -> tuple[str, list[str]]:
             numeros = exclusao_pjecalc.numeros_do_registro(cofre_sessao.texto_de_linhas(log))
     except Exception as e:  # noqa: BLE001
         logger.warning("encerramento(%s): registro da execução não lido: %s", sid, e)
+    try:
+        from modules import retificacao
+        numeros = list(dict.fromkeys(numeros + retificacao.calculos_deixados_no_pjecalc(sid)))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("encerramento(%s): retificações não lidas: %s", sid, e)
     return processo, numeros
 
 

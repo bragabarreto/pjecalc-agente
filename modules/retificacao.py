@@ -71,6 +71,18 @@ def acionador():
     return _acionador[0] if _acionador else None
 
 
+def calculos_deixados_no_pjecalc(sid: str) -> list[str]:
+    """Números de cálculo que uma retificação desta sessão importou no PJE-Calc e não
+    conseguiu excluir. O encerramento do sigiloso os exclui junto com os da execução."""
+    out: list[str] = []
+    for f in sorted(pasta_da_sessao(sid).glob("*/resultado.json")):
+        try:
+            out += [str(n) for n in (_ler_json(f).get("calculos_no_pjecalc") or [])]
+        except Exception as e:  # noqa: BLE001
+            logger.warning("retificacao(%s): resultado não lido: %s", sid, e)
+    return sorted(set(out), key=lambda n: (len(n), n))
+
+
 def _disparar(fn, *args) -> None:
     threading.Thread(target=fn, args=args, daemon=True).start()
 
@@ -143,12 +155,19 @@ def identidade_do_relatorio(paginas: list[str]) -> dict:
 
 def valores_do_rotulo(paginas: list[str], rotulo: str) -> list[float]:
     """Valores em reais nas linhas do relatório que trazem o rótulo."""
-    alvo, out = _chave(rotulo), []
-    if not alvo:
+    palavras, out = _chave(rotulo).split(), []
+    if not palavras:
         return out
+    # Só o valor que vem LOGO DEPOIS do rótulo: a mesma linha do quadro-resumo traz
+    # outros rótulos e valores ("Bruto Devido ao Reclamante 1.309,34   IRPF ... 0,00").
+    pad = re.compile(r"(?<![A-Z0-9])" + r"\s+".join(re.escape(w) for w in palavras) + r"[\s:(]*")
     for linha in "\n".join(paginas or []).splitlines():
-        if alvo in _chave(linha):
-            out += [_moeda(v) for v in _RE_VALOR.findall(linha)]
+        s = unicodedata.normalize("NFD", linha.upper())
+        s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+        for m in pad.finditer(s):
+            v = _RE_VALOR.match(s, m.end())
+            if v:
+                out.append(_moeda(v.group(0)))
     return out
 
 
@@ -499,6 +518,7 @@ def executar(sid: str, rid: str) -> dict:
     p = _ler_json(d / "plano.json")
     registro: list[str] = []
     res: dict = {"estado": "falhou"}
+    sobras = None
     original = Path(p["arquivo_original"]) if p.get("arquivo_original") else None
     antes = hashlib.sha256(original.read_bytes()).hexdigest() if original and original.is_file() else None
     trabalho = d / "trabalho"
@@ -510,6 +530,7 @@ def executar(sid: str, rid: str) -> dict:
         copia = trabalho / "origem.pjc"
         copia.write_bytes(a)
         saida = acionador()(copia, p["plano"], p["data_liquidacao"], trabalho, sid, registro.append)
+        sobras = saida.get("calculos_no_pjecalc")
         arqs = {}
         for nome in ("base", "retificado"):
             pjc = Path(saida[nome]["pjc"])
@@ -536,6 +557,7 @@ def executar(sid: str, rid: str) -> dict:
     except Exception as e:  # noqa: BLE001
         logger.warning("retificacao(%s/%s): %s", sid, rid, e)
         res = {"estado": "falhou", "erro": str(e)[:400] or type(e).__name__}
+        sobras = getattr(e, "calculos_no_pjecalc", sobras)
     finally:
         shutil.rmtree(trabalho, ignore_errors=True)
         _em_curso.discard(sid)
@@ -543,6 +565,8 @@ def executar(sid: str, rid: str) -> dict:
     res["original_intacto"] = antes == depois
     if not res["original_intacto"]:
         res["estado"], res["erro"] = "falhou", "o arquivo original do cálculo mudou durante a retificação"
+    if sobras:
+        res["calculos_no_pjecalc"] = [str(n) for n in sobras]
     res["registro"] = registro[-200:]
     res["concluida_em"] = time.strftime("%Y-%m-%d %H:%M:%S")
     _gravar_json(d / "resultado.json", sid, res)
@@ -600,6 +624,15 @@ def texto_do_plano(p: dict) -> str:
     return "\n".join(linhas)
 
 
+def _texto_da_sobra(r: dict) -> str:
+    ns = r.get("calculos_no_pjecalc") or []
+    if not ns:
+        return ""
+    return ("\nATENÇÃO: a cópia importada ficou no PJE-Calc do servidor (cálculo nº " + ", ".join(ns)
+            + "), porque a exclusão automática falhou. Ela é excluída no encerramento do cálculo sob sigilo; "
+              "fora do sigilo, exclua-a pelo PJE-Calc.")
+
+
 def texto_do_resultado(p: dict) -> str:
     r = p.get("resultado")
     if p["estado"] == "preparada":
@@ -609,7 +642,8 @@ def texto_do_resultado(p: dict) -> str:
     if r["estado"] != "concluida":
         return ("A retificação NÃO foi concluída: " + (r.get("erro") or "falha")
                 + ("\n" + "\n".join("- " + f for f in r.get("falhas") or []) if r.get("falhas") else "")
-                + "\nO cálculo original " + ("está intacto." if r.get("original_intacto") else "PODE TER MUDADO: confira."))
+                + "\nO cálculo original " + ("está intacto." if r.get("original_intacto") else "PODE TER MUDADO: confira.")
+                + _texto_da_sobra(r))
     c = r["comparacao"]
     linhas = ["Retificação concluída. O cálculo original está intacto; o retificado é um arquivo novo, exportado pelo PJE-Calc.",
               "", "Totais (original → liquidado de novo sem alteração → retificado):"]
@@ -631,4 +665,4 @@ def texto_do_resultado(p: dict) -> str:
             linhas.append(f"Última taxa de cada índice ({nome}): "
                           + ", ".join(f"{t['indice']} {t['competencia']}" for t in taxas))
     linhas.append(f"Código de conferência do .PJC retificado: {r['sha256_retificado']}")
-    return "\n".join(linhas)
+    return "\n".join(linhas) + _texto_da_sobra(r)

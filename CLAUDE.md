@@ -4721,3 +4721,29 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+
+---
+
+## Retificar cálculo (embargos de declaração) — importa, ajusta e liquida uma CÓPIA (01/01/2027)
+
+> `modules/retificacao.py` (preparo, plano, conferência) + `modules/retificacao_pjecalc.py`
+> (etapa dentro do PJE-Calc). Conector: `pjecalc_retificar_preparar` / `_executar` / `_resultado`.
+> **O .PJC nunca é montado nem editado à parte**: a cópia é importada por Cálculo › Importar
+> (`li_calculo_importar`, `formulario:arquivo:file`, `confirmarImportacao`), liquidada na data
+> do original ("base"), alterada nas Ocorrências da verba, liquidada de novo ("retificado") e
+> excluída do PJE-Calc. Original × base = índice novo; base × retificado = correção.
+>
+> - Só executa com `confirmado_pelo_usuario=true` e o código do plano. `PJECALC_RETIFICAR=0` desliga.
+> - Campos: quantidade, valor devido, valor pago, ativa — por verba PRINCIPAL e competência.
+> - Um envio A4J por vez (`_Envios`); cada ajuste é relido na grade depois do Salvar e conferido
+>   de novo no .PJC exportado.
+> - A tela do cálculo importado não mostra o número dele: vem da lista de Recentes (outra aba).
+> - Cópia não excluída → número no resultado e na exclusão do encerramento do sigiloso.
+> - O relatório não imprime HORA da liquidação; a comparação com os autos usa número, data e totais.
+> - Totais do relatório: só o valor logo depois do rótulo (a linha traz outros rótulos).
+>
+> **Medido em 01/01/2027** no PJE-Calc 2.16.0 fora do servidor, caso fictício (HE 50%, 6 meses):
+> os quatro campos gravados e relidos; bruto 1.309,34 → 1.309,34 → 1.177,51; cópia excluída.
+> Alertas esperados: "Quantidade foi alterado após a geração das ocorrências" e "divergência
+> entre os valores gravados no campo valor pago". ⚠️ Sem execução no servidor; sem cálculo com
+> reflexos ajustados, cartão de ponto ou arquivo grande. Testes: `tests/test_retificacao.py`.
