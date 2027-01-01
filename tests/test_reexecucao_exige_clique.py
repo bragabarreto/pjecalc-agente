@@ -130,3 +130,26 @@ def test_execucao_grava_a_previa_que_ela_aplica():
     corpo = src[i:i + 6000]
     assert "_previa_gravada = json.dumps(data" in corpo
     assert corpo.index("PreviaCalculoV2.model_validate(data)") < corpo.index("_save_previa(sessao_id, data)")
+
+
+def test_pagina_do_calculo_mostra_e_entrega_o_retificado(client, monkeypatch, tmp_path):
+    """Decisão do usuário (01/01/2027): o retificado fica na página do cálculo, sem prazo."""
+    import json
+    from modules import retificacao as R
+    c, _, _ = client
+    rid = "r20270101130000bbbb"
+    d = tmp_path / "ret" / SID / rid
+    d.mkdir(parents=True)
+    monkeypatch.setattr(R, "pasta_da_sessao", lambda sid: tmp_path / "ret" / sid)
+    monkeypatch.setattr(R, "_ler_json", lambda arq: json.loads(arq.read_text()))
+    (d / "plano.json").write_text(json.dumps({"id": rid, "estado": "concluida", "arquivo_original": None}))
+    (d / "resultado.json").write_text(json.dumps({"concluida_em": "2027-01-01 13:05:00"}))
+    (d / "retificado.pjc").write_bytes(b"<Calculo/>")
+    (d / "retificado.pdf").write_bytes(b"%PDF-1.4")
+    html = c.get(f"/instrucoes/v2/{SID}").text
+    assert f"/download/{SID}/retificado/{rid}/pjc" in html and f"/download/{SID}/retificado/{rid}/pdf" in html
+    r = c.get(f"/download/{SID}/retificado/{rid}/pjc")
+    assert r.status_code == 200 and r.content == b"<Calculo/>" and "RETIFICADO" in r.headers["content-disposition"]
+    assert c.get(f"/download/{SID}/retificado/{rid}/pdf").content == b"%PDF-1.4"
+    assert c.get(f"/download/{SID}/retificado/r20270101130000cccc/pjc").status_code == 404
+    assert c.get(f"/download/{SID}/retificado/{rid}/exe").status_code == 404

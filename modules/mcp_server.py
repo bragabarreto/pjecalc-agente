@@ -1539,7 +1539,9 @@ def _t_retificar_resultado(args: dict, base: str) -> str:
         p = R.ler(sid, rid)
     except R.Recusa as ex:
         raise ErroFerramenta(str(ex))
-    return R.texto_do_plano(p) + "\n\n" + R.texto_do_resultado(p) + ("\n\n" + _linha_sigilo(sid)).rstrip()
+    arqs = R.texto_dos_arquivos(sid, base, rid) if p.get("estado") == "concluida" else ""
+    return (R.texto_do_plano(p) + "\n\n" + R.texto_do_resultado(p) + ("\n\n" + arqs if arqs else "")
+            + ("\n\n" + _linha_sigilo(sid)).rstrip())
 
 
 # ── Marca de sigilo da sessão ───────────────────────────────────────────────
@@ -2390,6 +2392,13 @@ def _t_resultado(args: dict, base: str) -> str:
         partes.append(_texto_conferencia_valores(cv)
                       + (f"\n({cv['nota']})" if cv.get("nota") else ""))
     partes.append(f"Página do cálculo: {base}/instrucoes/v2/{sid}")
+    try:
+        from modules import retificacao as _R
+        _arqs = _R.texto_dos_arquivos(sid, base)
+        if _arqs:
+            partes.append(_arqs)
+    except Exception:
+        pass
     return "\n\n".join(partes)
 
 

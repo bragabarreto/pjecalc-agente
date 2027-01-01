@@ -664,3 +664,31 @@ def test_liquidacao_da_retificacao_parte_da_pagina_verbas():
     src = inspect.getsource(RP._abrir_liquidacao)
     assert src.index("li_calculo_verbas") < src.index("li_operacoes_liquidar")
     assert "range(1, 4)" in src and "_abrir_liquidacao(page, env, log)" in inspect.getsource(RP.liquidar)
+
+
+def test_arquivos_retificados_ficam_junto_do_calculo_sem_prazo(tmp_path, monkeypatch):
+    """Decisão do usuário (01/01/2027): o retificado fica no link do cálculo como 2º .PJC e 2º PDF, sem prazo."""
+    import json
+    from modules import retificacao as R
+    monkeypatch.setattr(R, "pasta_da_sessao", lambda sid: tmp_path / sid)
+    monkeypatch.setattr(R, "_ler_json", lambda arq: json.loads(arq.read_text()))
+    sid = "11111111-1111-1111-1111-111111111111"
+    for rid, estado, com_pdf in (("r20270101120000aaaa", "falhou", True), ("r20270101130000bbbb", "concluida", True),
+                                 ("r20270102090000cccc", "concluida", False)):
+        d = tmp_path / sid / rid
+        d.mkdir(parents=True)
+        (d / "plano.json").write_text(json.dumps({"id": rid, "estado": estado, "arquivo_original": "/x/PROCESSO_1_CALCULO_1.PJC"}))
+        (d / "resultado.json").write_text(json.dumps({"concluida_em": "2027-01-01 13:05:00"}))
+        (d / "retificado.pjc").write_bytes(b"x")
+        if com_pdf:
+            (d / "retificado.pdf").write_bytes(b"%PDF")
+    arqs = R.arquivos_retificados(sid)
+    assert [(a["id"], a["ordem"]) for a in arqs] == [("r20270101130000bbbb", 2), ("r20270102090000cccc", 3)]
+    assert arqs[0]["nome_pjc"] == "PROCESSO_1_CALCULO_1_RETIFICADO_20270101_1300.PJC" and arqs[1]["pdf"] is None
+    assert R.arquivo_retificado(sid, "r20270101120000aaaa", "pjc") is None          # a que falhou não é entregue
+    assert R.arquivo_retificado(sid, "r20270102090000cccc", "pdf") is None
+    t = R.texto_dos_arquivos(sid, "https://s", "r20270101130000bbbb")
+    assert f"https://s/download/{sid}/retificado/r20270101130000bbbb/pjc" in t and "sem prazo" in t and "2º .PJC" in t
+    src = open("webapp.py", encoding="utf-8").read()
+    assert '"/download/{sessao_id}/retificado/{rid}/{tipo}"' in src
+    assert "retificados-area" in open("modules/webapp_v2.py", encoding="utf-8").read()

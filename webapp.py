@@ -3150,6 +3150,22 @@ async def download_relatorio_pdf(sessao_id: str, db: Session = Depends(get_db)):
     return _cofre.resposta(pdf, pdf.name, "application/pdf")
 
 
+@app.get("/download/{sessao_id}/retificado/{rid}/{tipo}")
+async def download_retificado(sessao_id: str, rid: str, tipo: str):
+    """.PJC e relatório do cálculo retificado (função Retificar cálculo): ficam junto do cálculo, sem prazo.
+    O acesso é o da sessão (AcessoMiddleware confere o dono pelo identificador no endereço)."""
+    from modules import cofre_sessao as _cofre
+    from modules import retificacao as _R
+    try:
+        achado = _R.arquivo_retificado(sessao_id, rid, tipo) if tipo in ("pjc", "pdf") else None
+    except Exception:  # noqa: BLE001
+        achado = None
+    if not achado:
+        raise HTTPException(status_code=404, detail="Arquivo retificado não encontrado para este cálculo.")
+    caminho, nome = achado
+    return _cofre.resposta(caminho, nome, "application/pdf" if tipo == "pdf" else "application/octet-stream")
+
+
 @app.get("/download/{sessao_id}/launcher")
 async def download_launcher(
     request: Request,

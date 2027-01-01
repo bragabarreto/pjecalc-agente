@@ -449,6 +449,21 @@ async def instrucoes_v2(sessao_id: str, request: Request, rerun: bool = False):
             _db.close()
     except Exception:
         pass
+    # Cálculos retificados (função Retificar cálculo): 2º .PJC e 2º relatório, sem prazo.
+    _ret_html = ""
+    try:
+        from html import escape as _esc_ret
+        from modules import retificacao as _R_ret
+        for _a in _R_ret.arquivos_retificados(sessao_id):
+            _ret_html += (
+                f'<div style="margin-top:8px;">Cálculo retificado em {_esc_ret(str(_a["concluida_em"] or "?"))} '
+                f'({_a["ordem"]}º arquivo): '
+                f'<a class="download-pjc" href="/download/{sessao_id}/retificado/{_a["id"]}/pjc">⬇ Baixar .PJC retificado</a>'
+                + (f' <a class="download-pjc" href="/download/{sessao_id}/retificado/{_a["id"]}/pdf">⬇ Relatório retificado (PDF)</a>'
+                   if _a["pdf"] else "")
+                + f' <span style="color:#6c757d;font-size:0.85rem;">({_esc_ret(_a["nome_pjc"])})</span></div>')
+    except Exception:
+        pass
     # #80-CB: painel de FIDELIDADE prévia↔PJC (server-side) — guia da correção
     # manual: lista exatamente o que falta p/ 100% quando a automação não
     # alcançou fidelidade total.
@@ -727,6 +742,7 @@ button {{ padding: 6px 12px; font-size: 0.9rem; cursor: pointer; }}
 <div id="painel-area"></div>
 <div id="logs"></div>
 <div id="download-area">{_download_html}</div>
+<div id="retificados-area">{_ret_html}</div>
 <p style="margin-top:1rem;">
   <button onclick="window.location.reload()">↻ Reconectar</button>
   <button onclick="if(confirm('Re-executar a automação DO ZERO? O cálculo será refeito (~25 min).')) window.location='/instrucoes/v2/{sessao_id}?rerun=1'">▶ Re-executar</button>

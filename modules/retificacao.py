@@ -680,6 +680,53 @@ def listar(sid: str) -> list[dict]:
     return out
 
 
+def arquivos_retificados(sid: str) -> list[dict]:
+    """Os cálculos retificados concluídos da sessão, do mais antigo ao mais novo: ficam guardados ao lado
+    do cálculo, sem prazo, como o 2º .PJC e o 2º relatório (3º, 4º... se houver mais de uma retificação).
+    Retificação que falhou ou mudou o que não foi pedido não entra."""
+    out = []
+    for p in listar(sid):
+        d = pasta_da_sessao(sid) / p["id"]
+        if p.get("estado") != "concluida" or not (d / "retificado.pjc").is_file():
+            continue
+        try:
+            r = _ler_json(d / "resultado.json")
+        except Exception:  # noqa: BLE001
+            r = {}
+        base = Path(p["arquivo_original"]).stem if p.get("arquivo_original") else "CALCULO"
+        nome = f"{base}_RETIFICADO_{p['id'][1:9]}_{p['id'][9:13]}"
+        pdf = d / "retificado.pdf"
+        out.append({"id": p["id"], "ordem": len(out) + 2, "concluida_em": r.get("concluida_em"),
+                    "pjc": d / "retificado.pjc", "pdf": pdf if pdf.is_file() else None,
+                    "nome_pjc": nome + ".PJC", "nome_pdf": nome + ".pdf"})
+    return out
+
+
+def arquivo_retificado(sid: str, rid: str, tipo: str) -> tuple[Path, str] | None:
+    for a in arquivos_retificados(sid):
+        if a["id"] == rid:
+            if tipo == "pjc":
+                return a["pjc"], a["nome_pjc"]
+            if tipo == "pdf" and a["pdf"]:
+                return a["pdf"], a["nome_pdf"]
+    return None
+
+
+def texto_dos_arquivos(sid: str, base_url: str, rid: str | None = None) -> str:
+    """Onde estão os arquivos retificados. Os endereços pedem o login do site e não vencem."""
+    arqs = [a for a in arquivos_retificados(sid) if rid is None or a["id"] == rid]
+    if not arqs:
+        return ""
+    linhas = ["Arquivos retificados, guardados junto do cálculo, sem prazo (abrem com o login do site do Agente). "
+              f"Página do cálculo: {base_url}/instrucoes/v2/{sid}"]
+    for a in arqs:
+        linhas.append(f"- {a['ordem']}º .PJC (retificado em {a['concluida_em'] or '?'}): "
+                      f"{base_url}/download/{sid}/retificado/{a['id']}/pjc"
+                      + (f" · {a['ordem']}º relatório em PDF: {base_url}/download/{sid}/retificado/{a['id']}/pdf"
+                         if a["pdf"] else " · sem relatório em PDF"))
+    return "\n".join(linhas)
+
+
 def em_curso(sid: str) -> bool:
     return sid in _em_curso
 
