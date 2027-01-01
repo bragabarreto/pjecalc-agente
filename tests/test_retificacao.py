@@ -637,3 +637,30 @@ def test_jornada_por_horarios_so_em_calculo_com_jornada_diaria_e_no_formato_do_m
     assert R.mudancas_nao_pedidas([it], muda(VERBA)) == [] and R.mudancas_nao_pedidas([it], muda("13º SALÁRIO SOBRE " + VERBA)) == []
     assert len(R.mudancas_nao_pedidas([it], muda("13º SALÁRIO"))) == 1
     assert R._conferir_ajustes([it], _pjc_com_jornada()) == []
+
+
+def test_liquido_do_exequente_e_hora_do_rodape_sao_lidos_do_relatorio():
+    """Teste no servidor (01/01/2027): "EXEQ. LÍQUIDO" não era achado por causa do ponto,
+    e a hora só existe no rodapé ("Cálculo liquidado por ... em ... às ...")."""
+    from modules import retificacao as R
+    pag = ["   Cálculo:   1\n   Data Liquidação: 31/01/2027\n"
+           "   EXEQ. LÍQUIDO                26.673,28 \n   INSS BENEFICIÁRIO    874,94\n"
+           "   Cálculo liquidado por offline na versão 2.16.0 em 01/01/2027 às 14:20:00.   Pág. 1 de 22"]
+    assert R.valores_do_rotulo(pag, "EXEQ. LÍQUIDO") == [26673.28]
+    ident = R.identidade_do_relatorio(pag)
+    assert ident["hora_liquidacao"] == "14:20" and ident["data_liquidacao"] == "31/01/2027"
+    autos = R.validar_autos({"numero_calculo": "1", "data_liquidacao": "31/01/2027", "hora_liquidacao": "14:20:00",
+                             "totais": {"EXEQ. LÍQUIDO": 26673.28}})
+    c = R.comparar_com_autos(autos, pag, "31/01/2027")
+    assert c["coincide"] and not c["hora_nao_comparada"]
+    autos["hora_liquidacao"] = "09:05"
+    assert not R.comparar_com_autos(autos, pag, "31/01/2027")["coincide"]
+
+
+def test_liquidacao_da_retificacao_parte_da_pagina_verbas():
+    """No servidor o clique em Liquidar dado de Dados do Cálculo (pós-importação) não abriu a tela."""
+    import inspect
+    from modules import retificacao_pjecalc as RP
+    src = inspect.getsource(RP._abrir_liquidacao)
+    assert src.index("li_calculo_verbas") < src.index("li_operacoes_liquidar")
+    assert "range(1, 4)" in src and "_abrir_liquidacao(page, env, log)" in inspect.getsource(RP.liquidar)

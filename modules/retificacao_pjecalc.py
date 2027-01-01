@@ -172,15 +172,34 @@ _JS_LIQ = """() => {
 }"""
 
 
+def _abrir_liquidacao(page, env: _Envios, log) -> None:
+    """Abre Operações > Liquidar. O clique dado a partir de Dados do Cálculo (onde a
+    importação deixa a página) pode não ter efeito: parte-se sempre da página Verbas,
+    aberta por clique, como faz a automação do cálculo novo. Um clique por tentativa:
+    repetir o clique enquanto a tela carrega trava o PJE-Calc."""
+    for t in range(1, 4):
+        env.quieto(60000)
+        _menu(page, "li_calculo_verbas")
+        for _ in range(24):
+            if "verba-calculo.jsf" in (page.url or ""):
+                break
+            page.wait_for_timeout(2500)
+        else:
+            log(f"  tentativa {t}: a página Verbas não abriu ({(page.url or '')[-40:]})")
+        _espera(page, 15000)
+        env.quieto(60000)
+        _menu(page, "li_operacoes_liquidar")
+        for _ in range(36):                              # a tela demora em cálculo pesado
+            if "liquidacao.jsf" in (page.url or ""):
+                return
+            page.wait_for_timeout(5000)
+        log(f"  tentativa {t}: a tela de Liquidação não abriu em 3 minutos "
+            f"({(page.url or '')[-40:]}; {_mensagens(page)[:200] or 'sem mensagem'})")
+    raise FalhaNoPJECalc("a tela de Liquidação não abriu em três tentativas")
+
+
 def liquidar(page, env: _Envios, data: str, log) -> dict:
-    env.quieto(60000)
-    _menu(page, "li_operacoes_liquidar")
-    for _ in range(36):                                  # a tela demora em cálculo pesado
-        if "liquidacao.jsf" in (page.url or ""):
-            break
-        page.wait_for_timeout(5000)
-    else:
-        raise FalhaNoPJECalc("a tela de Liquidação não abriu em 3 minutos")
+    _abrir_liquidacao(page, env, log)
     campo = page.locator("[id$='dataDeLiquidacaoInputDate']").first
     campo.wait_for(state="attached", timeout=90000)
     env.quieto(60000)

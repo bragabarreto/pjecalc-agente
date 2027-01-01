@@ -106,6 +106,7 @@ _RE_DATA = re.compile(r"(\d{2})/(\d{2})/(\d{4})")
 _RE_VALOR = re.compile(r"(?<![\d.,])-?\d{1,3}(?:\.\d{3})*,\d{2}(?![\d,])")
 _RE_NUM_CALC = re.compile(r"C[áa]lculo:\s*(\d+)", re.I)
 _RE_LIQ = re.compile(r"Data\s+(?:da\s+)?Liquida[çc][ãa]o:\s*(\d{2}/\d{2}/\d{4})(?:\s+(?:[àa]s\s+)?(\d{2}:\d{2}))?", re.I)
+_RE_ATO_LIQ = re.compile(r"liquidado\s+por\s+.{1,80}?\bem\s+\d{2}/\d{2}/\d{4}\s+[àa]s\s+(\d{2}:\d{2})", re.I)
 _TOTAIS_DO_RELATORIO = ("Bruto Devido ao Reclamante", "Líquido Devido ao Reclamante", "Total Devido pelo Reclamado")
 
 
@@ -210,9 +211,10 @@ def identidade_do_relatorio(paginas: list[str]) -> dict:
     A hora só vem quando o relatório a imprime."""
     texto = "\n".join(paginas or [])
     n, liq = _RE_NUM_CALC.search(texto), _RE_LIQ.search(texto)
+    ato = _RE_ATO_LIQ.search(texto)       # rodapé: "Cálculo liquidado por ... em dd/mm/aaaa às hh:mm:ss"
     return {"numero_calculo": n.group(1) if n else None,
             "data_liquidacao": liq.group(1) if liq else None,
-            "hora_liquidacao": liq.group(2) if liq and liq.group(2) else None}
+            "hora_liquidacao": (liq.group(2) if liq and liq.group(2) else None) or (ato.group(1) if ato else None)}
 
 
 def valores_do_rotulo(paginas: list[str], rotulo: str) -> list[float]:
@@ -222,7 +224,7 @@ def valores_do_rotulo(paginas: list[str], rotulo: str) -> list[float]:
         return out
     # Só o valor que vem LOGO DEPOIS do rótulo: a mesma linha do quadro-resumo traz
     # outros rótulos e valores ("Bruto Devido ao Reclamante 1.309,34   IRPF ... 0,00").
-    pad = re.compile(r"(?<![A-Z0-9])" + r"\s+".join(re.escape(w) for w in palavras) + r"[\s:(]*")
+    pad = re.compile(r"(?<![A-Z0-9])" + r"[\s.]+".join(re.escape(w) for w in palavras) + r"[\s:(]*")
     for linha in "\n".join(paginas or []).splitlines():
         s = unicodedata.normalize("NFD", linha.upper())
         s = "".join(c for c in s if unicodedata.category(c) != "Mn")
