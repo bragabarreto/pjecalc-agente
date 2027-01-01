@@ -584,3 +584,44 @@ def test_tabela_das_paginas_cobre_todas_as_secoes_da_previa_e_todas_as_fases_exi
                                                     "salario_familia", "seguro_desemprego", "previdencia_privada",
                                                     "pensao_alimenticia"}
     assert not (campos - set(R.PAGINAS)), campos - set(R.PAGINAS)
+
+
+def _pjc_com_jornada() -> bytes:
+    """O .PJC de teste com um dia de jornada no cartão e a verba ligada a uma coluna dele."""
+    buf = io.BytesIO(_pjc())
+    with zipfile.ZipFile(buf) as z:
+        nome = z.namelist()[0]
+        xml = z.read(nome).decode("iso-8859-1")
+    xml = xml.replace("<comporPrincipal>SIM</comporPrincipal>",
+                      "<comporPrincipal>SIM</comporPrincipal><cartoes><CartaoDePontoDaVerba><id>1</id></CartaoDePontoDaVerba></cartoes>")
+    xml = xml.replace("</Calculo>", "<apuracoes><ApuracaoDiariaCartao><id>1</id></ApuracaoDiariaCartao></apuracoes></Calculo>")
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr(nome, xml.encode("iso-8859-1"))
+    return out.getvalue()
+
+
+def test_jornada_por_horarios_so_em_calculo_com_jornada_diaria_e_no_formato_do_modelo_do_pjecalc():
+    dia = {"data": "05/11/2025", "horarios": ["08:00", "12:00", "13:00", "21:00"]}
+    with pytest.raises(R.Recusa, match="não tem jornada diária"):
+        R.montar_plano(_pjc(), [{"jornada": [dia], "motivo": "decisão"}])
+    for ruim, msg in (([{"data": "5/11", "horarios": []}], "inválida"), ([dia, dia], "duas vezes"),
+                      ([{"data": "05/11/2025", "horarios": ["08:00"]}], "pares"),
+                      ([{"data": "05/11/2025", "horarios": ["8h", "12h"]}], "pares")):
+        with pytest.raises(R.Recusa, match=msg):
+            R.montar_plano(_pjc_com_jornada(), [{"jornada": ruim, "motivo": "decisão"}])
+    with pytest.raises(R.Recusa, match="motivo"):
+        R.montar_plano(_pjc_com_jornada(), [{"jornada": [dia]}])
+    folga = {"data": "04/11/2025", "horarios": []}
+    (it,) = R.montar_plano(_pjc_com_jornada(), [{"jornada": [dia, folga], "motivo": "decisão"}])
+    linhas = it["csv"].split("\r\n")
+    assert linhas[0] == "Data;Entrada1;Saída1;Entrada2;Saída2;Entrada3;Saída3;Entrada4;Saída4;Entrada5;Saída5;Entrada6;Saída6"
+    assert linhas[1] == "04/11/2025" + ";" * 12 and linhas[2] == "05/11/2025;08:00;12:00;13:00;21:00" + ";" * 8
+    it["csv"].encode("latin-1")
+    assert it["secao"] == "jornada" and it["verbas_do_cartao"] == [VERBA]
+    assert "horários de 2 dia(s)" in R.texto_do_plano({"id": "r", "data_liquidacao": "11/12/2026", "plano": [it], "codigo": "c"})
+    # só as verbas ligadas ao cartão (e os reflexos delas) podem mudar
+    muda = lambda item: [{"secao": "Verba", "item": item, "competencia": "11/2025", "campo": "devido", "antes": 1, "depois": 2}]
+    assert R.mudancas_nao_pedidas([it], muda(VERBA)) == [] and R.mudancas_nao_pedidas([it], muda("13º SALÁRIO SOBRE " + VERBA)) == []
+    assert len(R.mudancas_nao_pedidas([it], muda("13º SALÁRIO"))) == 1
+    assert R._conferir_ajustes([it], _pjc_com_jornada()) == []

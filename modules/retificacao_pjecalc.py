@@ -516,7 +516,7 @@ def aplicar(page, env: _Envios, plano: list[dict], log) -> None:
     """Grava os ajustes na grade de Ocorrências de cada verba (ou reflexo), salva e relê."""
     verbas: dict[str, list[dict]] = {}
     for item in plano:
-        if item.get("secao") not in ("contribuicao_social", "parametro"):
+        if item.get("secao") not in ("contribuicao_social", "parametro", "jornada"):
             verbas.setdefault(item["verba"], []).append(item)
     cs = [item for item in plano if item.get("secao") == "contribuicao_social"]
     if cs:
@@ -585,6 +585,166 @@ def excluir_aberto(page, env: _Envios, ident: dict, log) -> bool:
 
 
 # ── entrada ──────────────────────────────────────────────────────────────────
+
+# ── Jornada: planilha de horários na Grade de Ocorrências do Cartão de Ponto ────────────────────────
+# Medido em 01/01/2027 (PJE-Calc 2.16.0): a aba "Importar Jornada" aceita o CSV do modelo do próprio
+# PJE-Calc; depois é preciso Excluir e Apurar (manual §10.3) e a apuração nova DESFAZ o vínculo das
+# verbas com as colunas do cartão. Os vínculos são lidos antes e repostos depois, sem Regerar.
+
+_JS_VINCULOS = """() => { const t = id => [...document.querySelectorAll("table[id$=':" + id + "'] tbody tr")]
+        .map(r => [...r.querySelectorAll('td')].map(c => c.textContent.trim()).filter(Boolean).pop()).filter(Boolean);
+    return {quantidade: t('listagemCartaoDePontoQuantidade'), divisor: t('listagemCartaoDePontoDivisor')}; }"""
+_VINCULO = {"quantidade": "Quantidade", "divisor": "Divisor"}
+
+
+def _abrir_parametros(page, env: _Envios, verba: str) -> None:
+    env.quieto(60000)
+    _menu(page, "li_calculo_verbas")
+    page.wait_for_selector("a.linkParametrizar", state="attached", timeout=60000)
+    _espera(page, 10000)
+    env.quieto(30000)
+    ids = page.evaluate("""(nome) => {
+        const chave = s => (s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim().toUpperCase();
+        return [...document.querySelectorAll('a.linkParametrizar')].filter(a => !a.id.includes(':listaReflexo:'))
+            .filter(a => { const tr = a.closest('tr'); return tr && [...tr.querySelectorAll('td')].some(td => chave(td.textContent) === chave(nome)); })
+            .map(a => a.id); }""", verba)
+    if len(ids) != 1:
+        raise FalhaNoPJECalc(f"a verba \"{verba}\" aparece {len(ids)} vez(es) na página Verbas do cálculo importado")
+    page.locator(f"[id='{ids[0]}']").first.click()
+    try:
+        page.wait_for_selector("input[id='formulario:salvar']", state="visible", timeout=60000)
+    except Exception:  # noqa: BLE001
+        raise FalhaNoPJECalc(f"os Parâmetros de \"{verba}\" não abriram")
+    _espera(page, 10000)
+    env.quieto(30000)
+
+
+def _fechar_parametros(page, env: _Envios) -> None:
+    page.locator("input[id='formulario:cancelar']").first.click()
+    page.wait_for_selector("a.linkParametrizar", state="attached", timeout=60000)
+    _espera(page, 10000)
+    env.quieto(30000)
+
+
+def vinculos_do_cartao(page, env: _Envios, verbas: list[str]) -> dict[str, dict]:
+    """{verba: {"quantidade": [colunas], "divisor": [colunas]}} das verbas ligadas ao Cartão de Ponto."""
+    out = {}
+    for v in verbas:
+        _abrir_parametros(page, env, v)
+        lido = page.evaluate(_JS_VINCULOS)
+        _fechar_parametros(page, env)
+        if lido["quantidade"] or lido["divisor"]:
+            out[v] = lido
+    return out
+
+
+def importar_jornada(page, env: _Envios, csv: bytes, log) -> None:
+    env.quieto(60000)
+    _menu(page, "li_calculo_cartao_ponto")
+    page.wait_for_selector("input[id='formulario:visualizarOcorrencias']", state="attached", timeout=60000)
+    _espera(page, 10000)
+    env.quieto(30000)
+    page.locator("input[id='formulario:visualizarOcorrencias']").first.click()
+    try:
+        page.wait_for_selector("td[id$='tabImportar_lbl']", state="attached", timeout=60000)
+    except Exception:  # noqa: BLE001
+        raise FalhaNoPJECalc("a Grade de Ocorrências do Cartão de Ponto não tem jornada lançada neste cálculo")
+    env.quieto(30000)
+    page.locator("td[id$='tabImportar_lbl']").first.click()
+    campo = page.locator("input[type=file]").first
+    campo.wait_for(state="attached", timeout=15000)
+    campo.set_input_files({"name": "jornada.csv", "mimeType": "text/csv", "buffer": csv})
+    page.wait_for_function("() => /Feito/.test(document.body.textContent)", timeout=30000)
+    env.quieto(30000)
+    page.locator("input[id$=':confirmarImportacao']").first.click()
+    _espera(page, 30000)
+    env.quieto(120000, 500)
+    msg = _mensagens(page)
+    if "Sucesso" not in msg:
+        raise FalhaNoPJECalc(f"o PJE-Calc não importou a planilha de horários: {msg[:300] or 'sem resposta'}")
+    log("Planilha de horários importada na Grade de Ocorrências do Cartão de Ponto")
+
+
+def reapurar_cartao(bot, env: _Envios, log) -> None:
+    """Visualizar Cartão: Excluir a apuração e Apurar de novo (manual §10.3), com as rotinas do robô."""
+    avisos: list[str] = []
+    original = bot.log
+    bot.log = lambda m: (avisos.append(str(m).strip()) if "🛑" in str(m) else None, original(m))[1]
+    try:
+        bot._capturar_conversation_id()
+        motivo = bot._abrir_pagina_montar_cartao()
+        if not motivo and bot._pagina_montar_tem_apuracao_anterior():
+            if not bot._excluir_apuracao_anterior_cartao():
+                motivo = "a apuração anterior não foi excluída"
+            motivo = motivo or bot._abrir_pagina_montar_cartao()
+        motivo = motivo or bot._clicar_apurar_e_verificar(None)
+    finally:
+        bot.log = original
+    env.quieto(120000)
+    if motivo or avisos:
+        raise FalhaNoPJECalc("o Cartão de Ponto não foi apurado de novo: " + (motivo or " | ".join(avisos))[:300])
+    log("Cartão de Ponto apurado de novo")
+
+
+def repor_vinculos(page, env: _Envios, vinculos: dict[str, dict], log) -> None:
+    for verba, cols in vinculos.items():
+        _abrir_parametros(page, env, verba)
+        for tipo, rot in _VINCULO.items():
+            for col in cols.get(tipo) or []:
+                if col in page.evaluate(_JS_VINCULOS)[tipo]:
+                    continue
+                sel = page.locator(f"select[id$=':tipoImportadadoDoCartaoDePonto{rot}']").first
+                try:
+                    sel.select_option(label=col, timeout=15000)
+                except Exception:  # noqa: BLE001
+                    raise FalhaNoPJECalc(f"a coluna \"{col}\" do cartão não apareceu para a verba \"{verba}\"")
+                env.quieto(30000, 500)
+                page.locator(f"a[id$=':incluirCartaoDePonto{rot}']").first.click()
+                _espera(page, 15000)
+                env.quieto(60000, 500)
+                if col not in page.evaluate(_JS_VINCULOS)[tipo]:
+                    raise FalhaNoPJECalc(f"o vínculo de \"{verba}\" com a coluna \"{col}\" não foi gravado")
+        page.locator("input[id='formulario:salvar']").first.click()
+        _espera(page, 30000)
+        env.quieto(120000, 500)
+        if "sucesso" not in _mensagens(page).lower():
+            raise FalhaNoPJECalc(f"os Parâmetros de \"{verba}\" não foram salvos: {_mensagens(page)[:200]}")
+        log(f"Vínculo com o cartão reposto: {verba} ({', '.join((cols.get('quantidade') or []) + (cols.get('divisor') or []))})")
+
+
+def aplicar_jornada(bot, env: _Envios, plano: list[dict], log) -> None:
+    itens = [it for it in plano if it.get("secao") == "jornada"]
+    if not itens:
+        return
+    page = bot._page
+    vinc = vinculos_do_cartao(page, env, itens[0]["verbas"])
+    if not vinc:
+        raise FalhaNoPJECalc("nenhuma verba deste cálculo importa quantidade ou divisor do Cartão de Ponto")
+    log("Verbas ligadas ao cartão: " + "; ".join(vinc))
+    importar_jornada(page, env, itens[0]["csv"].encode("latin-1"), log)
+    reapurar_cartao(bot, env, log)
+    repor_vinculos(page, env, vinc, log)
+    regerar_verbas_do_cartao(bot, env, list(vinc), log)
+
+
+def regerar_verbas_do_cartao(bot, env: _Envios, verbas: list[str], log) -> None:
+    """Regerar Ocorrências (manual §9.9), opção Manter, SÓ das verbas ligadas ao cartão e dos
+    reflexos delas: é o que leva as horas da apuração nova para as ocorrências. Cálculo reaberto e
+    listagem aberta pela URL (CLAUDE.md, "Nenhuma ocorrência ATIVA fora do período da verba")."""
+    avisos: list[str] = []
+    original = bot.log
+    bot.log = lambda m: (avisos.append(str(m).strip()) if "🛑" in str(m) else None, original(m))[1]
+    try:
+        bot._navegar_menu("li_calculo_verbas")
+        ok = bot._regerar_com_modal_confirmacao(sobrescrever=False, somente=verbas)
+    finally:
+        bot.log = original
+    env.quieto(120000)
+    if not ok or avisos:
+        raise FalhaNoPJECalc("o Regerar Ocorrências das verbas do cartão não foi confirmado"
+                             + (": " + " | ".join(avisos)[:300] if avisos else ""))
+    log("Ocorrências regeradas (Manter) só nas verbas do cartão: " + "; ".join(verbas))
+
 
 def limpar_registros(page, env: _Envios, li_menu: str, log) -> int:
     """Exclui todos os registros da lista de uma página (Honorários): a rotina do robô clica "Novo"
@@ -655,6 +815,7 @@ def _retificar_na_pagina(page, copia: Path, plano: list[dict], data_liquidacao: 
         out["base"]["pdf"] = str(pdf) if pdf else None
         if bot is not None:
             aplicar_paginas(bot, env, plano, log)
+            aplicar_jornada(bot, env, plano, log)
         aplicar(page, env, plano, log)
         liquidar(page, env, data_liquidacao, log)
         out["retificado"] = {"pjc": str(exportar(page, env, pasta / "retificado.pjc", log))}
@@ -677,13 +838,16 @@ def retificar(copia: Path, plano: list[dict], data_liquidacao: str, pasta: Path,
     global URL
     URL = pjecalc_url
     pasta = Path(pasta)
-    if any(it.get("secao") == "parametro" for it in plano):
+    if any(it.get("secao") in ("parametro", "jornada") for it in plano):
         import json
         from modules import playwright_v2 as P
         arq = pasta / "previa.json"
-        if not arq.is_file():
+        if arq.is_file():
+            previa = P.PreviaCalculoV2.model_validate(json.loads(arq.read_text(encoding="utf-8")))
+        elif any(it.get("secao") == "parametro" for it in plano):
             raise FalhaNoPJECalc("a prévia alterada não acompanhou a retificação")
-        previa = P.PreviaCalculoV2.model_validate(json.loads(arq.read_text(encoding="utf-8")))
+        else:                       # só jornada: as rotinas do cartão não leem a prévia
+            previa = P.PreviaCalculoV2.model_construct()
         base = pjecalc_url[:-len("/pages/principal.jsf")] if pjecalc_url.endswith("/pages/principal.jsf") else pjecalc_url
         with P.PlaywrightAutomatorV2(previa, log_fn=log, pjecalc_url=base, sessao_id=f"retificar-{sid}") as bot:
             bot._abrir_pjecalc()

@@ -41,6 +41,7 @@ CAMPOS = {"quantidade": "Quantidade", "valor_devido": "Devido", "valor_pago": "P
           "salario_pago": "Salário pago no mês (Contribuição Social)"}
 SECAO_CS = "contribuicao_social"
 SECAO_PARAMETRO = "parametro"
+SECAO_JORNADA = "jornada"     # planilha de horários na Grade de Ocorrências do Cartão de Ponto
 # TABELA DAS PÁGINAS — por seção da prévia: como o ajuste é feito num cálculo que já existe.
 # Medido em 01/01/2027 reaplicando cada rotina do robô, sem mudança, sobre caso real importado:
 #   "direto"  = a página regrava os próprios campos; sem mudança nada muda, com mudança só o pedido;
@@ -332,7 +333,8 @@ def montar_plano(pjc_bytes: bytes, ajustes, previa: dict | None = None) -> list[
                      "Numa competência de verba ou de reflexo: verba, competencia (MM/AAAA), campo (quantidade, "
                      "valor_devido, valor_pago ou ativa) e valor. Salário já pago no mês, para a alíquota do INSS: "
                      "campo salario_pago, competencia e valor. FGTS, honorários, custas e correção, juros e multa: parametro "
-                     "(campo da prévia, por exemplo honorarios.0.aliquota_pct) e valor. " + _VIA_PREVIA)
+                     "(campo da prévia, por exemplo honorarios.0.aliquota_pct) e valor. Horários de dias do cartão "
+                     "de ponto: jornada (data e horarios de cada dia). " + _VIA_PREVIA)
     verbas = ocorrencias_do_pjc(pjc_bytes)
     plano, vistos = [], set()
     for i, a in enumerate(ajustes, 1):
@@ -340,6 +342,9 @@ def montar_plano(pjc_bytes: bytes, ajustes, previa: dict | None = None) -> list[
             raise Recusa(f"Ajuste {i}: formato inválido.")
         if a.get("parametro"):
             plano.append(_item_parametro(previa, a, i, vistos))
+            continue
+        if a.get("jornada") is not None:
+            plano.append(_item_jornada(pjc_bytes, verbas, a, i, vistos))
             continue
         campo = str(a.get("campo") or "").strip().lower()
         if campo == "salario_pago" or str(a.get("secao") or "").strip().lower() == SECAO_CS:
@@ -461,6 +466,55 @@ def _item_parametro(previa: dict | None, a: dict, i: int, vistos: set) -> dict:
     return {"secao": SECAO_PARAMETRO, "verba": pagina, "competencia": "", "campo": caminho, "fase": fase,
             "limpar": PAGINAS[secao].get("menu") if PAGINAS[secao]["rota"] == "limpar" else None,
             "antes": antes, "depois": a["valor"], "motivo": motivo[:500]}
+
+
+_RE_HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+_CAB_JORNADA = "Data;" + ";".join(f"Entrada{n};Saída{n}" for n in range(1, 7))
+
+
+def _item_jornada(pjc_bytes: bytes, verbas: dict, a: dict, i: int, vistos: set) -> dict:
+    """Horários de dias do Cartão de Ponto, no formato do modelo do próprio PJE-Calc
+    (templateCartaoDePonto/ExemploJornadaCartaoDePonto.csv): data + até 6 pares entrada/saída."""
+    from modules import pjc_leitura as L
+    motivo = str(a.get("motivo") or "").strip()
+    if not motivo:
+        raise Recusa(f"Ajuste {i}: informe no `motivo` o trecho da decisão que fixou a jornada.")
+    if SECAO_JORNADA in vistos:
+        raise Recusa(f"Ajuste {i}: informe todos os dias da jornada num único ajuste.")
+    vistos.add(SECAO_JORNADA)
+    if b"<ApuracaoDiariaCartao" not in L.xml_do_pjc(pjc_bytes)[1].encode("latin-1", "ignore"):
+        raise Recusa(f"Ajuste {i}: este cálculo não tem jornada diária lançada no Cartão de Ponto (as quantidades "
+                     "vieram de planilha ou foram informadas). Altere a quantidade do mês nas Ocorrências da verba: "
+                     "verba, competencia, campo quantidade e valor.")
+    dias = a.get("jornada")
+    if not isinstance(dias, list) or not dias:
+        raise Recusa(f"Ajuste {i}: `jornada` é a lista dos dias alterados: data (DD/MM/AAAA) e horarios "
+                     "(entrada, saída, entrada, saída…; lista vazia = dia sem trabalho).")
+    linhas, datas = [], set()
+    for d in dias:
+        data, hs = str((d or {}).get("data") or "").strip(), list((d or {}).get("horarios") or [])
+        try:
+            time.strptime(data, "%d/%m/%Y")
+        except ValueError:
+            raise Recusa(f"Ajuste {i}: data \"{data}\" inválida (use DD/MM/AAAA).")
+        if data in datas:
+            raise Recusa(f"Ajuste {i}: o dia {data} aparece duas vezes.")
+        datas.add(data)
+        if len(hs) % 2 or len(hs) > 12 or any(not _RE_HORA.fullmatch(str(h)) for h in hs):
+            raise Recusa(f"Ajuste {i}: os horários de {data} são pares entrada/saída em HH:MM (até 6 pares).")
+        linhas.append(";".join([data, *map(str, hs), *[""] * (12 - len(hs))]))
+    linhas.sort(key=lambda l: l[6:10] + l[3:5] + l[:2])
+    principais = sorted(v["nome"] for v in verbas.values() if " SOBRE " not in _chave(v["nome"]))
+    ligadas = set()
+    for el in ET.fromstring(L.xml_do_pjc(pjc_bytes)[1]).iter():
+        nome = (el.findtext("nome") or el.findtext("descricao") or "").strip()
+        if el.tag in L._TAGS_VERBA and nome in principais and el.find(".//CartaoDePontoDaVerba") is not None:
+            ligadas.add(nome)
+    return {"secao": SECAO_JORNADA, "verba": "Cartão de Ponto", "competencia": "", "campo": "horários",
+            "antes": "jornada atual", "depois": f"{len(linhas)} dia(s) com novos horários",
+            "dias": [l.rstrip(";").replace(";", " ") for l in linhas], "verbas": sorted(ligadas) or principais,
+            "verbas_do_cartao": sorted(ligadas),
+            "csv": "\r\n".join([_CAB_JORNADA, *linhas]) + "\r\n", "motivo": motivo[:500]}
 
 
 def _validar_previa_alterada(previa: dict, plano: list[dict]) -> None:
@@ -668,7 +722,7 @@ def _conferir_ajustes(plano: list[dict], retificado: bytes) -> list[str]:
             return x == y
         return abs(float(x) - float(y)) < 0.006
     for p in plano:
-        if p.get("secao") == SECAO_PARAMETRO:      # conferido na tela pela própria página (relido e salvo)
+        if p.get("secao") in (SECAO_PARAMETRO, SECAO_JORNADA):   # conferido na tela (relido e salvo)
             continue
         rot = f"{p['verba']}, {p['competencia']}, {CAMPOS[p['campo']]}"
         if not igual(valor(c, p), p["depois"]):
@@ -680,6 +734,9 @@ def mudancas_nao_pedidas(plano: list[dict], correcao: list[dict]) -> list[str]:
     """Ocorrências de verba que mudaram entre a cópia sem alteração e a retificada e que não
     são das verbas ajustadas nem de reflexo delas (nome "... SOBRE <verba ajustada>")."""
     pedidas = {_chave(p["verba"]) for p in plano if not p.get("secao")}
+    for p in plano:
+        if p.get("secao") == SECAO_JORNADA:
+            pedidas |= {_chave(v) for v in p.get("verbas_do_cartao") or []}
     fora = []
     for d in correcao:
         if d.get("secao") != "Verba":
@@ -833,6 +890,10 @@ def texto_da_comparacao(c: dict | None) -> str:
 def texto_do_plano(p: dict) -> str:
     linhas = [f"Plano da retificação {p['id']} (data da liquidação mantida: {p['data_liquidacao']}):"]
     for i, a in enumerate(p["plano"], 1):
+        if a.get("secao") == SECAO_JORNADA:
+            linhas.append(f"{i}. Cartão de Ponto — horários de {len(a['dias'])} dia(s): " + "; ".join(a["dias"][:40])
+                          + (" …" if len(a["dias"]) > 40 else "") + f". Depois: nova apuração do cartão. Motivo: {a['motivo']}")
+            continue
         onde = (f"{a['verba']} — campo {a['campo']}" if a.get("secao") == SECAO_PARAMETRO
                 else f"{a['verba']} — {a['competencia']} — {CAMPOS[a['campo']]}")
         linhas.append(f"{i}. {onde}: de {_fmt(a['antes'])} para {_fmt(a['depois'])}. Motivo: {a['motivo']}")

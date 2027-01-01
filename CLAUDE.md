@@ -4791,6 +4791,7 @@ Cada rotina do robô foi reaplicada, sem mudança, sobre caso real importado no 
 | Histórico Salarial | DUPLICA a base (FGTS em dobro) | prévia | verbas, FGTS, CS (§8) |
 | Verbas (parâmetros) | DUPLICA as verbas (total em dobro) | prévia | Regerar Ocorrências (§9.9) |
 | Cartão de Ponto (critérios) | o cartão não salva em cálculo que já o tem | prévia | Excluir + Apurar (§10.3) |
+| Cartão de Ponto (horários de dias) | — | direto, pela planilha de horários (abaixo) | Excluir + Apurar, vínculo, Regerar das verbas do cartão |
 
 **Jornada (pedido do usuário, 01/01/2027):**
 - **Só a quantidade de horas de alguns meses** → ajuste de OCORRÊNCIA da verba (`campo: quantidade`). Medido:
@@ -4801,8 +4802,19 @@ Cada rotina do robô foi reaplicada, sem mudança, sobre caso real importado no 
   as verbas perdem o vínculo ("não há cartão de ponto selecionado"). Não usar em retificação; fica para a prévia.
 - **Planilha de horários** (Grade de Ocorrências > aba "Importar Jornada", §10.2; modelo
   `templateCartaoDePonto/ExemploJornadaCartaoDePonto.csv`: Data + 6 pares Entrada/Saída, `;`, ISO-8859-1): só
-  existe quando o cálculo tem jornada diária. Medido: importou ("Sucesso"), Excluir + Apurar funcionou, a verba
-  perdeu o vínculo e teve de ser salva de novo; as horas do mês mudaram (60 → 65) SEM Regerar. ⚠ Mas a rotina do
-  robô usada para refazer o vínculo (`_configurar_parametros_pos_expresso`) regerou as outras verbas e trocou os
-  avos do 13º e das férias (6 → 7, quantidade que estava digitada nas ocorrências). Ainda NÃO está na função:
-  falta refazer o vínculo sem regerar. O robô não tem rotina de "Importar Jornada" (grava dia a dia na grade).
+  existe quando o cálculo tem jornada diária. **Está na função** (ajuste `jornada: [{data, horarios}]`,
+  `retificacao._item_jornada` + `retificacao_pjecalc.aplicar_jornada`). Cadeia, nesta ordem:
+  1. lê o vínculo (colunas de Quantidade e de Divisor) de cada verba ligada ao cartão, nos Parâmetros da verba;
+  2. importa o CSV (só os dias alterados; dia sem horários = sem trabalho) e exige "Sucesso";
+  3. Visualizar Cartão: Excluir + Apurar (§10.3), com as rotinas do robô;
+  4. repõe o vínculo de cada verba (a apuração nova o desfaz; o manual não avisa) e salva os Parâmetros;
+  5. Regerar Ocorrências, opção Manter, SÓ dessas verbas (`somente=`), sem fechar o cálculo — sem ele as
+     ocorrências ficam com as horas antigas e nada muda (medido);
+  6. liquida; mudança em verba que não é do cartão nem reflexo dela para a retificação ("mudança não pedida").
+  ⚠ NÃO usar `_configurar_parametros_pos_expresso` nem `_fechar_e_reabrir_calculo` aqui: a primeira regera as
+  outras verbas (avos do 13º e das férias 6 → 7); a segunda reabre pelo número do processo da prévia, que não
+  existe quando o .PJC vem do usuário (e poderia abrir outro cálculo do mesmo processo).
+  Medido em caso real (PJE-Calc 2.16.0 local): 5 dias com saída às 21h → horas do mês 60 → 65; um dia sem
+  trabalho + um de meio expediente → o mês caiu; nos dois, os reflexos da verba acompanharam, nada mais mudou e
+  a cópia foi excluída. Sem medição: cálculo com mais de uma verba ligada ao cartão, vínculo de Divisor,
+  adicional noturno/intervalos, mês inteiro novo. O robô de cálculo novo continua gravando dia a dia na grade.
