@@ -586,6 +586,33 @@ def excluir_aberto(page, env: _Envios, ident: dict, log) -> bool:
 
 # ── entrada ──────────────────────────────────────────────────────────────────
 
+def limpar_registros(page, env: _Envios, li_menu: str, log) -> int:
+    """Exclui todos os registros da lista de uma página (Honorários): a rotina do robô clica "Novo"
+    e, sem isto, duplicaria os que já existem. Confere que a lista ficou vazia."""
+    js = "() => [...document.querySelectorAll(\"[id*=':listagem:'] a[title='Excluir'], [id*=':listagem:'] a\")]" \
+         ".filter(a => (a.title || a.textContent || '').trim() === 'Excluir').map(a => a.id)"
+    n = 0
+    for _ in range(40):
+        env.quieto(60000)
+        _menu(page, li_menu)
+        page.wait_for_selector("input[id$=':incluir']", state="attached", timeout=60000)
+        _espera(page, 10000)
+        ids = page.evaluate(js)
+        if not ids:
+            log(f"Registros anteriores da página excluídos ({n}); a prévia os recria")
+            return n
+        page.locator(f"[id='{ids[0]}']").first.click()          # abre o registro em modo de exclusão
+        page.wait_for_selector("input[id='formulario:excluir']", state="visible", timeout=30000)
+        env.quieto(30000)
+        page.locator("input[id='formulario:excluir']").first.click()
+        page.wait_for_selector("#popup_ok", state="visible", timeout=15000)
+        page.locator("#popup_ok").first.click(timeout=5000)
+        _espera(page, 15000)
+        env.quieto(60000, 500)
+        n += 1
+    raise FalhaNoPJECalc("os registros anteriores da página não foram excluídos")
+
+
 def aplicar_paginas(bot, env: _Envios, plano: list[dict], log) -> None:
     """Reaplica, no cálculo importado, a página do PJE-Calc de cada parâmetro do plano, com a mesma
     rotina que monta o cálculo novo. Qualquer parada (🛑) ou campo que a rotina não achou é falha."""
@@ -601,6 +628,9 @@ def aplicar_paginas(bot, env: _Envios, plano: list[dict], log) -> None:
             if "🛑" in str(m):
                 _av.append(str(m).strip())
             _orig(m)
+        limpar = next((it.get("limpar") for it in plano if it.get("fase") == fase and it.get("limpar")), None)
+        if limpar:
+            limpar_registros(bot._page, env, limpar, log)
         bot.log = ouvir
         try:
             bot._capturar_conversation_id()

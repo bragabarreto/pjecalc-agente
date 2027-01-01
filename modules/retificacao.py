@@ -41,9 +41,47 @@ CAMPOS = {"quantidade": "Quantidade", "valor_devido": "Devido", "valor_pago": "P
           "salario_pago": "Salário pago no mês (Contribuição Social)"}
 SECAO_CS = "contribuicao_social"
 SECAO_PARAMETRO = "parametro"
-# Página do PJE-Calc reaplicada sobre o cálculo importado, por seção da prévia. Só entra aqui a página
-# já MEDIDA em cálculo importado (a rotina do robô tem de ser segura em cálculo que já existe).
-PAGINAS_MEDIDAS = {"correcao_juros_multa": ("fase_correcao_juros_multa", "Correção, Juros e Multa")}
+# TABELA DAS PÁGINAS — por seção da prévia: como o ajuste é feito num cálculo que já existe.
+# Medido em 01/01/2027 reaplicando cada rotina do robô, sem mudança, sobre caso real importado:
+#   "direto"  = a página regrava os próprios campos; sem mudança nada muda, com mudança só o pedido;
+#   "limpar"  = a página é uma LISTA de registros e a rotina clica "Novo" (duplicaria): os registros
+#               são excluídos antes e recriados pela prévia (manual §18/§19: registro se altera ou exclui);
+#   "previa"  = reaplicar duplica ou é recusado; vai pela prévia alterada + reexecução completa.
+# `refaz` = o que o manual manda rever depois (§6, §9.9, §10.3, §14 e a ordem de preenchimento).
+PAGINAS = {
+    "processo":             dict(rota="previa", nome="Dados do Processo", fase="fase_processo", refaz=[]),
+    "parametros_calculo":   dict(rota="previa", nome="Parâmetros do Cálculo", fase="fase_parametros_calculo",
+                                 refaz=["Férias", "Histórico Salarial", "Verbas (Regerar)", "Cartão de Ponto",
+                                        "FGTS", "Contribuição Social"]),
+    "faltas":               dict(rota="previa", nome="Faltas", fase="fase_faltas",
+                                 refaz=["Férias", "Verbas (Regerar)", "FGTS", "Contribuição Social"]),
+    "ferias":               dict(rota="previa", nome="Férias", fase="fase_ferias", refaz=["Verbas (Regerar)"]),
+    "historico_salarial":   dict(rota="previa", nome="Histórico Salarial", fase="fase_historico_salarial",
+                                 refaz=["Verbas (Regerar)", "FGTS", "Contribuição Social"]),
+    "verbas_principais":    dict(rota="previa", nome="Verbas", fase="fase_verbas",
+                                 refaz=["Regerar Ocorrências", "FGTS", "Contribuição Social"]),
+    "cartao_de_ponto":      dict(rota="previa", nome="Cartão de Ponto", fase="fase_cartao_de_ponto",
+                                 refaz=["Visualizar Cartão: Excluir e Apurar", "Verbas (Regerar)"]),
+    "cartoes_de_ponto":     dict(rota="previa", nome="Cartão de Ponto", fase="fase_cartao_de_ponto",
+                                 refaz=["Visualizar Cartão: Excluir e Apurar", "Verbas (Regerar)"]),
+    "planilha_cartao_ponto": dict(rota="previa", nome="Cartão de Ponto (planilha de quantidades)",
+                                  fase="fase_cartao_de_ponto", refaz=["Verbas (Regerar)"]),
+    "fgts":                 dict(rota="direto", nome="FGTS", fase="fase_fgts", refaz=[]),
+    "contribuicao_social":  dict(rota="previa", nome="Contribuição Social", fase="fase_contribuicao_social",
+                                 refaz=["Salários pagos das Ocorrências (o Confirmar os regera)"]),
+    "empregador_cs":        dict(rota="previa", nome="Contribuição Social (empregador)",
+                                 fase="fase_contribuicao_social",
+                                 refaz=["Salários pagos das Ocorrências (o Confirmar os regera)"]),
+    "imposto_de_renda":     dict(rota="previa", nome="Imposto de Renda", fase="fase_imposto_de_renda", refaz=[]),
+    "multas_indenizacoes":  dict(rota="previa", nome="Multas e Indenizações", fase="fase_multas_indenizacoes",
+                                 refaz=[]),
+    "honorarios":           dict(rota="limpar", nome="Honorários", fase="fase_honorarios",
+                                 menu="li_calculo_honorarios", refaz=[]),
+    "custas_judiciais":     dict(rota="direto", nome="Custas Judiciais", fase="fase_custas_judiciais", refaz=[]),
+    "correcao_juros_multa": dict(rota="direto", nome="Correção, Juros e Multa",
+                                 fase="fase_correcao_juros_multa", refaz=[]),
+}
+PAGINAS_MEDIDAS = {k: (v["fase"], v["nome"]) for k, v in PAGINAS.items() if v["rota"] in ("direto", "limpar")}
 _VIA_PREVIA = ("Este ponto entra pelo caminho geral, que alcança qualquer campo do cálculo: altere a prévia "
                "(pjecalc_alterar_previa), peça ao usuário que a confira e reexecute, e compare o resultado com o "
                "cálculo anterior (pjecalc_ler_pjc, modo=comparar). Esse caminho só vale quando o cálculo dos autos é "
@@ -290,8 +328,8 @@ def montar_plano(pjc_bytes: bytes, ajustes, previa: dict | None = None) -> list[
         raise Recusa("Informe em `ajustes` o que a decisão de embargos mudou, com o trecho da decisão no `motivo`. "
                      "Numa competência de verba ou de reflexo: verba, competencia (MM/AAAA), campo (quantidade, "
                      "valor_devido, valor_pago ou ativa) e valor. Salário já pago no mês, para a alíquota do INSS: "
-                     "campo salario_pago, competencia e valor. Correção, juros e multa: parametro (campo da prévia, "
-                     "por exemplo correcao_juros_multa.aplicar_juros_fase_pre_judicial) e valor. " + _VIA_PREVIA)
+                     "campo salario_pago, competencia e valor. FGTS, honorários, custas e correção, juros e multa: parametro "
+                     "(campo da prévia, por exemplo honorarios.0.aliquota_pct) e valor. " + _VIA_PREVIA)
     verbas = ocorrencias_do_pjc(pjc_bytes)
     plano, vistos = [], set()
     for i, a in enumerate(ajustes, 1):
@@ -308,7 +346,7 @@ def montar_plano(pjc_bytes: bytes, ajustes, previa: dict | None = None) -> list[
             raise Recusa(f"Ajuste {i}: \"{a.get('campo')}\" não é um ajuste que esta função faz. Ela altera, nas "
                          "Ocorrências de uma verba ou de um reflexo, a quantidade, o valor devido, o valor pago ou "
                          "a marca Ativa de uma competência; o salário pago no mês, na Contribuição Social; e os "
-                         "campos de Correção, Juros e Multa. " + _VIA_PREVIA)
+                         "campos das páginas FGTS, Honorários, Custas e Correção, Juros e Multa. " + _VIA_PREVIA)
         v = verbas.get(_chave(a.get("verba")))
         if v is None:
             raise Recusa(f"Ajuste {i}: a verba \"{a.get('verba')}\" não existe neste cálculo. Verbas: "
@@ -393,7 +431,11 @@ def _item_parametro(previa: dict | None, a: dict, i: int, vistos: set) -> dict:
     caminho = str(a.get("parametro") or "").strip()
     secao = caminho.split(".")[0]
     if secao not in PAGINAS_MEDIDAS:
-        raise Recusa(f"Ajuste {i}: \"{caminho}\" ainda não é alterado direto no cálculo importado. " + _VIA_PREVIA)
+        pg = PAGINAS.get(secao)
+        onde = (f"\"{caminho}\" fica na página {pg['nome']}, que não é reaplicada direto num cálculo que já existe"
+                + (f"; pelo manual, depois dela é preciso refazer: {', '.join(pg['refaz'])}" if pg and pg["refaz"] else "")
+                if pg else f"\"{caminho}\" não é um campo de página do cálculo")
+        raise Recusa(f"Ajuste {i}: {onde}. " + _VIA_PREVIA)
     if not isinstance(previa, dict):
         raise Recusa(f"Ajuste {i}: para alterar \"{caminho}\" é preciso a prévia do cálculo guardada no Agente, e "
                      "esta retificação não tem uma (cálculo sem sessão no Agente ou já encerrado). O ajuste é feito "
@@ -414,6 +456,7 @@ def _item_parametro(previa: dict | None, a: dict, i: int, vistos: set) -> dict:
     vistos.add((SECAO_PARAMETRO, caminho))
     fase, pagina = PAGINAS_MEDIDAS[secao]
     return {"secao": SECAO_PARAMETRO, "verba": pagina, "competencia": "", "campo": caminho, "fase": fase,
+            "limpar": PAGINAS[secao].get("menu") if PAGINAS[secao]["rota"] == "limpar" else None,
             "antes": antes, "depois": a["valor"], "motivo": motivo[:500]}
 
 
@@ -633,8 +676,6 @@ def _conferir_ajustes(plano: list[dict], retificado: bytes) -> list[str]:
 def mudancas_nao_pedidas(plano: list[dict], correcao: list[dict]) -> list[str]:
     """Ocorrências de verba que mudaram entre a cópia sem alteração e a retificada e que não
     são das verbas ajustadas nem de reflexo delas (nome "... SOBRE <verba ajustada>")."""
-    if any(p.get("secao") == SECAO_PARAMETRO for p in plano):   # página inteira: alcança várias verbas
-        return []
     pedidas = {_chave(p["verba"]) for p in plano if not p.get("secao")}
     fora = []
     for d in correcao:

@@ -546,10 +546,15 @@ def test_ajuste_de_parametro_usa_a_previa_e_so_pagina_ja_medida():
     assert nova["correcao_juros_multa"]["aplicar_juros_fase_pre_judicial"] is True
     assert previa["correcao_juros_multa"]["aplicar_juros_fase_pre_judicial"] is False    # a guardada não muda
     assert "de não para sim" in R.texto_do_plano({"id": "r", "data_liquidacao": "31/12/2026", "plano": [item], "codigo": "c"})
-    assert R._conferir_ajustes([item], _pjc()) == [] and R.mudancas_nao_pedidas([item], [{"secao": "Verba"}]) == []
+    assert R._conferir_ajustes([item], _pjc()) == []
+    # página reaplicada não mexe em ocorrência de verba: se mexer, é mudança não pedida
+    assert R.mudancas_nao_pedidas([item], [{"secao": "Verba", "item": "X", "competencia": "01/2026", "campo": "quantidade", "antes": 1, "depois": 2}])
     a = {"valor": 0.1, "motivo": "embargos"}
     with pytest.raises(R.Recusa, match="pjecalc_alterar_previa"):        # página não medida: caminho geral, pela prévia
-        R._item_parametro(previa, {**a, "parametro": "honorarios.0.aliquota_pct"}, 1, set())
+        R._item_parametro(previa, {**a, "parametro": "historico_salarial.0.valor_brl"}, 1, set())
+    h = R._item_parametro(previa, {**a, "parametro": "honorarios.0.aliquota_pct"}, 1, set())
+    assert (h["fase"], h["limpar"]) == ("fase_honorarios", "li_calculo_honorarios")   # lista: exclui antes de recriar
+    assert item["limpar"] is None
     with pytest.raises(R.Recusa, match="prévia do cálculo guardada"):    # sem prévia: ajuste no PJE-Calc
         R._item_parametro(None, {**a, "parametro": "correcao_juros_multa.juros"}, 1, set())
     with pytest.raises(R.Recusa, match="não existe na prévia"):
@@ -568,3 +573,14 @@ def test_salario_pago_na_contribuicao_social_entra_no_plano_e_e_conferido(monkey
     assert R._conferir_ajustes([item], _pjc())                      # o .PJC que saiu traz 0,00 em maio: acusa
     monkeypatch.setattr(R, "salarios_pagos_cs", lambda b: {"05/2026": 1500.0})
     assert R._conferir_ajustes([item], _pjc()) == []
+
+
+def test_tabela_das_paginas_cobre_todas_as_secoes_da_previa_e_todas_as_fases_existem():
+    from modules import playwright_v2 as P
+    for secao, pg in R.PAGINAS.items():
+        assert pg["rota"] in ("direto", "limpar", "previa") and hasattr(P.PlaywrightAutomatorV2, pg["fase"]), secao
+        assert pg["rota"] != "limpar" or pg.get("menu")
+    campos = set(P.PreviaCalculoV2.model_fields) - {"meta", "liquidacao", "limitacao_inicial", "salarios_pagos_cs",
+                                                    "salario_familia", "seguro_desemprego", "previdencia_privada",
+                                                    "pensao_alimenticia"}
+    assert not (campos - set(R.PAGINAS)), campos - set(R.PAGINAS)
