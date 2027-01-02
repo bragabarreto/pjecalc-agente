@@ -201,6 +201,24 @@ def _ler_json(arq: Path) -> dict:
 
 # ── identidade da planilha (relatório) ──────────────────────────────────────
 
+def _numero(v) -> float:
+    """Número vindo da conversa: 5403.12, "5403.12" ou, em formato brasileiro, "5.403,12" e
+    "R$ 5.403,12". Só há vírgula decimal quando o texto traz vírgula; "5.403" sem vírgula
+    continua sendo cinco vírgula quatro zero três, como sempre foi. Recusa o que não for número."""
+    if isinstance(v, bool):
+        raise ValueError("booleano")
+    if isinstance(v, (int, float)):
+        return float(v)
+    t = re.sub(r"(?i)r\$|\s", "", str(v or ""))
+    if re.fullmatch(r"-?\d{1,3}(\.\d{3})*,\d+|-?\d+,\d+", t):
+        t = t.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"-?\d{1,3}(\.\d{3}){2,}", t):          # 1.234.567: só pode ser milhar
+        t = t.replace(".", "")
+    if not re.fullmatch(r"-?\d+(\.\d+)?", t):
+        raise ValueError(t)
+    return float(t)
+
+
 def _data_br(txt) -> str:
     m = _RE_DATA.search(str(txt or ""))
     return m.group(0) if m else ""
@@ -247,7 +265,7 @@ def validar_autos(autos) -> dict:
     totais = {}
     for rot, v in (autos.get("totais") or {}).items():
         try:
-            totais[str(rot).strip()] = round(float(v), 2)
+            totais[str(rot).strip()] = round(_numero(v), 2)
         except (TypeError, ValueError):
             raise Recusa(f"autos.totais: o valor de \"{rot}\" não é número.")
     faltam = [n for n, v in (("numero_calculo", num), ("data_liquidacao", data), ("totais", totais)) if not v]
@@ -377,7 +395,7 @@ def montar_plano(pjc_bytes: bytes, ajustes, previa: dict | None = None) -> list[
             valor = a["valor"]
         else:
             try:
-                valor = round(float(a.get("valor")), 4 if campo == "quantidade" else 2)
+                valor = round(_numero(a.get("valor")), 4 if campo == "quantidade" else 2)
             except (TypeError, ValueError):
                 raise Recusa(f"Ajuste {i}: valor \"{a.get('valor')}\" não é número.")
             if valor < 0:
@@ -555,7 +573,7 @@ def _item_cs(pjc_bytes: bytes, a: dict, i: int, vistos: set) -> dict:
         raise Recusa(f"Ajuste {i}: a Contribuição Social deste cálculo não tem ocorrência em {comp}. Competências: "
                      + ", ".join(pagos) + ".")
     try:
-        valor = round(float(a.get("valor")), 2)
+        valor = round(_numero(a.get("valor")), 2)
     except (TypeError, ValueError):
         raise Recusa(f"Ajuste {i}: valor \"{a.get('valor')}\" não é número.")
     if valor < 0:
@@ -899,6 +917,8 @@ def executar(sid: str, rid: str) -> dict:
     except Exception as e:  # noqa: BLE001
         logger.warning("retificacao(%s/%s): %s", sid, rid, e)
         res = {"estado": "falhou", "erro": str(e)[:400] or type(e).__name__}
+        if getattr(e, "passo", None):
+            res["passo"] = str(e.passo)
         sobras = getattr(e, "calculos_no_pjecalc", sobras)
     finally:
         shutil.rmtree(trabalho, ignore_errors=True)
@@ -987,8 +1007,11 @@ def texto_do_resultado(p: dict) -> str:
     if p["estado"] == "em_execucao" or r is None:
         return "Retificação em execução no PJE-Calc. Consulte de novo em alguns minutos."
     if r["estado"] != "concluida":
+        fim = [str(x)[:300] for x in (r.get("registro") or [])[-12:]]
         return ("A retificação NÃO foi concluída: " + (r.get("erro") or "falha")
                 + ("\n" + "\n".join("- " + f for f in r.get("falhas") or []) if r.get("falhas") else "")
+                + ("\nParou no passo: " + r["passo"] + "." if r.get("passo") else "")
+                + ("\nÚltimas linhas do registro da execução:\n" + "\n".join("  " + x for x in fim) if fim else "")
                 + "\nO cálculo original " + ("está intacto." if r.get("original_intacto") else "PODE TER MUDADO: confira.")
                 + _texto_da_sobra(r))
     c = r["comparacao"]

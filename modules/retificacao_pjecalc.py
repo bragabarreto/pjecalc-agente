@@ -45,7 +45,9 @@ class _Envios:
     """Conta os POST sem resposta, para nunca sobrepor dois envios."""
 
     def __init__(self, page):
-        self.page, self.abertos = page, set()
+        self.page, self.abertos, self.recusas = page, set(), []
+        page.on("response", lambda r: self.recusas.append(f"{r.status} em {r.url.split('/')[-1].split('?')[0][:40]}")
+                if r.status >= 400 else None)
         page.on("request", lambda r: self.abertos.add(r) if r.method == "POST" else None)
         for ev in ("requestfinished", "requestfailed"):
             page.on(ev, lambda r: self.abertos.discard(r))
@@ -69,12 +71,71 @@ def _espera(page, ms: int = 10000) -> None:
         pass
 
 
-def _menu(page, li_id: str) -> None:
-    """Clique no item do menu lateral pelo script da página (o menu fica recolhido)."""
+def _menu(page, li_id: str, troca: bool = True) -> bool:
+    """Clique no item do menu lateral pelo script da página (o menu fica recolhido).
+
+    Com `troca`, só devolve depois que o documento NOVO entrou (até 20 s). Sem isso, quando a
+    página de destino é a mesma que já está aberta (Verbas duas vezes seguidas, no ajuste de
+    reflexo), os elementos da página que está saindo satisfazem a espera seguinte e o próximo
+    clique cai nela e se perde (defeito do registro 22, 01/01/2027; mesma classe do #80-DX).
+    Devolve False se o documento não trocou: quem chama confere o destino."""
     ok = page.evaluate("""(id) => { const li = document.getElementById(id); const a = li && li.querySelector('a');
-                           if (!a) return false; a.click(); return true; }""", li_id)
+                           if (!a) return false; window.__retSai = true; a.click(); return true; }""", li_id)
     if not ok:
         raise FalhaNoPJECalc(f"item de menu {li_id} não apareceu: o cálculo não está aberto")
+    if not troca:
+        return True
+    fim = time.time() + 20
+    while time.time() < fim:
+        page.wait_for_timeout(250)
+        try:
+            if not page.evaluate("() => window.__retSai === true"):
+                return True
+        except Exception:  # noqa: BLE001  (página trocando)
+            continue
+    return False
+
+
+def _clique(page, id_elem: str) -> None:
+    """Clique NATIVO (CLAUDE.md, Invariante 3): o clique por script nem sempre dispara o envio
+    do link. Se o elemento estiver encoberto, cai para o clique por script."""
+    try:
+        page.locator(f"[id='{id_elem}']").first.click(force=True, timeout=10000)
+    except Exception:  # noqa: BLE001
+        page.evaluate("(id) => { const e = document.getElementById(id); if (e) e.click(); }", id_elem)
+
+
+def _onde(page, env=None) -> str:
+    """Onde a página ficou: endereço, mensagem da tela e a última resposta de erro do PJE-Calc."""
+    recusa = f"; o PJE-Calc respondeu {env.recusas[-1]}" if env is not None and getattr(env, "recusas", None) else ""
+    try:
+        return f"{(page.url or '').split('/')[-1].split('?')[0][:50]}; {_mensagens(page)[:160] or 'sem mensagem'}{recusa}"
+    except Exception:  # noqa: BLE001
+        return "página sem resposta" + recusa
+
+
+def _sem_aguarde(page, ms: int = 60000) -> None:
+    """Espera sumir o aviso "Processando…" (`msgAguardeContainer`): com ele na tela o clique
+    seguinte colide com a operação em curso (CLAUDE.md, #80-EE)."""
+    try:
+        page.wait_for_function("""() => { const e = document.getElementById('formulario:msgAguardeContainer');
+            return !e || e.offsetParent === null || getComputedStyle(e).display === 'none'; }""", timeout=ms)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _abrir_verbas(page, env: _Envios, seletor: str) -> None:
+    """Página Verbas recém-carregada, com `seletor` presente."""
+    env.quieto(60000)
+    _menu(page, "li_calculo_verbas")
+    for _ in range(24):
+        if "verba-calculo.jsf" in (page.url or ""):
+            break
+        page.wait_for_timeout(2500)
+    page.wait_for_selector(seletor, state="attached", timeout=60000)
+    _espera(page, 10000)
+    env.quieto(30000)
+    _sem_aguarde(page)
 
 
 def _mensagens(page) -> str:
@@ -322,13 +383,7 @@ _JS_GRADE = """() => {
 }"""
 
 
-def _abrir_ocorrencias(page, env: _Envios, verba: str) -> list[dict]:
-    env.quieto(60000)
-    _menu(page, "li_calculo_verbas")
-    page.wait_for_selector("a.linkOcorrencias", state="attached", timeout=60000)
-    _espera(page, 10000)
-    env.quieto(30000)
-    tid = page.evaluate("""(nome) => {
+_JS_LINK_OCORRENCIAS = """(nome) => {
         const chave = s => (s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim().toUpperCase();
         const achados = [];
         for (const a of document.querySelectorAll('a.linkOcorrencias')) {
@@ -336,18 +391,43 @@ def _abrir_ocorrencias(page, env: _Envios, verba: str) -> list[dict]:
             const tr = a.closest('tr'); if (!tr) continue;
             if ([...tr.querySelectorAll('td')].some(td => chave(td.textContent) === chave(nome))) achados.push(a.id);
         }
-        return achados; }""", verba)
-    if len(tid) != 1:
-        raise FalhaNoPJECalc(f"a verba \"{verba}\" aparece {len(tid)} vez(es) na página Verbas do cálculo importado")
-    page.evaluate("(id) => document.getElementById(id).click()", tid[0])
-    try:
-        page.wait_for_url("**/parametrizar-ocorrencia.jsf**", timeout=60000)
-    except Exception:  # noqa: BLE001
-        raise FalhaNoPJECalc(f"a grade de Ocorrências de \"{verba}\" não abriu")
-    page.wait_for_selector('input[id*=":listagem:"][id$=":valorDevido"]', state="attached", timeout=60000)
-    _espera(page, 10000)
-    env.quieto(30000)
-    return page.evaluate(_JS_GRADE)
+        return achados; }"""
+
+
+def _abrir_ocorrencias(page, env: _Envios, verba: str, log=None) -> list[dict]:
+    """Verbas > Ocorrências da verba. Até 3 tentativas, cada uma a partir da página Verbas
+    recarregada, com clique nativo no link (CLAUDE.md, Invariantes 3 e 5)."""
+    motivo = ""
+    for t in (1, 2, 3):
+        try:
+            _abrir_verbas(page, env, "a.linkOcorrencias")
+            tid = page.evaluate(_JS_LINK_OCORRENCIAS, verba)
+        except FalhaNoPJECalc:
+            raise
+        except Exception as e:  # noqa: BLE001
+            motivo = f"a página Verbas não abriu ({str(e)[:100]}; {_onde(page, env)})"
+            tid = None
+        if tid is not None:
+            if len(tid) != 1:
+                raise FalhaNoPJECalc(f"a verba \"{verba}\" aparece {len(tid)} vez(es) na página Verbas do cálculo importado")
+            _clique(page, tid[0])
+            try:
+                page.wait_for_url("**/parametrizar-ocorrencia.jsf**", timeout=45000)
+                page.wait_for_selector('input[id*=":listagem:"][id$=":valorDevido"]', state="attached", timeout=60000)
+                _espera(page, 10000)
+                env.quieto(30000)
+                return page.evaluate(_JS_GRADE)
+            except FalhaNoPJECalc:
+                raise
+            except Exception:  # noqa: BLE001
+                motivo = f"o clique em Ocorrências não abriu a grade ({_onde(page, env)})"
+        if log:
+            log(f"  Ocorrências de \"{verba}\", tentativa {t}/3: {motivo}")
+        try:
+            env.quieto(60000)
+        except FalhaNoPJECalc:
+            pass
+    raise FalhaNoPJECalc(f"a grade de Ocorrências de \"{verba}\" não abriu em três tentativas: {motivo}")
 
 
 _JS_GRADE_REFLEXO = """(nome) => {
@@ -380,11 +460,7 @@ _SUFIXO_REFLEXO = {"quantidade": "termoQuantReflexo", "valor_devido": "valorDevi
 
 def _principal_do_reflexo(page, env: _Envios, reflexo: str) -> str:
     """Nome da verba principal em cuja linha da página Verbas o reflexo está."""
-    env.quieto(60000)
-    _menu(page, "li_calculo_verbas")
-    page.wait_for_selector("a.linkOcorrencias", state="attached", timeout=60000)
-    _espera(page, 10000)
-    env.quieto(30000)
+    _abrir_verbas(page, env, "a.linkOcorrencias")
     donos = page.evaluate("""(nome) => {
         const chave = s => (s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim().toUpperCase();
         const donos = new Set();
@@ -406,8 +482,8 @@ def _principal_do_reflexo(page, env: _Envios, reflexo: str) -> str:
     return donos[0]
 
 
-def _abrir_ocorrencias_do_reflexo(page, env: _Envios, reflexo: str, principal: str) -> list[dict]:
-    _abrir_ocorrencias(page, env, principal)
+def _abrir_ocorrencias_do_reflexo(page, env: _Envios, reflexo: str, principal: str, log=None) -> list[dict]:
+    _abrir_ocorrencias(page, env, principal, log)
     g = page.evaluate(_JS_GRADE_REFLEXO, reflexo)
     if g["secoes"] != 1:
         raise FalhaNoPJECalc(f"o reflexo \"{reflexo}\" aparece {g['secoes']} vez(es) nas Ocorrências de \"{principal}\"")
@@ -476,19 +552,22 @@ _JS_GRADE_CS = """() => [...document.querySelectorAll("input[id$=':baseHistorico
 
 def _abrir_ocorrencias_cs(page, env: _Envios) -> dict[str, dict]:
     """Contribuição Social > Ocorrências (Salários Devidos): {MM/AAAA: linha}, sem a linha do 13º."""
-    env.quieto(60000)
-    _menu(page, "li_calculo_inss")
-    page.wait_for_selector("input[id='formulario:ocorrencias']", state="attached", timeout=60000)
-    _espera(page, 10000)
-    env.quieto(30000)
-    page.locator("input[id='formulario:ocorrencias']").first.click()
-    try:
-        page.wait_for_selector("input[id$=':baseHistoricoDevido']", state="attached", timeout=60000)
-    except Exception:  # noqa: BLE001
-        raise FalhaNoPJECalc("as Ocorrências da Contribuição Social não abriram")
-    _espera(page, 10000)
-    env.quieto(30000)
-    return {r["mes"]: r for r in page.evaluate(_JS_GRADE_CS) if not r["decimo"]}
+    motivo = ""
+    for _ in (1, 2, 3):
+        try:
+            env.quieto(60000)
+            _menu(page, "li_calculo_inss")
+            page.wait_for_selector("input[id='formulario:ocorrencias']", state="attached", timeout=60000)
+            _espera(page, 10000)
+            env.quieto(30000)
+            page.locator("input[id='formulario:ocorrencias']").first.click()
+            page.wait_for_selector("input[id$=':baseHistoricoDevido']", state="attached", timeout=45000)
+            _espera(page, 10000)
+            env.quieto(30000)
+            return {r["mes"]: r for r in page.evaluate(_JS_GRADE_CS) if not r["decimo"]}
+        except Exception as e:  # noqa: BLE001
+            motivo = f"{str(e)[:100]}; {_onde(page, env)}"
+    raise FalhaNoPJECalc(f"as Ocorrências da Contribuição Social não abriram em três tentativas: {motivo}")
 
 
 def _digita_cs(page, env: _Envios, id_campo: str, valor: float) -> None:
@@ -545,8 +624,8 @@ def aplicar(page, env: _Envios, plano: list[dict], log) -> None:
         principal = _principal_do_reflexo(page, env, verba) if reflexo else None
 
         def abrir():
-            return _abrir_ocorrencias_do_reflexo(page, env, verba, principal) if reflexo \
-                else _abrir_ocorrencias(page, env, verba)
+            return _abrir_ocorrencias_do_reflexo(page, env, verba, principal, log) if reflexo \
+                else _abrir_ocorrencias(page, env, verba, log)
 
         def achar(grade, item):
             return _linha_reflexo(grade, item) if reflexo else _linha(grade, item["competencia"], verba)
@@ -584,7 +663,7 @@ def excluir_aberto(page, env: _Envios, ident: dict, log) -> bool:
         if any(agora.get(k) != ident.get(k) for k in ("numero", "digito", "ano", "vara")):
             log("Exclusão da cópia: o cálculo aberto não é o importado; nada foi excluído")
             return False
-        _menu(page, "li_operacoes_excluir")
+        _menu(page, "li_operacoes_excluir", troca=False)     # abre a confirmação, não troca de página
         page.wait_for_selector("#popup_ok", state="visible", timeout=15000)
         page.locator("#popup_ok").first.click(timeout=5000)
         _espera(page, 30000)
@@ -617,25 +696,36 @@ _VINCULO = {"quantidade": "Quantidade", "divisor": "Divisor"}
 
 
 def _abrir_parametros(page, env: _Envios, verba: str) -> None:
-    env.quieto(60000)
-    _menu(page, "li_calculo_verbas")
-    page.wait_for_selector("a.linkParametrizar", state="attached", timeout=60000)
-    _espera(page, 10000)
-    env.quieto(30000)
-    ids = page.evaluate("""(nome) => {
+    motivo = ""
+    for _ in (1, 2, 3):
+        try:
+            _abrir_verbas(page, env, "a.linkParametrizar")
+            ids = page.evaluate(_JS_LINK_PARAMETROS, verba)
+        except FalhaNoPJECalc:
+            raise
+        except Exception as e:  # noqa: BLE001
+            motivo = f"a página Verbas não abriu ({str(e)[:100]}; {_onde(page, env)})"
+            continue
+        if len(ids) != 1:
+            raise FalhaNoPJECalc(f"a verba \"{verba}\" aparece {len(ids)} vez(es) na página Verbas do cálculo importado")
+        _clique(page, ids[0])
+        try:
+            page.wait_for_selector("input[id='formulario:salvar']", state="visible", timeout=45000)
+            _espera(page, 10000)
+            env.quieto(30000)
+            return
+        except FalhaNoPJECalc:
+            raise
+        except Exception:  # noqa: BLE001
+            motivo = f"o clique em Parâmetros não abriu o formulário ({_onde(page, env)})"
+    raise FalhaNoPJECalc(f"os Parâmetros de \"{verba}\" não abriram em três tentativas: {motivo}")
+
+
+_JS_LINK_PARAMETROS = """(nome) => {
         const chave = s => (s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim().toUpperCase();
         return [...document.querySelectorAll('a.linkParametrizar')].filter(a => !a.id.includes(':listaReflexo:'))
             .filter(a => { const tr = a.closest('tr'); return tr && [...tr.querySelectorAll('td')].some(td => chave(td.textContent) === chave(nome)); })
-            .map(a => a.id); }""", verba)
-    if len(ids) != 1:
-        raise FalhaNoPJECalc(f"a verba \"{verba}\" aparece {len(ids)} vez(es) na página Verbas do cálculo importado")
-    page.locator(f"[id='{ids[0]}']").first.click()
-    try:
-        page.wait_for_selector("input[id='formulario:salvar']", state="visible", timeout=60000)
-    except Exception:  # noqa: BLE001
-        raise FalhaNoPJECalc(f"os Parâmetros de \"{verba}\" não abriram")
-    _espera(page, 10000)
-    env.quieto(30000)
+            .map(a => a.id); }"""
 
 
 def _fechar_parametros(page, env: _Envios) -> None:
@@ -822,25 +912,45 @@ def aplicar_paginas(bot, env: _Envios, plano: list[dict], log) -> None:
         log(f"Página reaplicada no cálculo importado ({fase})")
 
 
+PASSOS = ("importar a cópia no PJE-Calc",
+          "liquidar a cópia sem alteração (efeito de índice novo)",
+          "gravar os ajustes",
+          "liquidar e exportar o cálculo retificado")
+
+
 def _retificar_na_pagina(page, copia: Path, plano: list[dict], data_liquidacao: str, pasta: Path, log,
                          bot=None) -> dict:
     out: dict = {}
     env = _Envios(page)
-    ident = importar(page, env, Path(copia), log)
+    passo = [PASSOS[0]]
+
+    def em(n: int) -> None:
+        passo[0] = PASSOS[n]
+        log(f"Passo {n + 1} de {len(PASSOS)}: {PASSOS[n]}")
     try:
+        em(0)
+        ident = importar(page, env, Path(copia), log)
+    except Exception as e:  # noqa: BLE001
+        e.passo = passo[0]
+        raise
+    try:
+        em(1)
         liquidar(page, env, data_liquidacao, log)
         out["base"] = {"pjc": str(exportar(page, env, pasta / "base.pjc", log))}
         pdf = imprimir(page, env, pasta / "base.pdf", data_liquidacao, log)
         out["base"]["pdf"] = str(pdf) if pdf else None
+        em(2)
         if bot is not None:
             aplicar_paginas(bot, env, plano, log)
             aplicar_jornada(bot, env, plano, log)
         aplicar(page, env, plano, log)
+        em(3)
         liquidar(page, env, data_liquidacao, log)
         out["retificado"] = {"pjc": str(exportar(page, env, pasta / "retificado.pjc", log))}
         pdf = imprimir(page, env, pasta / "retificado.pdf", data_liquidacao, log)
         out["retificado"]["pdf"] = str(pdf) if pdf else None
     except Exception as e:  # noqa: BLE001
+        e.passo = passo[0]
         if not excluir_aberto(page, env, ident, log):
             e.calculos_no_pjecalc = ident.get("sobras") or [ident["calculo"]]
         raise

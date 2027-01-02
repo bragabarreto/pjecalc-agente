@@ -698,3 +698,160 @@ def test_arquivos_retificados_ficam_junto_do_calculo_sem_prazo(tmp_path, monkeyp
     src = open("webapp.py", encoding="utf-8").read()
     assert '"/download/{sessao_id}/retificado/{rid}/{tipo}"' in src
     assert "retificados-area" in open("modules/webapp_v2.py", encoding="utf-8").read()
+
+
+# ── registro 22 da caixa de melhorias (01/01/2027) ──────────────────────────
+
+def test_total_em_formato_brasileiro_e_aceito_ao_preparar(ret):
+    """"5.403,12" era recusado com "não é número"."""
+    assert [R._numero(x) for x in (5403.12, "5403.12", "5.403,12", "R$ 5.403,12", "1.234.567", "5.403")] == \
+        [5403.12, 5403.12, 5403.12, 5403.12, 1234567.0, 5.403]
+    for ruim in ("abc", "", None, True, "1,2,3", "5.4.3", "nan"):
+        with pytest.raises(ValueError):
+            R._numero(ruim)
+    cen = ret.cen
+    _guarda_calculo(cen, ret.tmp)
+    autos = {**AUTOS, "totais": {"Bruto Devido ao Reclamante": _br(BRUTO), "Líquido Devido ao Reclamante": "R$ 8.000,00"}}
+    txt, erro = cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=autos,
+                        ajustes=[{**AJUSTES[0], "valor": "12,5"}])
+    assert not erro and "codigo_do_plano=" in txt, txt
+    txt, erro = cen.usa("pjecalc_retificar_preparar", sessao=cen.sid,
+                        autos={**AUTOS, "totais": {"Bruto Devido ao Reclamante": "oito mil"}}, ajustes=AJUSTES)
+    assert erro and "não é número" in txt
+
+
+def test_falha_diz_em_que_passo_parou_e_mostra_o_fim_do_registro(ret):
+    """A 1ª retificação real parou e o resultado só trazia a mensagem final."""
+    from modules import retificacao_pjecalc as RP
+    cen = ret.cen
+    _guarda_calculo(cen, ret.tmp)
+
+    def quebra(copia, plano, data, pasta, sid, log):
+        for i in range(20):
+            log(f"linha {i} do registro")
+        e = RP.FalhaNoPJECalc("a grade de Ocorrências de \"X\" não abriu em três tentativas: sem resposta")
+        e.passo = RP.PASSOS[2]
+        raise e
+    R.registrar_acionador(quebra)
+    sid, rid, codigo = _ids(cen.usa("pjecalc_retificar_preparar", sessao=cen.sid, autos=AUTOS, ajustes=AJUSTES)[0])
+    cen.usa("pjecalc_retificar_executar", sessao=sid, retificacao=rid, codigo_do_plano=codigo, confirmado_pelo_usuario=True)
+    txt = cen.usa("pjecalc_retificar_resultado", sessao=sid, retificacao=rid)[0]
+    assert "NÃO foi concluída" in txt and "Parou no passo: gravar os ajustes." in txt
+    assert "Últimas linhas do registro" in txt and "linha 19 do registro" in txt and "linha 7 do registro" not in txt
+    assert "está intacto" in txt
+
+
+def test_etapa_do_pjecalc_marca_o_passo_na_falha(monkeypatch, tmp_path):
+    from modules import retificacao_pjecalc as RP
+    monkeypatch.setattr(RP, "_Envios", lambda page: None)
+    monkeypatch.setattr(RP, "importar", lambda *a: {"calculo": "9", "antes": []})
+    monkeypatch.setattr(RP, "liquidar", lambda *a: {})
+    monkeypatch.setattr(RP, "exportar", lambda page, env, destino, log: destino)
+    monkeypatch.setattr(RP, "imprimir", lambda *a: None)
+    monkeypatch.setattr(RP, "excluir_aberto", lambda *a: True)
+
+    def falha(*a):
+        raise RP.FalhaNoPJECalc("não gravou")
+    monkeypatch.setattr(RP, "aplicar", falha)
+    linhas = []
+    with pytest.raises(RP.FalhaNoPJECalc) as e:
+        RP._retificar_na_pagina(None, tmp_path / "c.pjc", [], "11/12/2026", tmp_path, linhas.append)
+    assert e.value.passo == "gravar os ajustes"
+    assert [l for l in linhas if l.startswith("Passo")] == [f"Passo {i + 1} de 4: {p}" for i, p in enumerate(RP.PASSOS[:3])]
+
+
+_VERBAS_HTML = """<html><body><ul><li id="li_calculo_verbas"><a href="/pjecalc/pages/calculo/verba/verba-calculo.jsf">Verbas</a></li></ul>
+<table><tr><td><a class="linkOcorrencias" id="formulario:listagem:0:j_id99" href="#"></a></td><td>HORAS EXTRAS 50%</td>
+<td><table><tr><td><span id="formulario:listagem:0:listaReflexo:0:nome">13º SALÁRIO SOBRE HORAS EXTRAS 50%</span></td></tr></table></td></tr></table>
+<script>const carga = __CARGA__;
+document.querySelector('a.linkOcorrencias').addEventListener('click', ev => { ev.preventDefault();
+  fetch('/pjecalc/a4j?carga=' + carga, {method: 'POST'}).then(r => r.text())
+    .then(t => { if (t === 'abre') location.href = '/pjecalc/pages/calculo/verba/parametrizar-ocorrencia.jsf'; }); });
+</script></body></html>"""
+_OCORRENCIAS_HTML = """<html><body><ul><li id="li_calculo_verbas"><a href="/pjecalc/pages/calculo/verba/verba-calculo.jsf">Verbas</a></li></ul>
+<table><tr><td><input value="01/10/2026"><input id="formulario:listagem:0:valorDevido" value="427,94">
+<input id="formulario:listagem:0:termoQuant" value="20,0000"><input id="formulario:listagem:0:valorPago" value="0,00">
+<input type="checkbox" id="formulario:listagem:0:ativo" checked></td></tr></table>
+<div id="formulario:reflexos:0:panelReflexo"><label class="labelOcorrencia">13º SALÁRIO SOBRE HORAS EXTRAS 50%</label>
+<table><tr><td><input id="formulario:reflexos:0:listagem:0:valorDevidoReflexo" value="570,54">
+<input id="formulario:reflexos:0:listagem:0:termoQuantReflexo" value="7,0000">
+<input id="formulario:reflexos:0:listagem:0:valorPagoReflexo" value="0,00"></td></tr></table></div></body></html>"""
+
+
+def _pagina_simulada(perde: int, atraso_ms: int):
+    """Firefox real contra páginas locais com a forma das do PJE-Calc: o link de Ocorrências é um
+    envio A4J seguido de troca de página, como em `verba-calculo.xhtml`. `perde` = quantos
+    envios o servidor simulado deixa sem efeito; `atraso_ms` = demora para entregar a página Verbas."""
+    from playwright.sync_api import sync_playwright
+    pw = sync_playwright().start()
+    try:
+        nav = pw.firefox.launch(headless=True)
+    except Exception as e:  # noqa: BLE001
+        pw.stop()
+        pytest.skip(f"Firefox do Playwright indisponível: {type(e).__name__}")
+    page = nav.new_page()
+    est = {"cargas": 0, "envios": [], "perde": perde}
+
+    def servidor(route):
+        url = route.request.url
+        if route.request.method == "POST":
+            est["envios"].append(int(url.split("carga=")[1]))
+            if est["perde"] > 0:
+                est["perde"] -= 1
+                return route.fulfill(status=200, content_type="text/plain", body="nada")
+            return route.fulfill(status=200, content_type="text/plain", body="abre")
+        if "parametrizar-ocorrencia.jsf" in url:
+            return route.fulfill(status=200, content_type="text/html; charset=utf-8", body=_OCORRENCIAS_HTML)
+        est["cargas"] += 1
+        corpo = _VERBAS_HTML.replace("__CARGA__", str(est["cargas"]))
+        if atraso_ms and est["cargas"] > 1:
+            page.wait_for_timeout(atraso_ms)
+        route.fulfill(status=200, content_type="text/html; charset=utf-8", body=corpo)
+    page.route("**/*", servidor)
+    page.goto("http://teste.local/pjecalc/pages/calculo/verba/verba-calculo.jsf")
+    return pw, nav, page, est
+
+
+def test_reflexo_com_a_pagina_verbas_aberta_duas_vezes_seguidas_clica_na_pagina_nova():
+    """Registro 22: no ajuste de reflexo a página Verbas é aberta duas vezes seguidas. O clique em
+    Ocorrências tem de sair da página recém-carregada, não da que está saindo. Guarda de regressão:
+    a versão publicada em 01/01/2027 também passava aqui e no PJE-Calc local com 1,5 s de atraso —
+    a hipótese do clique na página antiga não se confirmou como causa da falha no servidor."""
+    from modules import retificacao_pjecalc as RP
+    pw, nav, page, est = _pagina_simulada(perde=0, atraso_ms=1200)
+    try:
+        env = RP._Envios(page)
+        principal = RP._principal_do_reflexo(page, env, "13º SALÁRIO SOBRE HORAS EXTRAS 50%")
+        assert principal == "HORAS EXTRAS 50%"
+        cargas_antes = est["cargas"]
+        linhas = RP._abrir_ocorrencias_do_reflexo(page, env, "13º SALÁRIO SOBRE HORAS EXTRAS 50%", principal)
+        assert [l["valorDevidoReflexo"] for l in linhas] == ["570,54"]
+        assert est["cargas"] == cargas_antes + 1
+        assert est["envios"] == [est["cargas"]], "o clique saiu de uma página antiga"
+    finally:
+        nav.close()
+        pw.stop()
+
+
+def test_grade_de_ocorrencias_tenta_de_novo_quando_o_clique_se_perde():
+    """Clique sem efeito (como no servidor em 01/01/2027): reabre a página Verbas e repete, até 3 vezes,
+    e diz no registro o que houve; na terceira falha, para dizendo onde estava."""
+    from modules import retificacao_pjecalc as RP
+    src = __import__("inspect").getsource(RP._abrir_ocorrencias)
+    assert "_clique(page, tid[0])" in src and "document.getElementById(id).click()" not in src   # clique nativo (Invariante 3)
+    pw, nav, page, est = _pagina_simulada(perde=1, atraso_ms=0)
+    try:
+        env, linhas = RP._Envios(page), []
+        espera = page.wait_for_url
+        page.wait_for_url = lambda u, timeout=0: espera(u, timeout=2500)          # não esperar 45 s no teste
+        grade = RP._abrir_ocorrencias(page, env, "HORAS EXTRAS 50%", linhas.append)
+        assert [g["valorDevido"] for g in grade] == ["427,94"] and len(est["envios"]) == 2
+        assert len(linhas) == 1 and "tentativa 1/3" in linhas[0] and "não abriu a grade" in linhas[0]
+        est["perde"] = 9
+        with pytest.raises(RP.FalhaNoPJECalc) as e:
+            RP._abrir_ocorrencias(page, env, "HORAS EXTRAS 50%", linhas.append)
+        assert "três tentativas" in str(e.value) and "verba-calculo.jsf" in str(e.value)
+        assert len(est["envios"]) == 5
+    finally:
+        nav.close()
+        pw.stop()

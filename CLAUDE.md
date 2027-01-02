@@ -4774,6 +4774,26 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 > ⚠️ Sem execução no servidor nem pelo conector com PJE-Calc real; FGTS, honorários, custas e
 > demais páginas ainda não medidas sobre cálculo importado. Testes: `tests/test_retificacao.py`.
 
+> **1ª retificação real no servidor (01/01/2027, registro 22 da caixa de melhorias):** ajuste de
+> quantidade em reflexo parou com "a grade de Ocorrências … não abriu"; original intacto, cópia
+> excluída. O resultado não dizia o passo nem mostrava o registro. **Causa não medida.** A hipótese
+> (Verbas aberta duas vezes seguidas, clique na página que está saindo) NÃO se reproduziu: versão
+> publicada 8 de 8 no PJE-Calc 2.16.0 local, com e sem 1,5 s de atraso por resposta, e na página
+> simulada o clique saiu da página nova (a espera de rede já segurava). Restam o clique por script
+> inerte (Invariante 3) e recusa do servidor, que o resultado antigo não deixava ver.
+> - `_abrir_ocorrencias`, `_abrir_parametros` e `_abrir_ocorrencias_cs`: até 3 tentativas, cada uma
+>   com a página recarregada; clique NATIVO no link (`_clique`, cai para script se encoberto).
+> - `_menu` só devolve com o documento novo (até 20 s; `troca=False` no Excluir, que abre a
+>   confirmação); `_sem_aguarde` espera sumir o `msgAguardeContainer` (#80-EE).
+> - Falha: `resultado.passo` (um dos 4 de `PASSOS`), e `pjecalc_retificar_resultado` mostra o passo e
+>   as 12 últimas linhas do registro; cada tentativa perdida registra endereço, mensagem da tela e a
+>   última resposta ≥ 400 do PJE-Calc (`_Envios.recusas`). Vale para resultados já gravados: o
+>   registro da execução que falhou já estava em `resultado.json`.
+> - `retificacao._numero`: aceita "5.403,12" e "R$ 5.403,12" (totais dos autos e valor do ajuste); só
+>   há vírgula decimal quando o texto traz vírgula ("5.403" segue sendo 5,403).
+> Medido em 01/01/2027 no PJE-Calc local, caso fictício: reflexo de 13º, valor devido → 600,00,
+> gravado, relido, liquidado, exportado, cópia excluída. ⚠️ Sem execução no servidor.
+
 ### Tabela das páginas (`retificacao.PAGINAS`) — medida em 01/01/2027, conferida com o manual
 
 Cada rotina do robô foi reaplicada, sem mudança, sobre caso real importado no PJE-Calc 2.16.0 local
